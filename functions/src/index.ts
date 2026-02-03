@@ -1,6 +1,8 @@
 import { initializeApp } from "firebase-admin/app";
+import { setGlobalOptions } from "firebase-functions/v2";
 
 initializeApp();
+setGlobalOptions({ region: "europe-west2" });
 
 export { createShift } from "./shifts/createShift";
 export { getShifts } from "./shifts/getShifts";
