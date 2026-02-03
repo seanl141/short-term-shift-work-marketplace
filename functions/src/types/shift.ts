@@ -19,7 +19,7 @@ export interface Shift {
   status: ShiftStatus;
   createdAt: string;
   acceptedAt?: string;
-  workerId?: string;
+  assignedWorkerId?: string;
 }
 
 export interface CreateShiftInput {
