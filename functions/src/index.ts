@@ -7,3 +7,4 @@ setGlobalOptions({ region: "europe-west2" });
 export { createShift } from "./shifts/createShift";
 export { getShifts } from "./shifts/getShifts";
 export { acceptShift } from "./shifts/acceptShift";
+export { geocode } from "./location/geocode";
