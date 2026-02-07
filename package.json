@@ -1,4 +1,14 @@
-{
+﻿{
+  "name": "short-term-shift-work-marketplace",
+  "private": true,
+  "scripts": {
+    "mobile:start": "npm --prefix app/mobile run start",
+    "emulators:start": "firebase emulators:start",
+    "shared:build": "npm --prefix shared run build",
+    "functions:build": "npm --prefix functions run build",
+    "mobile:build": "npm --prefix app/mobile run build",
+    "build": "npm run shared:build && npm run functions:build && npm run mobile:build"
+  },
   "dependencies": {
     "cors": "^2.8.6",
     "express": "^5.2.1",
