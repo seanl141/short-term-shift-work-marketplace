@@ -1,67 +1,64 @@
-## Firebase Cloud Functions
+# Short-Term Shift Work Marketplace
 
-All firebase cloud functions utilising the Firebase SDK will use the `onCall()` function for requests.
+## Project Structure
 
-### onCall functions
+- `app/mobile`: Expo app
+- `functions`: Firebase Cloud Functions
+- `shared`: Shared TypeScript types/utils
+- `firebase`: Firebase rules and indexes
 
-- Always receive a JSON payload
-- Wrap the input in { data: ... }
-- Return { result: ... }
+## Setup
 
-Under the hood, Firebase treats them as POST-only RPC calls.
-
-### Firebase CLI & Emulator Setup (Local Development)
-
-1. Install Firebase CLI globally
-
+1. Install Firebase CLI
    ```
    npm install -g firebase-tools
    ```
 
-2. Log in to Firebase
-
+2. Install dependencies
    ```
-   firebase login
-   ```
-
-3. Install project dependencies
-
-   ```
-   cd functions
+   cd shared
+   npm install
+   cd ../functions
+   npm install
+   cd ../app/mobile
    npm install
    ```
 
-4. Build Cloud Functions (TypeScript → JS)
-
-   ```
-   npm run build
-   ```
-
-5. Start Firebase emulators (from project root)
-
+3. Build shared types
    ```
    cd ..
-   firebase emulators:start
+   npm --prefix shared run build
    ```
 
-6. Test callable functions locally
-   ```
-   Firebase Emulator UI: http://localhost:4000
-   Postman / CURL using POST + { "data": { ... } }
-   ```
+## Run Locally
 
-## Functions
+- Start Firebase emulators (from repo root):
+  ```
+  npm run emulators:start
+  ```
 
-### Create Shift
+- Start the mobile app (from repo root):
+  ```
+  npm run mobile:start
+  ```
 
-- Creates a shift with input (body) and adds it to the firestore database.
+## Build
 
-Endpoint: **POST** `http://localhost:5001/shiftmarketplace-7a085/europe-west2/createShift`
+- Build everything:
+  ```
+  npm run build
+  ```
 
-### Example
+- Individual builds:
+  ```
+  npm run shared:build
+  npm run functions:build
+  npm run mobile:build
+  ```
 
-Input (Body):
+## More Docs
 
+<<<<<<< README.md
 ```
 {
     "data": {
@@ -336,4 +333,3 @@ Success indicators:
 ### Replace `<projectId>`
 
 You can find the project ID in `.firebaserc` (e.g., `shiftmarketplace-7a085`).
-
