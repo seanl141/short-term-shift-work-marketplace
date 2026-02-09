@@ -95,11 +95,11 @@ export default function RegisterScreen() {
     try {
       const phoneQuery = query(
         collection(db, "users"),
-        where("phone", "==", phone)
+        where("phone", "==", phone),
       );
       const phoneSnapshot = await withTimeout(
         getDocs(phoneQuery),
-        FIRESTORE_TIMEOUT_MS
+        FIRESTORE_TIMEOUT_MS,
       );
       if (!phoneSnapshot.empty) {
         setError("That phone number is already in use.");
@@ -109,7 +109,7 @@ export default function RegisterScreen() {
       const credential = await createUserWithEmailAndPassword(
         auth,
         email,
-        password
+        password,
       );
 
       await updateProfile(credential.user, { displayName: fullName });
@@ -124,7 +124,7 @@ export default function RegisterScreen() {
 
       await withTimeout(
         setDoc(doc(db, "users", credential.user.uid), profile),
-        FIRESTORE_TIMEOUT_MS
+        FIRESTORE_TIMEOUT_MS,
       );
       router.replace("/(app)/home");
     } catch (err) {
