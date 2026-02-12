@@ -8,6 +8,8 @@ import {
   type Auth,
 } from "firebase/auth";
 import { connectFirestoreEmulator, getFirestore } from "firebase/firestore";
+import { connectFunctionsEmulator, getFunctions } from "firebase/functions";
+
 
 const firebaseConfig = {
   apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY ?? "",
@@ -53,6 +55,7 @@ if (asyncStorage) {
 }
 
 const db = getFirestore(app);
+const functions = getFunctions(app, "europe-west2");
 
 const useEmulators = process.env.EXPO_PUBLIC_USE_EMULATORS === "true";
 const emulatorHost =
@@ -71,8 +74,10 @@ if (useEmulators) {
       { disableWarnings: true }
     );
     connectFirestoreEmulator(db, emulatorHost, 8080);
+    connectFunctionsEmulator(functions, emulatorHost, 5001);
+
     globalWithEmulators.__emulatorsConnected = true;
   }
 }
 
-export { app, auth, db };
+export { app, auth, db, functions };

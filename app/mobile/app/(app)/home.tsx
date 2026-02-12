@@ -1,4 +1,4 @@
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View, Button } from "react-native";
 import { useRouter } from "expo-router";
 import { signOut } from "firebase/auth";
 import { auth } from "../../lib/firebase";
@@ -22,6 +22,9 @@ export default function HomeScreen() {
         <Text style={styles.body}>
           This is a placeholder page for the logged-in experience.
         </Text>
+        <View style={{ padding: 16 }}>
+          <Button title="Browse Shifts" onPress={() => router.push("/(app)/shifts")} />
+        </View>
         <Pressable style={styles.button} onPress={handleLogout}>
           <Text style={styles.buttonText}>Log out</Text>
         </Pressable>
