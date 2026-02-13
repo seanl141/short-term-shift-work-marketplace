@@ -56,9 +56,11 @@ export default function PayoutTest() {
     try {
       if (!payoutId) return Alert.alert("Missing payout", "Mark shift completed first.");
 
-      setLoading(true);
-      const fn = httpsCallable(functions, "markPayoutPaid");
-      await fn({ payoutId });
+      const fn = httpsCallable(functions, "issuePayoutToWorker");
+      const res: any = await fn({ payoutId });
+
+      const mode = res.data?.mode ?? "mock";
+      Alert.alert("Settled", `Payout marked as paid (${mode})`);
 
       setPayoutStatus("paid");
       Alert.alert("Settled", "Worker payout marked as Paid.");
