@@ -9,7 +9,8 @@
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.group10.shorttermshiftworkmarketplace"
     },
     "android": {
       "package": "com.group10.shorttermshiftworkmarketplace",
@@ -38,6 +39,12 @@
           "dark": {
             "backgroundColor": "#000000"
           }
+        }
+      ],
+      [
+        "@stripe/stripe-react-native",
+        {
+          "merchantIdentifier": "merchant.com.group10.shorttermshiftworkmarketplace"
         }
       ]
     ],

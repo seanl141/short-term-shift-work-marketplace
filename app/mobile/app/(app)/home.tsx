@@ -24,6 +24,7 @@ export default function HomeScreen() {
         </Text>
         <View style={{ padding: 16 }}>
           <Button title="Browse Shifts" onPress={() => router.push("/(app)/shifts")} />
+          <Button title="Payment Test" onPress={() => router.push("/payment-test")} />
         </View>
         <Pressable style={styles.button} onPress={handleLogout}>
           <Text style={styles.buttonText}>Log out</Text>

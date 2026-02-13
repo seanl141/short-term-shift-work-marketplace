@@ -127,10 +127,13 @@ export default function RegisterScreen() {
         FIRESTORE_TIMEOUT_MS,
       );
       router.replace("/(app)/home");
-    } catch (err) {
+    } catch (err: any) {
+      console.log("REGISTER ERROR raw:", err);
+      console.log("REGISTER ERROR code:", err?.code);
+      console.log("REGISTER ERROR message:", err?.message);
+
       setError(errorMessageFor(err));
     } finally {
-      setLoading(false);
     }
   };
 
