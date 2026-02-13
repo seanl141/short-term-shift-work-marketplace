@@ -9,3 +9,6 @@ export { getShifts } from "./shifts/getShifts";
 export { acceptShift } from "./shifts/acceptShift";
 export { geocode } from "./location/geocode";
 export { createPaymentIntent } from "./payments/createPaymentIntent";
+export { createConnectOnboardingLink } from "./payments/createConnectOnboardingLink";
+export { createPayoutRecord } from "./payments/createPayoutRecord";
+export { markPayoutPaid } from "./payments/markPayoutPaid";

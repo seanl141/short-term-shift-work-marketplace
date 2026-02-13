@@ -22,9 +22,10 @@ export default function HomeScreen() {
         <Text style={styles.body}>
           This is a placeholder page for the logged-in experience.
         </Text>
-        <View style={{ padding: 16 }}>
+        <View style={{ padding: 16, gap: 12 }}>
           <Button title="Browse Shifts" onPress={() => router.push("/(app)/shifts")} />
           <Button title="Payment Test" onPress={() => router.push("/payment-test")} />
+          <Button title="Payout Demo" onPress={() => router.push("/payout-test")} />
         </View>
         <Pressable style={styles.button} onPress={handleLogout}>
           <Text style={styles.buttonText}>Log out</Text>
