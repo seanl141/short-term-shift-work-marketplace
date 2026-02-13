@@ -1,53 +1,173 @@
-import React, { useState } from "react";
-import { View, Button, Text, Alert } from "react-native";
+import React, { useMemo, useState } from "react";
+import { View, Text, Pressable, Alert } from "react-native";
 import { httpsCallable } from "firebase/functions";
 import { auth, functions } from "../lib/firebase";
 
+type PayoutStatus = "none" | "pending" | "paid";
+
 export default function PayoutTest() {
+  const uid = auth.currentUser?.uid ?? "unknown";
+
+  const shift = useMemo(
+    () => ({
+      id: "demo-shift-001",
+      title: "Barista Shift (4 hours)",
+      employerName: "Cafe Demo",
+      workerName: auth.currentUser?.displayName ?? "Worker",
+      amountCents: 1200, 
+      currency: "eur",
+      start: "Today 10:00",
+      end: "Today 14:00",
+    }),
+    []
+  );
+
+  const [paymentStatus, setPaymentStatus] = useState<"unpaid" | "paid">("paid"); 
+  const [payoutStatus, setPayoutStatus] = useState<PayoutStatus>("none");
   const [payoutId, setPayoutId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
 
-  const create = async () => {
+  const euro = (cents: number) => `€${(cents / 100).toFixed(2)}`;
+
+  const markCompleted = async () => {
     try {
-      const uid = auth.currentUser?.uid;
-      if (!uid) return Alert.alert("Not logged in");
-
+      setLoading(true);
       const fn = httpsCallable(functions, "createPayoutRecord");
       const res: any = await fn({
-        shiftId: "demo-shift-001",
+        shiftId: shift.id,
         employerUid: uid,
         workerUid: uid, 
-        amount: 1200, 
-        currency: "eur",
+        amount: shift.amountCents,
+        currency: shift.currency,
       });
 
       setPayoutId(res.data.payoutId);
-      Alert.alert("Created", `payoutId: ${res.data.payoutId}`);
+      setPayoutStatus("pending");
+      Alert.alert("Shift completed", "Payout record created (Pending).");
     } catch (e: any) {
       console.error(e);
       Alert.alert("Error", e?.message ?? "Unknown error");
+    } finally {
+      setLoading(false);
     }
   };
 
-  const markPaid = async () => {
+  const settleWorker = async () => {
     try {
-      if (!payoutId) return Alert.alert("Create payout first");
+      if (!payoutId) return Alert.alert("Missing payout", "Mark shift completed first.");
 
+      setLoading(true);
       const fn = httpsCallable(functions, "markPayoutPaid");
       await fn({ payoutId });
 
-      Alert.alert("Paid", "Payout marked as paid");
+      setPayoutStatus("paid");
+      Alert.alert("Settled", "Worker payout marked as Paid.");
     } catch (e: any) {
       console.error(e);
       Alert.alert("Error", e?.message ?? "Unknown error");
+    } finally {
+      setLoading(false);
     }
   };
 
+  const resetDemo = () => {
+    setPayoutId(null);
+    setPayoutStatus("none");
+  };
+
+
+  const Badge = ({ label, value }: { label: string; value: string }) => (
+    <View style={{ flexDirection: "row", gap: 8, alignItems: "center", marginTop: 6 }}>
+      <Text style={{ color: "#5b554f" }}>{label}</Text>
+      <View
+        style={{
+          paddingHorizontal: 10,
+          paddingVertical: 4,
+          borderRadius: 999,
+          backgroundColor: "#f3f4f6",
+        }}
+      >
+        <Text style={{ fontWeight: "600" }}>{value}</Text>
+      </View>
+    </View>
+  );
+
+  const PrimaryButton = ({
+    title,
+    onPress,
+    disabled,
+  }: {
+    title: string;
+    onPress: () => void;
+    disabled?: boolean;
+  }) => (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      style={{
+        backgroundColor: disabled ? "#9ca3af" : "#0f766e",
+        paddingVertical: 14,
+        borderRadius: 12,
+        alignItems: "center",
+        marginTop: 10,
+      }}
+    >
+      <Text style={{ color: "#fff", fontWeight: "700", fontSize: 16 }}>{title}</Text>
+    </Pressable>
+  );
+
   return (
-    <View style={{ flex: 1, justifyContent: "center", padding: 24, gap: 12 }}>
-      <Text style={{ fontSize: 18, fontWeight: "600" }}>Payout Demo (MVP)</Text>
-      <Button title="Create payout record" onPress={create} />
-      <Button title="Mark payout as paid" onPress={markPaid} />
-      <Text>PayoutId: {payoutId ?? "-"}</Text>
+    <View style={{ flex: 1, padding: 24, backgroundColor: "#f7f4f1" }}>
+      <Text style={{ fontSize: 22, fontWeight: "700", color: "#1d1c1a" }}>Shift Settlement</Text>
+      <Text style={{ color: "#5b554f", marginTop: 6 }}>
+        Demo flow: paid shift → create payout → mark as paid
+      </Text>
+
+      <View
+        style={{
+          marginTop: 16,
+          backgroundColor: "#fff",
+          borderRadius: 16,
+          padding: 18,
+          shadowColor: "#000",
+          shadowOpacity: 0.08,
+          shadowRadius: 10,
+          elevation: 3,
+        }}
+      >
+        <Text style={{ fontSize: 18, fontWeight: "700", color: "#1d1c1a" }}>{shift.title}</Text>
+        <Text style={{ marginTop: 6, color: "#5b554f" }}>
+          {shift.start} – {shift.end}
+        </Text>
+
+        <View style={{ marginTop: 12 }}>
+          <Text style={{ color: "#5b554f" }}>Employer: {shift.employerName}</Text>
+          <Text style={{ color: "#5b554f" }}>Worker: {shift.workerName}</Text>
+          <Text style={{ marginTop: 6, fontSize: 18, fontWeight: "700" }}>
+            {euro(shift.amountCents)}
+          </Text>
+
+          <Badge label="Payment" value={paymentStatus.toUpperCase()} />
+          <Badge label="Payout" value={payoutStatus === "none" ? "NOT CREATED" : payoutStatus.toUpperCase()} />
+          {payoutId ? <Text style={{ marginTop: 8, color: "#5b554f" }}>Payout ID: {payoutId}</Text> : null}
+        </View>
+
+        <PrimaryButton
+          title={loading ? "Working..." : "Mark shift completed"}
+          onPress={markCompleted}
+          disabled={loading || payoutStatus !== "none"}
+        />
+        <PrimaryButton
+          title={loading ? "Working..." : "Settle worker"}
+          onPress={settleWorker}
+          disabled={loading || payoutStatus !== "pending"}
+        />
+        <PrimaryButton
+          title="Reset demo"
+          onPress={resetDemo}
+          disabled={loading}
+        />
+      </View>
     </View>
   );
 }
