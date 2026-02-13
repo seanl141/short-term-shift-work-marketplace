@@ -23,7 +23,10 @@ export const createPayoutRecord = onCall(async (request) => {
     amount: Number(amount), // cents
     currency: String(currency),
     status: "pending" as const,
+    mode: "mock" as const,
+    stripeTransferId: null as string | null,
     createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
   };
 
   await payoutRef.set(record);

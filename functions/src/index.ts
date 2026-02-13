@@ -12,3 +12,4 @@ export { createPaymentIntent } from "./payments/createPaymentIntent";
 export { createConnectOnboardingLink } from "./payments/createConnectOnboardingLink";
 export { createPayoutRecord } from "./payments/createPayoutRecord";
 export { markPayoutPaid } from "./payments/markPayoutPaid";
+export { issuePayoutToWorker } from "./payments/issuePayoutToWorker";

@@ -173,3 +173,156 @@ Example response:
   }
 }
 ```
+
+
+
+## Stripe (Payments & Settlement)
+
+### Environment Setup
+
+Functions require a local env file for Stripe.
+
+1. Create a local env file from the template:
+
+   ```bash
+   cd functions
+   cp .env.example .env
+    ```
+
+2. Set your Stripe test secret key in `functions/.env`:
+
+   ```env
+   STRIPE_SECRET_KEY=sk_test_replace_me
+   STRIPE_PAYOUTS_ENABLED=false
+   ```
+
+Notes:
+
+* Keep `STRIPE_PAYOUTS_ENABLED=false` for stable demos (mock settlement mode).
+* Setting `STRIPE_PAYOUTS_ENABLED=true` enables the future Stripe transfer path (may require additional Stripe Connect configuration).
+
+---
+
+### Create Payment Intent (Employer Payment)
+
+* Creates a Stripe PaymentIntent and returns `clientSecret` for the mobile PaymentSheet.
+
+Callable function: `createPaymentIntent`
+
+Example input:
+
+```json
+{
+  "data": {
+    "amount": 500,
+    "currency": "eur"
+  }
+}
+```
+
+Example response:
+
+```json
+{
+  "result": {
+    "clientSecret": "pi_..._secret_..."
+  }
+}
+```
+
+---
+
+### Create Payout Record (Worker Settlement - MVP)
+
+* Creates a payout record in Firestore with status `pending`.
+
+Callable function: `createPayoutRecord`
+
+Example input:
+
+```json
+{
+  "data": {
+    "shiftId": "demo-shift-001",
+    "employerUid": "employer-uid",
+    "workerUid": "worker-uid",
+    "amount": 1200,
+    "currency": "eur"
+  }
+}
+```
+
+Example response:
+
+```json
+{
+  "result": {
+    "payoutId": "abc123",
+    "record": {
+      "shiftId": "demo-shift-001",
+      "employerUid": "employer-uid",
+      "workerUid": "worker-uid",
+      "amount": 1200,
+      "currency": "eur",
+      "status": "pending",
+      "mode": "mock",
+      "stripeTransferId": null
+    }
+  }
+}
+```
+
+---
+
+### Issue Payout to Worker (Future-Ready Issuing Method)
+
+* Issues a payout using a feature flag:
+
+  * Default: `mock` mode (updates Firestore payout status to `paid`)
+  * Future: Stripe transfer mode when `STRIPE_PAYOUTS_ENABLED=true`
+
+Callable function: `issuePayoutToWorker`
+
+Example input:
+
+```json
+{
+  "data": {
+    "payoutId": "abc123"
+  }
+}
+```
+
+Example response (mock mode):
+
+```json
+{
+  "result": {
+    "payoutId": "abc123",
+    "status": "paid",
+    "mode": "mock",
+    "stripeTransferId": null
+  }
+}
+```
+
+Example response (stripe mode):
+
+```json
+{
+  "result": {
+    "payoutId": "abc123",
+    "status": "paid",
+    "mode": "stripe",
+    "stripeTransferId": "tr_..."
+  }
+}
+```
+
+Notes:
+
+* Stripe transfer mode requires the worker to have a connected account id stored at `users/{uid}.stripeAccountId`.
+* Transfer behavior depends on Stripe account configuration and available balance.
+
+
+
