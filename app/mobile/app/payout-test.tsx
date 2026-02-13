@@ -25,6 +25,7 @@ export default function PayoutTest() {
   const [paymentStatus, setPaymentStatus] = useState<"unpaid" | "paid">("paid"); 
   const [payoutStatus, setPayoutStatus] = useState<PayoutStatus>("none");
   const [payoutId, setPayoutId] = useState<string | null>(null);
+  const [settlementMode, setSettlementMode] = useState<"mock" | "stripe" | null>(null);
   const [loading, setLoading] = useState(false);
 
   const euro = (cents: number) => `€${(cents / 100).toFixed(2)}`;
@@ -59,11 +60,11 @@ export default function PayoutTest() {
       const fn = httpsCallable(functions, "issuePayoutToWorker");
       const res: any = await fn({ payoutId });
 
-      const mode = res.data?.mode ?? "mock";
-      Alert.alert("Settled", `Payout marked as paid (${mode})`);
+      const mode = (res.data?.mode ?? "mock") as "mock" | "stripe";
+      setSettlementMode(mode);
 
       setPayoutStatus("paid");
-      Alert.alert("Settled", "Worker payout marked as Paid.");
+      Alert.alert("Settled", `Payout marked as paid (${mode})`);
     } catch (e: any) {
       console.error(e);
       Alert.alert("Error", e?.message ?? "Unknown error");
@@ -75,6 +76,7 @@ export default function PayoutTest() {
   const resetDemo = () => {
     setPayoutId(null);
     setPayoutStatus("none");
+    setSettlementMode(null);
   };
 
 
@@ -122,7 +124,7 @@ export default function PayoutTest() {
     <View style={{ flex: 1, padding: 24, backgroundColor: "#f7f4f1" }}>
       <Text style={{ fontSize: 22, fontWeight: "700", color: "#1d1c1a" }}>Shift Settlement</Text>
       <Text style={{ color: "#5b554f", marginTop: 6 }}>
-        Demo flow: paid shift → create payout → mark as paid
+        Demo flow: paid shift → create payout → issue payout
       </Text>
 
       <View
@@ -152,6 +154,11 @@ export default function PayoutTest() {
           <Badge label="Payment" value={paymentStatus.toUpperCase()} />
           <Badge label="Payout" value={payoutStatus === "none" ? "NOT CREATED" : payoutStatus.toUpperCase()} />
           {payoutId ? <Text style={{ marginTop: 8, color: "#5b554f" }}>Payout ID: {payoutId}</Text> : null}
+          {settlementMode ? (
+            <Text style={{ marginTop: 8, color: "#5b554f" }}>
+              Settlement mode: {settlementMode.toUpperCase()}
+            </Text>
+          ) : null}
         </View>
 
         <PrimaryButton
