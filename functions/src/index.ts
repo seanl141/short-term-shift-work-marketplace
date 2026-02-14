@@ -13,3 +13,4 @@ export { createConnectOnboardingLink } from "./payments/createConnectOnboardingL
 export { createPayoutRecord } from "./payments/createPayoutRecord";
 export { markPayoutPaid } from "./payments/markPayoutPaid";
 export { issuePayoutToWorker } from "./payments/issuePayoutToWorker";
+export { getCalendarShifts } from "./shifts/getCalendarShifts"

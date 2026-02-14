@@ -20,6 +20,8 @@ export default function ShiftsScreen() {
       <Text style={styles.counter}>Shifts Available: {shifts.length}</Text>
       <Button title="Return Home" onPress={() => router.push("/(app)/home")} />
 
+      <Button title="View Calendar" onPress={() => router.push("/(app)/calendar")} />
+
       {shifts.length === 0 ? (
         <Text style={styles.empty}>No shifts found</Text>
       ) : (
