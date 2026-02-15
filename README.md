@@ -2,19 +2,41 @@
 
 ## Project Structure
 
-- `app/mobile`: Expo app
+- `app/mobile`: React Native + Expo App
 - `functions`: Firebase Cloud Functions
 - `shared`: Shared TypeScript types/utils
 - `firebase`: Firebase rules and indexes
 
-## Setup
+## Prerequisites
 
-1. Install Firebase CLI
+Make sure you have:
+
+- Node.js (LTS recommended)
+- Android Studio installed (Android 15 & Android SDK 35)
+- Android Emulator created & running (Pixel 9 recommended)
+- Expo account
+- Access to the Expo organisation (group10-tcd-gdp)
+
+## Setup & Installation
+
+1. Install required CLIs (run from anywhere)
+
+   These are **global tools**, so you can install them from **any directory**.
+
+   Install Firebase CLI
+
    ```
    npm install -g firebase-tools
    ```
 
+   Install EAS CLI
+
+   ```
+   npm install -g eas-cli
+   ```
+
 2. Install dependencies
+
    ```
    cd shared
    npm install
@@ -24,41 +46,96 @@
    npm install
    ```
 
-3. Build shared types
+3. Build shared types & cloud functions (from repo root)
+
    ```
    cd ..
-   npm --prefix shared run build
+   npm run shared:build
+   npm run functions:build
    ```
 
-## Run Locally
+4. Start Firebase emulators (required for backend)
 
-- Start Firebase emulators (from repo root):
-  ```
-  npm run emulators:start
-  ```
+   ```
+   npm run emulators:start
+   ```
 
-- Start the mobile app (from repo root):
-  ```
-  npm run mobile:start
-  ```
+5. Login to Expo
 
-## Build
+   ```
+   cd app/mobile
+   eas login
+   ```
 
-- Build everything:
-  ```
-  npm run build
-  ```
+6. Build development client
 
-- Individual builds:
-  ```
-  npm run shared:build
-  npm run functions:build
-  npm run mobile:build
-  ```
+   ```
+   eas build --platform android --profile development
+   ```
+
+7. Install APK on emulator/device
+
+   ```
+   adb install <downloaded-apk>
+   ```
+
+8. Start Metro bundler
+   ```
+   npx expo start --dev-client
+   ```
+
+App should now load successfully.
+
+## Daily Development Flow
+
+Once the development build is installed:
+
+1. Start Firebase emulators (repo root)
+
+   ```
+   npm run emulators:start
+   ```
+
+2. Start mobile app (repo root)
+   ```
+   npm run mobile:start
+   ```
+   Or manually:
+   ```
+   cd app/mobile
+   npx expo start --dev-client
+   ```
+
+- Hot reload enabled
+- No rebuild required for normal code changes
+
+## When to Rebuild
+
+Rebuild required if:
+
+- Adding/removing a native dependency (e.g. Stripe, Camera, Location, Maps)
+- Changing `app.json` plugins
+- Expo SDK upgrade
+- Android native configuration changes
+
+To rebuild use:
+
+```
+cd app/mobile
+eas build --platform android --profile development
+```
+
+Do not use the following commands, as they will alter the `projectId` and cause synchronisation errors:
+
+```
+eas init
+eas configure
+```
 
 ## More Docs
 
 <<<<<<< README.md
+
 ```
 {
     "data": {
@@ -189,27 +266,26 @@ Output (Response):
 }
 ```
 
-
 ---
 
 ## Stripe Payments (HTTP API via Express)
 
 > Note: This project currently supports **two styles** of Cloud Functions:
 >
-> * **Callable functions** (`onCall`) — used for most core app functions (e.g., shifts).
-> * **HTTP API (Express)** — used for Stripe integration, because Stripe webhooks require access to the **raw request body** for signature verification.
+> - **Callable functions** (`onCall`) — used for most core app functions (e.g., shifts).
+> - **HTTP API (Express)** — used for Stripe integration, because Stripe webhooks require access to the **raw request body** for signature verification.
 
 ### Endpoints (Local Emulator)
 
 Base URL (from Functions emulator output):
 
-* `http://127.0.0.1:5001/<projectId>/us-central1/api`
+- `http://127.0.0.1:5001/<projectId>/us-central1/api`
 
 Stripe routes:
 
-* **POST** `/payments/create-intent`
+- **POST** `/payments/create-intent`
   Creates a Stripe `PaymentIntent` and returns a `clientSecret`.
-* **POST** `/webhooks/stripe`
+- **POST** `/webhooks/stripe`
   Stripe webhook endpoint (signature verified). Updates `payments/{paymentIntentId}` status in Firestore.
 
 ---
@@ -236,8 +312,8 @@ STRIPE_SECRET_KEY=sk_test_...
 STRIPE_WEBHOOK_SECRET=whsec_...
 ```
 
-* `STRIPE_SECRET_KEY`: Stripe test secret key
-* `STRIPE_WEBHOOK_SECRET`: Provided by Stripe CLI `listen` (see below)
+- `STRIPE_SECRET_KEY`: Stripe test secret key
+- `STRIPE_WEBHOOK_SECRET`: Provided by Stripe CLI `listen` (see below)
 
 > ⚠️ Do not commit `.env`.
 
@@ -253,7 +329,7 @@ firebase emulators:start --only functions,firestore --import=./emulator-data --e
 
 Emulator UI:
 
-* `http://127.0.0.1:4000/`
+- `http://127.0.0.1:4000/`
 
 This keeps Firestore data between restarts (recommended for testing webhook flows).
 
@@ -270,7 +346,7 @@ curl "http://127.0.0.1:5001/<projectId>/us-central1/api/health"
 Expected:
 
 ```json
-{"status":"ok"}
+{ "status": "ok" }
 ```
 
 ### B) Create a PaymentIntent
@@ -284,14 +360,14 @@ curl -X POST \
 
 Expected response contains:
 
-* `clientSecret`
-* `paymentIntentId` (`pi_...`)
+- `clientSecret`
+- `paymentIntentId` (`pi_...`)
 
 You should also see a Firestore document created:
 
-* Collection: `payments`
-* Doc ID: `pi_...`
-* Fields include: `amountCents`, `shiftId`, `status`, `createdAt`, `updatedAt`
+- Collection: `payments`
+- Doc ID: `pi_...`
+- Fields include: `amountCents`, `shiftId`, `status`, `createdAt`, `updatedAt`
 
 ---
 
@@ -308,7 +384,7 @@ stripe listen --forward-to "http://127.0.0.1:5001/<projectId>/us-central1/api/we
 
 The CLI will print a webhook secret like:
 
-* `whsec_...`
+- `whsec_...`
 
 Copy it into:
 `functions/.env` → `STRIPE_WEBHOOK_SECRET=whsec_...`
@@ -323,8 +399,8 @@ stripe trigger payment_intent.succeeded
 
 Success indicators:
 
-* Functions emulator logs show the webhook was hit and event type was received
-* Firestore `payments` documents are created/updated with `status` and `updatedAt`
+- Functions emulator logs show the webhook was hit and event type was received
+- Firestore `payments` documents are created/updated with `status` and `updatedAt`
 
 > Note: `stripe trigger` usually creates a new `PaymentIntent`, so you will often see a **new** `pi_...` document in Firestore.
 
