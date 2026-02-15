@@ -55,8 +55,9 @@
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "3d4a95be-9870-4359-a81c-5d756f6d3457"
+        "projectId": "07b2405e-b79e-4ec0-9b0d-99cfab9d4af3"
       }
-    }
+    },
+    "owner": "group10-tcd-gdp"
   }
 }
