@@ -1,9 +1,12 @@
-import { onCall } from "firebase-functions/v2/https";
+import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { getFirestore } from "firebase-admin/firestore";
 
 export const getShifts = onCall(async (request) => {
-  const db = getFirestore();
+  if (!request.auth) {
+    throw new HttpsError("unauthenticated", "User must be logged in.");
+  }
 
+  const db = getFirestore();
   const { status, limit = 25 } = request.data || {};
 
   let query = db.collection("shifts").orderBy("createdAt", "desc").limit(limit);

@@ -1,11 +1,16 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { getFirestore } from "firebase-admin/firestore";
-import { Shift, CreateShiftInput } from "../types/shift";
+import { Shift, CreateShiftInput } from "@shiftmarketplace/shared";
 
 export const createShift = onCall(async (request) => {
+  if (!request.auth) {
+    throw new HttpsError("unauthenticated", "User must be logged in.");
+  }
+
   const db = getFirestore();
 
-  const businessId = request.data.businessId || "test-123";
+  const businessId = request.auth.uid;
+  const businessName = request.auth.token.name || "Unknown Business";
 
   const input: CreateShiftInput = request.data;
 
@@ -24,7 +29,7 @@ export const createShift = onCall(async (request) => {
   const shift: Shift = {
     id: shiftRef.id,
     businessId,
-    businessName: request.data.businessName || "Test Business",
+    businessName: businessName,
     title: input.title,
     description: input.description || "",
     location: input.location,

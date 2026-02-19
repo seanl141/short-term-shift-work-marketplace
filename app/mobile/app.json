@@ -46,7 +46,8 @@
         {
           "merchantIdentifier": "merchant.com.group10.shorttermshiftworkmarketplace"
         }
-      ]
+      ],
+      "@react-native-community/datetimepicker"
     ],
     "experiments": {
       "typedRoutes": true,

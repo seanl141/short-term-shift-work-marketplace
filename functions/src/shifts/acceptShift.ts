@@ -2,11 +2,15 @@ import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { getFirestore } from "firebase-admin/firestore";
 
 export const acceptShift = onCall(async (request) => {
+  if (!request.auth) {
+    throw new HttpsError("unauthenticated", "User must be logged in.");
+  }
+
   const db = getFirestore();
 
-  const { shiftId, workerId } = request.data;
+  const workerId = request.auth.uid;
+  const { shiftId } = request.data;
 
-  // Implement this from (auth: request.auth?.uid) later
   if (!shiftId || !workerId) {
     throw new HttpsError("invalid-argument", "Missing shiftId or workerId");
   }
