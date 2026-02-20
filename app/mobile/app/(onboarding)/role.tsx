@@ -107,7 +107,7 @@ export default function RoleSelectionScreen() {
 
       await setDoc(doc(db, "users", user.uid), payload, { merge: true });
       router.replace("/(app)/home");
-    } catch (err) {
+    } catch {
       setError("Unable to save your profile. Please try again.");
     } finally {
       setSaving(false);
