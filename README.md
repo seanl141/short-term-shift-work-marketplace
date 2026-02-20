@@ -86,6 +86,96 @@ Make sure you have:
 
 App should now load successfully.
 
+## Environment File Formats (Current)
+
+### `app/mobile/.env`
+
+```env
+EXPO_PUBLIC_FIREBASE_API_KEY=
+EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=
+EXPO_PUBLIC_FIREBASE_PROJECT_ID=
+EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET=
+EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=
+EXPO_PUBLIC_FIREBASE_APP_ID=
+EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY=
+
+EXPO_PUBLIC_USE_EMULATORS=true
+EXPO_PUBLIC_EMULATOR_HOST=10.0.2.2
+```
+
+### `functions/.env`
+
+```env
+STRIPE_SECRET_KEY=sk_test_replace_me
+STRIPE_PAYOUTS_ENABLED=false
+
+# Optional legacy webhook setting:
+STRIPE_WEBHOOK_SECRET=whsec_...
+
+# Optional geocoding configuration (for `geocode`):
+NOMINATIM_USER_AGENT=short-term-shift-work-marketplace (you@example.com)
+NOMINATIM_EMAIL=you@example.com
+```
+
+Notes:
+
+- `STRIPE_SECRET_KEY` is required for Stripe callables.
+- `STRIPE_PAYOUTS_ENABLED=false` keeps payout flow in mock mode.
+- `STRIPE_WEBHOOK_SECRET` is optional and only needed for legacy webhook flows.
+- For geocoding, set `NOMINATIM_USER_AGENT` or `NOMINATIM_EMAIL`.
+
+## Shared Type Format Updates
+
+Source of truth: `shared/src/types/user.ts` and `shared/src/types/shift.ts`.
+
+Current user profile shape:
+
+```ts
+type UserRole = "worker" | "business";
+
+interface UserLocation {
+  latitude: number;
+  longitude: number;
+}
+
+interface UserProfile {
+  uid: string;
+  fullName: string;
+  email: string;
+  phone: string;
+  createdAt: string;
+  role?: UserRole | null;
+  location?: UserLocation | null;
+  businessName?: string | null;
+  businessDescription?: string | null;
+  businessAddress?: string | null;
+}
+```
+
+Current shift shape additions:
+
+```ts
+interface Shift {
+  // ...
+  assignedWorkerId?: string;
+  assignedWorkerName?: string | null;
+}
+```
+
+Current create shift payload:
+
+```ts
+interface CreateShiftInput {
+  title: string;
+  description: string;
+  location: string;
+  hourlyRate: number;
+  startTime: string; // ISO string
+  endTime: string; // ISO string
+  requiredSkills: string[];
+}
+```
+
 ## Daily Development Flow
 
 Once the development build is installed:
@@ -134,7 +224,6 @@ eas configure
 
 ## More Docs
 
-<<<<<<< README.md
 
 ```
 {
@@ -143,9 +232,9 @@ eas configure
         "description": "Position",
         "location": "Dublin, IRL",
         "hourlyRate": 25,
-        "startTime": 1100,
-        "endTime": 1700,
-        "requiredSkills": "Programming, Problem Solving, Collaboration"
+        "startTime": "2026-02-20T11:00:00.000Z",
+        "endTime": "2026-02-20T17:00:00.000Z",
+        "requiredSkills": ["Programming", "Problem Solving", "Collaboration"]
     }
 }
 ```
@@ -163,9 +252,9 @@ Output (Response):
             "description": "Position",
             "location": "Dublin, IRL",
             "hourlyRate": 25,
-            "startTime": 1100,
-            "endTime": 1700,
-            "requiredSkills": "Programming, Problem Solving, Collaboration",
+            "startTime": "2026-02-20T11:00:00.000Z",
+            "endTime": "2026-02-20T17:00:00.000Z",
+            "requiredSkills": ["Programming", "Problem Solving", "Collaboration"],
             "status": "posted",
             "createdAt": "2026-02-03T15:39:34.375Z"
         },
@@ -177,7 +266,7 @@ Output (Response):
 ### Accept Shift
 
 - User can accept a chosen shift from the firestore database collection.
-- Adds `workerId`, an `acceptedAt` timestamp, and changes status of shift to 'accepted'.
+- Adds `assignedWorkerId`, `assignedWorkerName`, an `acceptedAt` timestamp, and changes status of shift to 'accepted'.
 - Uses a simple lock mechanism to ensure the action is atomic (no two shifts can be accepted at same time).
 
 Endpoint: **POST** `http://localhost:5001/shiftmarketplace-7a085/europe-west2/acceptShift`
@@ -189,8 +278,7 @@ Input (Body):
 ```
 {
   "data": {
-    "shiftId": "cpHHrZsEXV2xJcdAJ1N6",
-    "workerId": "worker-123"
+    "shiftId": "cpHHrZsEXV2xJcdAJ1N6"
   }
 }
 ```
@@ -241,9 +329,9 @@ Output (Response):
                 "description": "Exciting opportunity",
                 "location": "Cork, IRL",
                 "hourlyRate": 20,
-                "startTime": 1200,
-                "endTime": 1700,
-                "requiredSkills": "Problem Solving, Collaboration, Creativity, Design Experience",
+                "startTime": "2026-02-20T12:00:00.000Z",
+                "endTime": "2026-02-20T17:00:00.000Z",
+                "requiredSkills": ["Problem Solving", "Collaboration", "Creativity", "Design Experience"],
                 "status": "posted",
                 "createdAt": "2026-02-03T16:21:15.139Z"
             },
@@ -255,9 +343,9 @@ Output (Response):
                 "description": "Position",
                 "location": "Dublin, IRL",
                 "hourlyRate": 25,
-                "startTime": 1100,
-                "endTime": 1700,
-                "requiredSkills": "Programming, Problem Solving, Collaboration",
+                "startTime": "2026-02-20T11:00:00.000Z",
+                "endTime": "2026-02-20T17:00:00.000Z",
+                "requiredSkills": ["Programming", "Problem Solving", "Collaboration"],
                 "status": "posted",
                 "createdAt": "2026-02-03T16:20:15.433Z"
             }
@@ -272,8 +360,8 @@ Output (Response):
 
 > Note: This project currently supports **two styles** of Cloud Functions:
 >
-> - **Callable functions** (`onCall`) — used for most core app functions (e.g., shifts).
-> - **HTTP API (Express)** — used for Stripe integration, because Stripe webhooks require access to the **raw request body** for signature verification.
+> - **Callable functions** (`onCall`) - used for most core app functions (e.g., shifts).
+> - **HTTP API (Express)** - used for Stripe integration, because Stripe webhooks require access to the **raw request body** for signature verification.
 
 ### Endpoints (Local Emulator)
 
@@ -308,14 +396,23 @@ Create a local env file:
 `functions/.env`
 
 ```env
-STRIPE_SECRET_KEY=sk_test_...
+STRIPE_SECRET_KEY=sk_test_replace_me
+STRIPE_PAYOUTS_ENABLED=false
+
+# Optional legacy webhook setting:
 STRIPE_WEBHOOK_SECRET=whsec_...
+
+# Optional geocoding configuration:
+NOMINATIM_USER_AGENT=short-term-shift-work-marketplace (you@example.com)
+NOMINATIM_EMAIL=you@example.com
 ```
 
 - `STRIPE_SECRET_KEY`: Stripe test secret key
-- `STRIPE_WEBHOOK_SECRET`: Provided by Stripe CLI `listen` (see below)
+- `STRIPE_PAYOUTS_ENABLED`: `false` for mock payouts, `true` for Stripe transfer path
+- `STRIPE_WEBHOOK_SECRET`: optional, only for legacy webhook flows
+- `NOMINATIM_USER_AGENT` / `NOMINATIM_EMAIL`: optional settings for `geocode`
 
-> ⚠️ Do not commit `.env`.
+> Warning: Do not commit `.env`.
 
 ---
 
@@ -387,7 +484,7 @@ The CLI will print a webhook secret like:
 - `whsec_...`
 
 Copy it into:
-`functions/.env` → `STRIPE_WEBHOOK_SECRET=whsec_...`
+`functions/.env` -> `STRIPE_WEBHOOK_SECRET=whsec_...`
 
 Then **restart the emulators** so `.env` is reloaded.
 
@@ -409,3 +506,4 @@ Success indicators:
 ### Replace `<projectId>`
 
 You can find the project ID in `.firebaserc` (e.g., `shiftmarketplace-7a085`).
+

@@ -10,10 +10,17 @@
     "newArchEnabled": true,
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.group10.shorttermshiftworkmarketplace"
+      "bundleIdentifier": "com.group10.shorttermshiftworkmarketplace",
+      "infoPlist": {
+        "NSLocationWhenInUseUsageDescription": "We use your location to show nearby shifts."
+      }
     },
     "android": {
       "package": "com.group10.shorttermshiftworkmarketplace",
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

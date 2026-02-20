@@ -1,6 +1,6 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { getFirestore } from "firebase-admin/firestore";
-import { Shift, CreateShiftInput } from "@shiftmarketplace/shared";
+import { Shift, CreateShiftInput, UserProfile } from "@shiftmarketplace/shared";
 
 export const createShift = onCall(async (request) => {
   if (!request.auth) {
@@ -10,7 +10,23 @@ export const createShift = onCall(async (request) => {
   const db = getFirestore();
 
   const businessId = request.auth.uid;
-  const businessName = request.auth.token.name || "Unknown Business";
+  const userSnapshot = await db.collection("users").doc(businessId).get();
+  const userProfile = userSnapshot.exists
+    ? (userSnapshot.data() as Partial<UserProfile>)
+    : null;
+
+  if (userProfile?.role && userProfile.role !== "business") {
+    throw new HttpsError(
+      "permission-denied",
+      "Only business accounts can create shifts.",
+    );
+  }
+
+  const businessName =
+    userProfile?.businessName?.trim() ||
+    userProfile?.fullName?.trim() ||
+    (typeof request.auth.token.name === "string" ? request.auth.token.name.trim() : "") ||
+    "Unknown business";
 
   const input: CreateShiftInput = request.data;
 
@@ -29,7 +45,7 @@ export const createShift = onCall(async (request) => {
   const shift: Shift = {
     id: shiftRef.id,
     businessId,
-    businessName: businessName,
+    businessName,
     title: input.title,
     description: input.description || "",
     location: input.location,

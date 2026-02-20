@@ -14,6 +14,7 @@ export interface Shift {
     createdAt: string;
     acceptedAt?: string;
     assignedWorkerId?: string;
+    assignedWorkerName?: string | null;
 }
 export interface CreateShiftInput {
     title: string;
