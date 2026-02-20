@@ -3,20 +3,43 @@ import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { Stack, useRouter } from "expo-router";
 import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "../../lib/firebase";
+import { getUserRole } from "../../lib/profile";
 
 export default function AppLayout() {
   const router = useRouter();
   const [checking, setChecking] = useState(true);
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (user) => {
+    let active = true;
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (!active) {
+        return;
+      }
+
       if (!user) {
         router.replace("/(auth)/login");
+        setChecking(false);
+        return;
       }
-      setChecking(false);
+
+      try {
+        const role = await getUserRole(user.uid);
+        if (!role) {
+          router.replace("/(onboarding)/role");
+        }
+      } catch {
+        router.replace("/(onboarding)/role");
+      } finally {
+        if (active) {
+          setChecking(false);
+        }
+      }
     });
 
-    return unsubscribe;
+    return () => {
+      active = false;
+      unsubscribe();
+    };
   }, [router]);
 
   if (checking) {

@@ -1,9 +1,19 @@
+export type UserRole = "worker" | "business";
+export interface UserLocation {
+    latitude: number;
+    longitude: number;
+}
 export interface UserProfile {
     uid: string;
     fullName: string;
     email: string;
     phone: string;
     createdAt: string;
+    role?: UserRole | null;
+    location?: UserLocation | null;
+    businessName?: string | null;
+    businessDescription?: string | null;
+    businessAddress?: string | null;
 }
 export interface RegisterInput {
     fullName: string;

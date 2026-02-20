@@ -120,6 +120,7 @@ export default function RegisterScreen() {
         email,
         phone,
         createdAt: new Date().toISOString(),
+        role: null,
       };
 
       await withTimeout(
@@ -134,6 +135,7 @@ export default function RegisterScreen() {
 
       setError(errorMessageFor(err));
     } finally {
+      setLoading(false);
     }
   };
 
