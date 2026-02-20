@@ -1,6 +1,7 @@
 ﻿# Firebase Cloud Functions
 
-All Firebase Cloud Functions using the Firebase SDK use `onCall()`.
+Most Firebase Cloud Functions in this project use `onCall()`.
+One function (`geocode`) is HTTP-triggered with `onRequest()`.
 
 ## onCall Functions
 
@@ -9,6 +10,31 @@ All Firebase Cloud Functions using the Firebase SDK use `onCall()`.
 - Return `{ result: ... }`
 
 Under the hood, Firebase treats them as POST-only RPC calls.
+
+## Environment Variables (`functions/.env`)
+
+Current format:
+
+```env
+STRIPE_SECRET_KEY=sk_test_replace_me
+STRIPE_PAYOUTS_ENABLED=false
+
+# Optional legacy webhook setting (only if using HTTP webhook flows):
+STRIPE_WEBHOOK_SECRET=whsec_...
+
+# Optional geocoding settings:
+# Provide at least one of these for the geocode HTTP function
+NOMINATIM_USER_AGENT=short-term-shift-work-marketplace (you@example.com)
+NOMINATIM_EMAIL=you@example.com
+```
+
+Notes:
+
+- `STRIPE_SECRET_KEY` is required for Stripe callables.
+- `STRIPE_PAYOUTS_ENABLED` controls payout mode (`false` = mock, `true` = Stripe transfer path).
+- `STRIPE_WEBHOOK_SECRET` is optional and only needed for legacy webhook handlers.
+- `NOMINATIM_USER_AGENT` takes priority over `NOMINATIM_EMAIL`.
+- Keep `functions/.env` out of source control.
 
 ## Firebase CLI & Emulator Setup (Local Development)
 
@@ -61,9 +87,9 @@ Example input:
     "description": "Position",
     "location": "Dublin, IRL",
     "hourlyRate": 25,
-    "startTime": 1100,
-    "endTime": 1700,
-    "requiredSkills": "Programming, Problem Solving, Collaboration"
+    "startTime": "2026-02-20T11:00:00.000Z",
+    "endTime": "2026-02-20T17:00:00.000Z",
+    "requiredSkills": ["Programming", "Problem Solving", "Collaboration"]
   }
 }
 ```
@@ -80,9 +106,9 @@ Example response:
       "description": "Position",
       "location": "Dublin, IRL",
       "hourlyRate": 25,
-      "startTime": 1100,
-      "endTime": 1700,
-      "requiredSkills": "Programming, Problem Solving, Collaboration",
+      "startTime": "2026-02-20T11:00:00.000Z",
+      "endTime": "2026-02-20T17:00:00.000Z",
+      "requiredSkills": ["Programming", "Problem Solving", "Collaboration"],
       "status": "posted",
       "createdAt": "2026-02-03T15:39:34.375Z"
     },
@@ -94,7 +120,7 @@ Example response:
 ### Accept Shift
 
 - Accepts a shift from Firestore.
-- Adds `workerId`, `acceptedAt`, and changes status to `accepted`.
+- Sets `assignedWorkerId`, `assignedWorkerName`, `acceptedAt`, and changes status to `accepted`.
 
 Endpoint: **POST** `http://localhost:5001/shiftmarketplace-7a085/europe-west2/acceptShift`
 
@@ -102,8 +128,7 @@ Example input:
 ```
 {
   "data": {
-    "shiftId": "cpHHrZsEXV2xJcdAJ1N6",
-    "workerId": "worker-123"
+    "shiftId": "cpHHrZsEXV2xJcdAJ1N6"
   }
 }
 ```
@@ -149,9 +174,9 @@ Example response:
         "description": "Exciting opportunity",
         "location": "Cork, IRL",
         "hourlyRate": 20,
-        "startTime": 1200,
-        "endTime": 1700,
-        "requiredSkills": "Problem Solving, Collaboration, Creativity, Design Experience",
+        "startTime": "2026-02-20T12:00:00.000Z",
+        "endTime": "2026-02-20T17:00:00.000Z",
+        "requiredSkills": ["Problem Solving", "Collaboration", "Creativity", "Design Experience"],
         "status": "posted",
         "createdAt": "2026-02-03T16:21:15.139Z"
       },
@@ -163,9 +188,9 @@ Example response:
         "description": "Position",
         "location": "Dublin, IRL",
         "hourlyRate": 25,
-        "startTime": 1100,
-        "endTime": 1700,
-        "requiredSkills": "Programming, Problem Solving, Collaboration",
+        "startTime": "2026-02-20T11:00:00.000Z",
+        "endTime": "2026-02-20T17:00:00.000Z",
+        "requiredSkills": ["Programming", "Problem Solving", "Collaboration"],
         "status": "posted",
         "createdAt": "2026-02-03T16:20:15.433Z"
       }
@@ -178,23 +203,7 @@ Example response:
 
 ## Stripe (Payments & Settlement)
 
-### Environment Setup
-
-Functions require a local env file for Stripe.
-
-1. Create a local env file from the template:
-
-   ```bash
-   cd functions
-   cp .env.example .env
-    ```
-
-2. Set your Stripe test secret key in `functions/.env`:
-
-   ```env
-   STRIPE_SECRET_KEY=sk_test_replace_me
-   STRIPE_PAYOUTS_ENABLED=false
-   ```
+Stripe keys are loaded from `functions/.env` (see format above).
 
 Notes:
 

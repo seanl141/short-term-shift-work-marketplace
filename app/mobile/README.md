@@ -22,6 +22,7 @@
    EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET=
    EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=
    EXPO_PUBLIC_FIREBASE_APP_ID=
+   EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY=
 
    EXPO_PUBLIC_USE_EMULATORS=true
    EXPO_PUBLIC_EMULATOR_HOST=10.0.2.2
@@ -29,6 +30,8 @@
 
 ## Environment Variables
 
+- `EXPO_PUBLIC_FIREBASE_*` keys are required for app startup.
+- `EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY` is required by `StripeProvider` in `app/_layout.tsx`.
 - `EXPO_PUBLIC_USE_EMULATORS=true` routes Auth/Firestore to local emulators.
 - `EXPO_PUBLIC_EMULATOR_HOST` should be:
   - `10.0.2.2` for Android emulator
