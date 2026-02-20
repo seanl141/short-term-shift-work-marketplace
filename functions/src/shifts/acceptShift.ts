@@ -1,5 +1,6 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { getFirestore } from "firebase-admin/firestore";
+import { UserProfile } from "@shiftmarketplace/shared";
 
 export const acceptShift = onCall(async (request) => {
   if (!request.auth) {
@@ -10,6 +11,15 @@ export const acceptShift = onCall(async (request) => {
 
   const workerId = request.auth.uid;
   const { shiftId } = request.data;
+
+  const workerSnapshot = await db.collection("users").doc(workerId).get();
+  const workerProfile = workerSnapshot.exists
+    ? (workerSnapshot.data() as Partial<UserProfile>)
+    : null;
+  const assignedWorkerName =
+    workerProfile?.fullName?.trim() ||
+    (typeof request.auth.token.name === "string" ? request.auth.token.name.trim() : "") ||
+    null;
 
   if (!shiftId || !workerId) {
     throw new HttpsError("invalid-argument", "Missing shiftId or workerId");
@@ -35,6 +45,7 @@ export const acceptShift = onCall(async (request) => {
     transaction.update(shiftRef, {
       status: "accepted",
       assignedWorkerId: workerId,
+      assignedWorkerName,
       acceptedAt: new Date().toISOString(),
     });
 

@@ -249,7 +249,7 @@ export default function HomeScreen() {
                 style={styles.secondaryButton}
                 onPress={() => router.push("/(app)/shifts")}
               >
-                <Text style={styles.secondaryButtonText}>View marketplace</Text>
+                <Text style={styles.secondaryButtonText}>Your Shifts</Text>
               </Pressable>
             </View>
 
