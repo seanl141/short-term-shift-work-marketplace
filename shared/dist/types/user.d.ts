@@ -14,6 +14,12 @@ export interface UserProfile {
     businessName?: string | null;
     businessDescription?: string | null;
     businessAddress?: string | null;
+    /** Worker: skills for applications (e.g. ["Barista", "Customer service"]) */
+    skills?: string[] | null;
+    /** Worker: short experience summary for applications */
+    experienceSummary?: string | null;
+    /** Worker: Stripe Connect account id for receiving payouts */
+    stripeAccountId?: string | null;
 }
 export interface RegisterInput {
     fullName: string;

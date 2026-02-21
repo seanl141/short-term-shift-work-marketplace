@@ -14,7 +14,8 @@ import { useFocusEffect } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { doc, getDoc } from "firebase/firestore";
 import type { Shift, UserProfile } from "@shiftmarketplace/shared";
-import { acceptShift, getShifts } from "../../../api/shifts";
+import { createApplication, getMyApplications } from "../../../api/applications";
+import { getShifts } from "../../../api/shifts";
 import { auth, db } from "../../../lib/firebase";
 import { getUserProfile } from "../../../lib/profile";
 
@@ -57,7 +58,8 @@ export default function ShiftsScreen() {
   const [shifts, setShifts] = useState<Shift[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [takingShiftId, setTakingShiftId] = useState<string | null>(null);
+  const [applyingShiftId, setApplyingShiftId] = useState<string | null>(null);
+  const [appliedShiftIds, setAppliedShiftIds] = useState<Set<string>>(new Set());
   const [search, setSearch] = useState("");
   const [activeSort, setActiveSort] = useState<(typeof SORT_OPTIONS)[number]>(
     "Newest",
@@ -160,8 +162,14 @@ export default function ShiftsScreen() {
             allShifts.filter((shift) => shift.businessId === userId),
           );
         } else {
-          const openShifts = await getShifts({ status: "posted", limit: 50 });
+          const [openShifts, myApps] = await Promise.all([
+            getShifts({ status: "posted", limit: 50 }),
+            getMyApplications(),
+          ]);
           setShifts(openShifts);
+          setAppliedShiftIds(
+            new Set(myApps.map((a) => a.shiftId)),
+          );
         }
       } catch {
         Alert.alert("Error", "Unable to load shifts right now.");
@@ -299,20 +307,20 @@ export default function ShiftsScreen() {
     void loadShifts(false);
   };
 
-  const onTakeShift = async (shiftId: string) => {
-    setTakingShiftId(shiftId);
+  const onApplyForShift = async (shiftId: string) => {
+    setApplyingShiftId(shiftId);
     try {
-      await acceptShift({ shiftId });
-      Alert.alert("Success", "You accepted this shift.");
-      await loadShifts(false);
+      await createApplication({ shiftId });
+      Alert.alert("Applied", "Your application has been submitted. The business will review it.");
+      setAppliedShiftIds((prev) => new Set(prev).add(shiftId));
     } catch (error: unknown) {
       const message =
         error && typeof error === "object" && "message" in error
           ? String(error.message)
-          : "Unable to accept this shift.";
+          : "Unable to apply for this shift.";
       Alert.alert("Error", message);
     } finally {
-      setTakingShiftId(null);
+      setApplyingShiftId(null);
     }
   };
 
@@ -322,7 +330,7 @@ export default function ShiftsScreen() {
 
     Alert.alert(
       shift.title,
-      `Business: ${businessName}\nStatus: ${statusLabel[shift.status] ?? shift.status}\nLocation: ${shift.location}\nStart: ${formatTime(shift.startTime)}\nAccepted by: ${acceptedBy}`,
+      `Business: ${businessName}\nStatus: ${statusLabel[shift.status] ?? shift.status}\nLocation: ${shift.location}\nStart: ${formatTime(shift.startTime)}\nEnd: ${formatTime(shift.endTime)}\nAccepted by: ${acceptedBy}`,
     );
   };
 
@@ -348,7 +356,7 @@ export default function ShiftsScreen() {
 
         <Text style={styles.metaText}>{businessName}</Text>
         <Text style={styles.metaText}>{item.location}</Text>
-        <Text style={styles.metaText}>{formatTime(item.startTime)}</Text>
+        <Text style={styles.metaText}>{formatTime(item.startTime)} – {formatTime(item.endTime)}</Text>
         <Text style={styles.rateText}>EUR {item.hourlyRate}/hr</Text>
 
         {isBusiness ? (
@@ -361,13 +369,17 @@ export default function ShiftsScreen() {
           <Pressable
             style={[
               styles.takeButton,
-              takingShiftId === item.id && styles.takeButtonDisabled,
+              (applyingShiftId === item.id || appliedShiftIds.has(item.id)) && styles.takeButtonDisabled,
             ]}
-            onPress={() => onTakeShift(item.id)}
-            disabled={takingShiftId === item.id}
+            onPress={() => onApplyForShift(item.id)}
+            disabled={applyingShiftId === item.id || appliedShiftIds.has(item.id)}
           >
             <Text style={styles.takeButtonText}>
-              {takingShiftId === item.id ? "Taking..." : "Take shift"}
+              {applyingShiftId === item.id
+                ? "Applying..."
+                : appliedShiftIds.has(item.id)
+                  ? "Applied"
+                  : "Apply for shift"}
             </Text>
           </Pressable>
         ) : (

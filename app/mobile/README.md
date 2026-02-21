@@ -1,4 +1,13 @@
-﻿# Mobile App (Expo)
+# Mobile App (Expo)
+
+React Native (Expo) app for the short-term shift marketplace. Two roles: **worker** and **business**.
+
+## App overview
+
+- **Worker**: Register → onboarding (role + experience summary and skills) → browse shifts and **apply** (no direct “take”); calendar shows only their accepted shifts with start/end time and rate; “Set up payment account” opens Stripe Connect onboarding (status shown as connected only after Stripe reports onboarding complete); home shows “Recent earnings” (payouts for completed shifts).
+- **Business**: Register → onboarding (role + business details) → post shifts; **Your Shifts** page has filter tabs (All | Open | In-Progress | Completed). Open shifts list **applications** per shift (worker name, experience, skills) with Accept/Reject. Accept creates a payment hold (Stripe Payment Sheet); when the shift is done, “Mark as completed” captures payment and pays the worker (if Connect is set up). All shift views show start and end time.
+
+Auth and Firestore are used for users, shifts, applications, and payouts; Stripe is used for payment authorisation (manual capture) and Connect for worker payouts.
 
 ## Prerequisites
 

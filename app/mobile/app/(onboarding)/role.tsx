@@ -16,7 +16,10 @@ import * as Location from "expo-location";
 import type { UserProfile, UserRole } from "@shiftmarketplace/shared";
 import { auth, db } from "../../lib/firebase";
 
-const buildErrorMessage = (role: UserRole | null, fields: Record<string, string>) => {
+const buildErrorMessage = (
+  role: UserRole | null,
+  fields: Record<string, string> & { experienceSummary?: string },
+) => {
   if (!role) {
     return "Please choose whether you are a worker or a business owner.";
   }
@@ -33,6 +36,12 @@ const buildErrorMessage = (role: UserRole | null, fields: Record<string, string>
     }
   }
 
+  if (role === "worker") {
+    if (!(fields.experienceSummary ?? "").trim()) {
+      return "Please add a short summary of your experience.";
+    }
+  }
+
   return null;
 };
 
@@ -42,6 +51,8 @@ export default function RoleSelectionScreen() {
   const [businessName, setBusinessName] = useState("");
   const [businessDescription, setBusinessDescription] = useState("");
   const [businessAddress, setBusinessAddress] = useState("");
+  const [skills, setSkills] = useState("");
+  const [experienceSummary, setExperienceSummary] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -74,6 +85,7 @@ export default function RoleSelectionScreen() {
       businessName: businessName.trim(),
       businessDescription: businessDescription.trim(),
       businessAddress: businessAddress.trim(),
+      experienceSummary: experienceSummary.trim(),
     });
 
     if (validationError) {
@@ -103,6 +115,11 @@ export default function RoleSelectionScreen() {
 
       if (role === "worker") {
         payload.location = await requestLocation();
+        payload.skills = skills
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean);
+        payload.experienceSummary = experienceSummary.trim() || null;
       }
 
       await setDoc(doc(db, "users", user.uid), payload, { merge: true });
@@ -154,6 +171,25 @@ export default function RoleSelectionScreen() {
               Post shifts and hire workers for your business.
             </Text>
           </Pressable>
+
+          {role === "worker" && (
+            <View style={styles.section}>
+              <TextInput
+                style={[styles.input, styles.textArea]}
+                placeholder="Experience summary (e.g. 2 years hospitality, barista)"
+                value={experienceSummary}
+                onChangeText={setExperienceSummary}
+                multiline
+                numberOfLines={3}
+              />
+              <TextInput
+                style={styles.input}
+                placeholder="Skills (comma-separated, e.g. Barista, Customer service)"
+                value={skills}
+                onChangeText={setSkills}
+              />
+            </View>
+          )}
 
           {role === "business" && (
             <View style={styles.section}>

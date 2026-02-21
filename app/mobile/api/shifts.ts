@@ -30,3 +30,12 @@ export async function acceptShift(payload: { shiftId: string }) {
   const res = await fn(payload);
   return res.data;
 }
+
+export async function completeShift(payload: { shiftId: string }) {
+  const fn = httpsCallable<
+    { shiftId: string },
+    { success: boolean; message: string; shiftId: string; payoutId: string }
+  >(functions, "completeShift");
+  const res = await fn(payload);
+  return res.data;
+}

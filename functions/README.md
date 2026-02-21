@@ -1,4 +1,4 @@
-﻿# Firebase Cloud Functions
+# Firebase Cloud Functions
 
 Most Firebase Cloud Functions in this project use `onCall()`.
 One function (`geocode`) is HTTP-triggered with `onRequest()`.
@@ -17,13 +17,16 @@ Current format:
 
 ```env
 STRIPE_SECRET_KEY=sk_test_replace_me
-STRIPE_PAYOUTS_ENABLED=false
+STRIPE_PAYOUTS_ENABLED=true
+
+# Stripe Connect (worker payouts): URLs Stripe redirects to after onboarding
+CONNECT_RETURN_URL=https://your-domain.com/connect-return
+CONNECT_REFRESH_URL=https://your-domain.com/connect-refresh
 
 # Optional legacy webhook setting (only if using HTTP webhook flows):
 STRIPE_WEBHOOK_SECRET=whsec_...
 
 # Optional geocoding settings:
-# Provide at least one of these for the geocode HTTP function
 NOMINATIM_USER_AGENT=short-term-shift-work-marketplace (you@example.com)
 NOMINATIM_EMAIL=you@example.com
 ```
@@ -31,9 +34,9 @@ NOMINATIM_EMAIL=you@example.com
 Notes:
 
 - `STRIPE_SECRET_KEY` is required for Stripe callables.
-- `STRIPE_PAYOUTS_ENABLED` controls payout mode (`false` = mock, `true` = Stripe transfer path).
+- `STRIPE_PAYOUTS_ENABLED=true` enables real transfers to workers when a shift is completed (via `completeShift`); workers must complete Connect onboarding first.
+- `CONNECT_RETURN_URL` / `CONNECT_REFRESH_URL` are used by `createConnectOnboardingLink` for Stripe Account Links.
 - `STRIPE_WEBHOOK_SECRET` is optional and only needed for legacy webhook handlers.
-- `NOMINATIM_USER_AGENT` takes priority over `NOMINATIM_EMAIL`.
 - Keep `functions/.env` out of source control.
 
 ## Firebase CLI & Emulator Setup (Local Development)
@@ -71,7 +74,22 @@ Notes:
    Postman / CURL using POST + { "data": { ... } }
    ```
 
-## Functions
+## Functions Overview
+
+Callables (region `europe-west2`) used by the app:
+
+- **Shifts**: `createShift`, `getShifts`, `getCalendarShifts`
+- **Applications** (worker applies, business accepts/rejects): `createApplication`, `getApplicationsForBusiness`, `getMyApplications`, `acceptApplication`, `rejectApplication`
+- **Completion & payment**: `completeShift` (captures PaymentIntent, creates payout, optionally transfers to worker)
+- **Connect & payouts**: `createConnectOnboardingLink`, `getConnectAccountStatus`, `getPayoutsForWorker`
+- **Legacy**: `acceptShift` (direct worker accept without application flow)
+- **Other**: `geocode`, `createPaymentIntent`
+
+The main business flow is: business sees applications on open shifts → **acceptApplication** (assigns worker, creates PaymentIntent with `capture_method: manual`, returns `clientSecret`) → app confirms payment → later **completeShift** (captures payment, pays worker via Connect if enabled).
+
+---
+
+## Functions (Detail)
 
 ### Create Shift
 
@@ -117,32 +135,26 @@ Example response:
 }
 ```
 
-### Accept Shift
+### Application Flow (Primary Path)
 
-- Accepts a shift from Firestore.
-- Sets `assignedWorkerId`, `assignedWorkerName`, `acceptedAt`, and changes status to `accepted`.
+Workers **apply** for shifts; businesses **accept** or **reject** applications. Accept creates a Stripe PaymentIntent (manual capture) and returns `clientSecret` for the app to confirm payment.
 
-Endpoint: **POST** `http://localhost:5001/shiftmarketplace-7a085/europe-west2/acceptShift`
+- **createApplication** – Worker applies for a shift. Input: `{ shiftId }`. Uses worker profile (name, skills, experienceSummary). Writes to `shiftApplications`.
+- **getApplicationsForBusiness** – Returns all applications for the current user’s (business) shifts.
+- **getMyApplications** – Returns the current user’s (worker) applications.
+- **acceptApplication** – Business accepts one application: assigns worker to shift, rejects other pending applications for that shift, creates PaymentIntent (`capture_method: manual`, amount = duration × hourly rate), stores `paymentIntentId` and `paymentAmountCents` on the shift, returns `clientSecret` (and `paymentIntentId`, `amountCents`). App then presents Stripe Payment Sheet to confirm.
+- **rejectApplication** – Business rejects an application. Input: `{ applicationId }`.
+- **completeShift** – Business marks shift completed: captures the PaymentIntent, sets shift status to `completed`, creates a payout record, and (if `STRIPE_PAYOUTS_ENABLED=true` and worker has `stripeAccountId`) transfers to the worker’s Connect account. Input: `{ shiftId }`.
 
-Example input:
-```
-{
-  "data": {
-    "shiftId": "cpHHrZsEXV2xJcdAJ1N6"
-  }
-}
-```
+### Connect & Payouts
 
-Example response:
-```
-{
-  "result": {
-    "success": true,
-    "message": "Shift accepted",
-    "shiftId": "cpHHrZsEXV2xJcdAJ1N6"
-  }
-}
-```
+- **createConnectOnboardingLink** – Creates or reuses a Stripe Connect Express account for the current user, saves `stripeAccountId` on the user doc, returns an Account Link URL for onboarding.
+- **getConnectAccountStatus** – Returns `{ hasAccount, detailsSubmitted }` by retrieving the Connect account from Stripe. Only `details_submitted === true` means the account can receive transfers.
+- **getPayoutsForWorker** – Returns payout records for the current user (worker).
+
+### Accept Shift (Legacy)
+
+- Direct accept without application flow: sets `assignedWorkerId`, `assignedWorkerName`, `acceptedAt`, status `accepted`. Still available. Input: `{ shiftId }`.
 
 ### Get Shifts
 
@@ -203,135 +215,22 @@ Example response:
 
 ## Stripe (Payments & Settlement)
 
-Stripe keys are loaded from `functions/.env` (see format above).
+Stripe keys and Connect URLs are loaded from `functions/.env`.
 
-Notes:
+### In-app payment flow (accept → complete)
 
-* Keep `STRIPE_PAYOUTS_ENABLED=false` for stable demos (mock settlement mode).
-* Setting `STRIPE_PAYOUTS_ENABLED=true` enables the future Stripe transfer path (may require additional Stripe Connect configuration).
+1. **Accept**: When a business accepts a worker’s application, `acceptApplication` creates a Stripe PaymentIntent with `capture_method: manual` (amount = shift duration × hourly rate). The app presents the Payment Sheet; after the business confirms, the PaymentIntent is in `requires_capture`. The shift stores `paymentIntentId` and `paymentAmountCents`.
+2. **Complete**: When the business marks the shift as completed, `completeShift` captures the PaymentIntent, creates a payout document in `payouts`, and (if `STRIPE_PAYOUTS_ENABLED=true` and the worker has `stripeAccountId`) performs a Stripe Transfer to the worker’s Connect account. Workers must complete Connect onboarding (via `createConnectOnboardingLink`) and have `details_submitted === true` to receive real transfers.
 
----
+### Other Stripe-related callables
 
-### Create Payment Intent (Employer Payment)
+- **createPaymentIntent** – Generic: creates a PaymentIntent and returns `clientSecret`. Input: `{ amount }` (cents), `{ currency }`. Used for standalone payment flows if needed.
+- **createPayoutRecord** – Creates a payout record in Firestore (e.g. for manual or alternate flows).
+- **issuePayoutToWorker** – Processes a payout by ID: in mock mode marks it paid; when `STRIPE_PAYOUTS_ENABLED=true` and the worker has `stripeAccountId`, performs a Stripe Transfer. The main app flow creates and pays out in `completeShift`; this callable remains for other use cases.
 
-* Creates a Stripe PaymentIntent and returns `clientSecret` for the mobile PaymentSheet.
+### Connect
 
-Callable function: `createPaymentIntent`
-
-Example input:
-
-```json
-{
-  "data": {
-    "amount": 500,
-    "currency": "eur"
-  }
-}
-```
-
-Example response:
-
-```json
-{
-  "result": {
-    "clientSecret": "pi_..._secret_..."
-  }
-}
-```
-
----
-
-### Create Payout Record (Worker Settlement - MVP)
-
-* Creates a payout record in Firestore with status `pending`.
-
-Callable function: `createPayoutRecord`
-
-Example input:
-
-```json
-{
-  "data": {
-    "shiftId": "demo-shift-001",
-    "employerUid": "employer-uid",
-    "workerUid": "worker-uid",
-    "amount": 1200,
-    "currency": "eur"
-  }
-}
-```
-
-Example response:
-
-```json
-{
-  "result": {
-    "payoutId": "abc123",
-    "record": {
-      "shiftId": "demo-shift-001",
-      "employerUid": "employer-uid",
-      "workerUid": "worker-uid",
-      "amount": 1200,
-      "currency": "eur",
-      "status": "pending",
-      "mode": "mock",
-      "stripeTransferId": null
-    }
-  }
-}
-```
-
----
-
-### Issue Payout to Worker (Future-Ready Issuing Method)
-
-* Issues a payout using a feature flag:
-
-  * Default: `mock` mode (updates Firestore payout status to `paid`)
-  * Future: Stripe transfer mode when `STRIPE_PAYOUTS_ENABLED=true`
-
-Callable function: `issuePayoutToWorker`
-
-Example input:
-
-```json
-{
-  "data": {
-    "payoutId": "abc123"
-  }
-}
-```
-
-Example response (mock mode):
-
-```json
-{
-  "result": {
-    "payoutId": "abc123",
-    "status": "paid",
-    "mode": "mock",
-    "stripeTransferId": null
-  }
-}
-```
-
-Example response (stripe mode):
-
-```json
-{
-  "result": {
-    "payoutId": "abc123",
-    "status": "paid",
-    "mode": "stripe",
-    "stripeTransferId": "tr_..."
-  }
-}
-```
-
-Notes:
-
-* Stripe transfer mode requires the worker to have a connected account id stored at `users/{uid}.stripeAccountId`.
-* Transfer behavior depends on Stripe account configuration and available balance.
+- Workers set up payouts via **createConnectOnboardingLink** (returns Stripe Account Link URL). The app opens this in a browser; after onboarding, **getConnectAccountStatus** is used to show “Payment account connected” only when Stripe reports `details_submitted === true`.
 
 
 
