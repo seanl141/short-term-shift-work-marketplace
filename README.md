@@ -1,11 +1,13 @@
 # Short-Term Shift Work Marketplace
 
+A mobile app (React Native + Expo) for short-term shift work: **workers** browse and apply for shifts; **businesses** post shifts, review applications, accept or reject workers, and pay on completion via Stripe (manual capture + Connect transfers).
+
 ## Project Structure
 
 - `app/mobile`: React Native + Expo App
-- `functions`: Firebase Cloud Functions
-- `shared`: Shared TypeScript types/utils
-- `firebase`: Firebase rules and indexes
+- `functions`: Firebase Cloud Functions (callables + Express for webhooks)
+- `shared`: Shared TypeScript types
+- `firebase`: Firestore rules and indexes
 
 ## Prerequisites
 
@@ -129,6 +131,32 @@ Notes:
 - `STRIPE_WEBHOOK_SECRET` is optional and only needed for legacy webhook flows.
 - For geocoding, set `NOMINATIM_USER_AGENT` or `NOMINATIM_EMAIL`.
 
+## App Flows (Overview)
+
+### Worker
+
+- **Onboarding**: Choose role “worker”, optionally add **experience summary** and **skills** (comma-separated). Used when applying for shifts.
+- **Browse shifts**: Open shifts list; **Apply for shift** creates an application (no direct “take”); already-applied shifts show “Applied”.
+- **Calendar**: Shows only *your* accepted shifts per day; card shows title, business, location, start–end time, rate.
+- **Receive payouts**: **Set up payment account** opens Stripe Connect onboarding. Status is only “Payment account connected” after Stripe reports `details_submitted`; the setup card is hidden once verified.
+- **Recent earnings**: Home shows payouts (shift title, amount, Paid/Pending) from completed shifts.
+
+### Business
+
+- **Onboarding**: Choose role “business”, enter business name, description, address.
+- **Your Shifts** (filter tabs: **All** | **Open** | **In-Progress** | **Completed**):
+  - **Open Shifts**: Posted shifts with a list of **applications** per shift (worker name, experience, skills). **Accept** or **Reject** each application.
+  - **Accept**: Accepts the application, assigns the worker to the shift, rejects other pending applications for that shift, creates a Stripe **PaymentIntent** (`capture_method: manual`), returns `clientSecret`; app shows Payment Sheet for the business to confirm. Amount = duration × hourly rate. After confirm, payment is in `requires_capture`.
+  - **Shifts In-Progress**: Accepted shifts with start and end time; **Mark as completed** captures the PaymentIntent, marks shift completed, creates a payout and (if enabled) transfers to the worker’s Connect account.
+  - **Completed Shifts**: List of completed shifts (start–end time, worker name).
+- Shifts are shown with **start and end time** everywhere (Your Shifts, Home recent shifts, shift list).
+
+### Stripe Payment Flow
+
+1. **Accept shift**: `acceptApplication` creates PaymentIntent (manual capture), stores `paymentIntentId` and `paymentAmountCents` on the shift; frontend confirms payment → status `requires_capture`.
+2. **Complete shift**: Business taps “Mark as completed” → `completeShift` captures the PaymentIntent, sets shift to completed, creates a payout record, and (if `STRIPE_PAYOUTS_ENABLED=true` and worker has `stripeAccountId`) transfers to the worker via Stripe Connect.
+3. **Cancel / no-show**: Not implemented (would cancel the PaymentIntent to release the hold).
+
 ## Shared Type Format Updates
 
 Source of truth: `shared/src/types/user.ts` and `shared/src/types/shift.ts`.
@@ -154,18 +182,52 @@ interface UserProfile {
   businessName?: string | null;
   businessDescription?: string | null;
   businessAddress?: string | null;
+  skills?: string[] | null;           // worker: for applications
+  experienceSummary?: string | null; // worker: for applications
+  stripeAccountId?: string | null;   // worker: Stripe Connect account for payouts
 }
 ```
 
-Current shift shape additions:
+Shift and application types:
 
 ```ts
 interface Shift {
-  // ...
+  id: string;
+  businessId: string;
+  businessName: string;
+  title: string;
+  description: string;
+  location: string;
+  hourlyRate: number;
+  startTime: string;  // ISO
+  endTime: string;    // ISO
+  requiredSkills: string[];
+  status: ShiftStatus; // "posted" | "accepted" | "in_progress" | "completed" | "cancelled"
+  createdAt: string;
+  acceptedAt?: string;
   assignedWorkerId?: string;
   assignedWorkerName?: string | null;
+  paymentIntentId?: string | null;   // set when business accepts (manual capture)
+  paymentAmountCents?: number | null; // duration × hourlyRate for capture/payout
+}
+
+type ShiftApplicationStatus = "pending" | "accepted" | "rejected";
+
+interface ShiftApplication {
+  id: string;
+  shiftId: string;
+  businessId: string;
+  workerId: string;
+  workerName: string;
+  skills: string[];
+  experienceSummary: string;
+  status: ShiftApplicationStatus;
+  createdAt: string;
+  reviewedAt?: string | null;
 }
 ```
+
+Firestore collections: `users`, `shifts`, `shiftApplications`, `payouts`.
 
 Current create shift payload:
 
@@ -180,6 +242,24 @@ interface CreateShiftInput {
   requiredSkills: string[];
 }
 ```
+
+### Main Cloud Functions (Callable, region europe-west2)
+
+| Function | Purpose |
+|----------|---------|
+| `createShift` | Business posts a new shift |
+| `getShifts` | List shifts (optional filter: status, limit) |
+| `createApplication` | Worker applies for a shift |
+| `getApplicationsForBusiness` | Business gets applications for their shifts |
+| `getMyApplications` | Worker gets their own applications |
+| `acceptApplication` | Business accepts one application (+ creates PaymentIntent, returns clientSecret) |
+| `rejectApplication` | Business rejects an application |
+| `completeShift` | Business marks shift completed (capture payment, payout to worker) |
+| `createConnectOnboardingLink` | Worker gets Stripe Connect onboarding URL |
+| `getConnectAccountStatus` | Worker gets Connect account status (details_submitted) |
+| `getPayoutsForWorker` | Worker gets their payout history |
+| `acceptShift` | (Legacy) Worker directly accepts a shift without application flow |
+| `geocode` | Geocoding helper |
 
 ## Daily Development Flow
 
@@ -229,6 +309,9 @@ eas configure
 
 ## More Docs
 
+### Create Shift (Callable)
+
+Input (Body):
 
 ```
 {
@@ -268,37 +351,28 @@ Output (Response):
 }
 ```
 
-### Accept Shift
+### Get Shifts (Callable)
 
-- User can accept a chosen shift from the firestore database collection.
-- Adds `assignedWorkerId`, `assignedWorkerName`, an `acceptedAt` timestamp, and changes status of shift to 'accepted'.
-- Uses a simple lock mechanism to ensure the action is atomic (no two shifts can be accepted at same time).
+- **getShifts**: Retrieves shifts (optional `status`, `limit`). Used for open shifts, business’s shifts, calendar, etc.
 
-Endpoint: **POST** `http://localhost:5001/shiftmarketplace-7a085/europe-west2/acceptShift`
+### Application & Accept Flow (Callable)
 
-### Example
+- **createApplication** (worker): Submits an application for a shift; uses worker profile (name, skills, experienceSummary). Callable: `createApplication({ shiftId })`.
+- **getApplicationsForBusiness**: Returns all applications for the current user’s (business) shifts. Callable: `getApplicationsForBusiness()`.
+- **getMyApplications** (worker): Returns current user’s applications. Callable: `getMyApplications()`.
+- **acceptApplication** (business): Accepts one application (assigns worker to shift, rejects other pending applications for that shift), then creates a Stripe PaymentIntent (`capture_method: manual`), stores `paymentIntentId` and `paymentAmountCents` on the shift, returns `clientSecret` for the app to confirm payment. Callable: `acceptApplication({ applicationId })`.
+- **rejectApplication** (business): Sets application status to `rejected`. Callable: `rejectApplication({ applicationId })`.
+- **completeShift** (business): Captures the shift’s PaymentIntent, sets shift status to `completed`, creates a payout record, and (if `STRIPE_PAYOUTS_ENABLED` and worker has `stripeAccountId`) transfers to the worker. Callable: `completeShift({ shiftId })`.
 
-Input (Body):
+### Connect & Payouts (Callable)
 
-```
-{
-  "data": {
-    "shiftId": "cpHHrZsEXV2xJcdAJ1N6"
-  }
-}
-```
+- **createConnectOnboardingLink** (worker): Creates or reuses a Stripe Connect Express account, saves `stripeAccountId` on the user, returns an Account Link URL for onboarding. Uses `CONNECT_RETURN_URL` and `CONNECT_REFRESH_URL` from env.
+- **getConnectAccountStatus** (worker): Returns `{ hasAccount, detailsSubmitted }` by retrieving the Connect account from Stripe; only `details_submitted === true` means the worker can receive transfers.
+- **getPayoutsForWorker** (worker): Returns payout records for the current user (shift title, amount, status, etc.).
 
-Output (Response):
+### Accept Shift (Legacy / Direct)
 
-```
-{
-    "result": {
-        "success": true,
-        "message": "Shift accepted",
-        "shiftId": "cpHHrZsEXV2xJcdAJ1N6"
-    }
-}
-```
+- **acceptShift**: Direct accept without application flow (worker takes shift immediately). Still available for compatibility. Callable: `acceptShift({ shiftId })`.
 
 ### Get Shifts
 
