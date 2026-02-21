@@ -12,10 +12,13 @@ export { getApplicationsForBusiness } from "./shifts/getApplicationsForBusiness"
 export { getMyApplications } from "./shifts/getMyApplications";
 export { acceptApplication } from "./shifts/acceptApplication";
 export { rejectApplication } from "./shifts/rejectApplication";
+export { completeShift } from "./shifts/completeShift";
 export { geocode } from "./location/geocode";
 export { createPaymentIntent } from "./payments/createPaymentIntent";
 export { createConnectOnboardingLink } from "./payments/createConnectOnboardingLink";
+export { getConnectAccountStatus } from "./payments/getConnectAccountStatus";
 export { createPayoutRecord } from "./payments/createPayoutRecord";
 export { markPayoutPaid } from "./payments/markPayoutPaid";
 export { issuePayoutToWorker } from "./payments/issuePayoutToWorker";
+export { getPayoutsForWorker } from "./payments/getPayoutsForWorker";
 export { getCalendarShifts } from "./shifts/getCalendarShifts"

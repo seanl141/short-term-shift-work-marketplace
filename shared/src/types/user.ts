@@ -20,6 +20,8 @@ export interface UserProfile {
   skills?: string[] | null;
   /** Worker: short experience summary for applications */
   experienceSummary?: string | null;
+  /** Worker: Stripe Connect account id for receiving payouts */
+  stripeAccountId?: string | null;
 }
 
 export interface RegisterInput {

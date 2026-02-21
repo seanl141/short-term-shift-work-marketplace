@@ -330,7 +330,7 @@ export default function ShiftsScreen() {
 
     Alert.alert(
       shift.title,
-      `Business: ${businessName}\nStatus: ${statusLabel[shift.status] ?? shift.status}\nLocation: ${shift.location}\nStart: ${formatTime(shift.startTime)}\nAccepted by: ${acceptedBy}`,
+      `Business: ${businessName}\nStatus: ${statusLabel[shift.status] ?? shift.status}\nLocation: ${shift.location}\nStart: ${formatTime(shift.startTime)}\nEnd: ${formatTime(shift.endTime)}\nAccepted by: ${acceptedBy}`,
     );
   };
 
@@ -356,7 +356,7 @@ export default function ShiftsScreen() {
 
         <Text style={styles.metaText}>{businessName}</Text>
         <Text style={styles.metaText}>{item.location}</Text>
-        <Text style={styles.metaText}>{formatTime(item.startTime)}</Text>
+        <Text style={styles.metaText}>{formatTime(item.startTime)} – {formatTime(item.endTime)}</Text>
         <Text style={styles.rateText}>EUR {item.hourlyRate}/hr</Text>
 
         {isBusiness ? (

@@ -107,7 +107,11 @@ EXPO_PUBLIC_EMULATOR_HOST=10.0.2.2
 
 ```env
 STRIPE_SECRET_KEY=sk_test_replace_me
-STRIPE_PAYOUTS_ENABLED=false
+STRIPE_PAYOUTS_ENABLED=true
+
+# Connect onboarding (workers receive real payouts):
+CONNECT_RETURN_URL=https://your-domain.com/connect-return
+CONNECT_REFRESH_URL=https://your-domain.com/connect-refresh
 
 # Optional legacy webhook setting:
 STRIPE_WEBHOOK_SECRET=whsec_...
@@ -120,7 +124,8 @@ NOMINATIM_EMAIL=you@example.com
 Notes:
 
 - `STRIPE_SECRET_KEY` is required for Stripe callables.
-- `STRIPE_PAYOUTS_ENABLED=false` keeps payout flow in mock mode.
+- `STRIPE_PAYOUTS_ENABLED=true` enables real Stripe Connect transfers to workers when a shift is completed; workers must complete Connect onboarding in the app first.
+- `CONNECT_RETURN_URL` / `CONNECT_REFRESH_URL`: URLs Stripe redirects to after Connect onboarding; use a page that tells the user to return to the app, or a deep link.
 - `STRIPE_WEBHOOK_SECRET` is optional and only needed for legacy webhook flows.
 - For geocoding, set `NOMINATIM_USER_AGENT` or `NOMINATIM_EMAIL`.
 

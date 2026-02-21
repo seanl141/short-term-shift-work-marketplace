@@ -20,11 +20,21 @@ export async function getApplicationsForBusiness() {
   return res.data.applications;
 }
 
+export type AcceptApplicationResult = {
+  success: boolean;
+  message: string;
+  shiftId: string;
+  applicationId: string;
+  clientSecret: string | null;
+  paymentIntentId: string | null;
+  amountCents: number;
+};
+
 export async function acceptApplication(payload: { applicationId: string }) {
-  const fn = httpsCallable<
-    { applicationId: string },
-    { success: boolean; message: string; shiftId: string; applicationId: string }
-  >(functions, "acceptApplication");
+  const fn = httpsCallable<{ applicationId: string }, AcceptApplicationResult>(
+    functions,
+    "acceptApplication",
+  );
   const res = await fn(payload);
   return res.data;
 }

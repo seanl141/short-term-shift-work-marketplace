@@ -35,10 +35,13 @@ export const createConnectOnboardingLink = onCall(async (request) => {
     await userRef.set({ stripeAccountId }, { merge: true });
   }
 
+  const returnUrl = process.env.CONNECT_RETURN_URL ?? "https://example.com/connect-return";
+  const refreshUrl = process.env.CONNECT_REFRESH_URL ?? "https://example.com/connect-refresh";
+
   const accountLink = await stripe.accountLinks.create({
     account: stripeAccountId,
-    refresh_url: "https://example.com/refresh",
-    return_url: "https://example.com/return",
+    refresh_url: refreshUrl,
+    return_url: returnUrl,
     type: "account_onboarding",
   });
 

@@ -11,9 +11,12 @@ import {
 } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { useRouter } from "expo-router";
+import * as WebBrowser from "expo-web-browser";
 import { signOut } from "firebase/auth";
 import type { Shift, UserProfile } from "@shiftmarketplace/shared";
 import { createApplication, getMyApplications } from "../../api/applications";
+import { createConnectOnboardingLink, getConnectAccountStatus, type ConnectAccountStatus } from "../../api/connect";
+import { getPayoutsForWorker, type PayoutItem } from "../../api/payouts";
 import { getShifts } from "../../api/shifts";
 import { auth } from "../../lib/firebase";
 import { getUserProfile } from "../../lib/profile";
@@ -55,7 +58,10 @@ export default function HomeScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [actionShiftId, setActionShiftId] = useState<string | null>(null);
   const [appliedShiftIds, setAppliedShiftIds] = useState<Set<string>>(new Set());
+  const [payouts, setPayouts] = useState<PayoutItem[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [connectLoading, setConnectLoading] = useState(false);
+  const [connectStatus, setConnectStatus] = useState<ConnectAccountStatus | null>(null);
 
   const loadDashboard = useCallback(
     async (silent: boolean) => {
@@ -81,12 +87,16 @@ export default function HomeScreen() {
         }
 
         if (role === "worker") {
-          const [openShifts, myApps] = await Promise.all([
+          const [openShifts, myApps, myPayouts, status] = await Promise.all([
             getShifts({ status: "posted", limit: 30 }),
             getMyApplications(),
+            getPayoutsForWorker(),
+            getConnectAccountStatus(),
           ]);
           setShifts(openShifts);
           setAppliedShiftIds(new Set(myApps.map((a) => a.shiftId)));
+          setPayouts(myPayouts);
+          setConnectStatus(status);
           return;
         }
 
@@ -99,6 +109,8 @@ export default function HomeScreen() {
                 new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
             ),
         );
+        setPayouts([]);
+        setConnectStatus(null);
       } catch {
         setError("Unable to load your dashboard. Pull to refresh and try again.");
       } finally {
@@ -119,6 +131,20 @@ export default function HomeScreen() {
     setRefreshing(true);
     void loadDashboard(true);
   };
+
+  const handleSetUpPaymentAccount = useCallback(async () => {
+    setConnectLoading(true);
+    try {
+      const { url } = await createConnectOnboardingLink();
+      await WebBrowser.openBrowserAsync(url, { presentationStyle: 1 });
+      await loadDashboard(true);
+    } catch (err: unknown) {
+      const msg = err && typeof err === "object" && "message" in err ? String((err as { message: string }).message) : "Could not open setup.";
+      Alert.alert("Error", msg);
+    } finally {
+      setConnectLoading(false);
+    }
+  }, [loadDashboard]);
 
   const handleLogout = async () => {
     await signOut(auth);
@@ -214,6 +240,44 @@ export default function HomeScreen() {
               </Pressable>
             </View>
 
+            {!connectStatus?.detailsSubmitted ? (
+              <View style={styles.paymentAccountCard}>
+                {connectStatus?.hasAccount ? (
+                  <>
+                    <Text style={styles.paymentAccountTitle}>Complete your payment setup</Text>
+                    <Text style={styles.paymentAccountSub}>
+                      You started setup but did not finish. Complete it to receive payouts.
+                    </Text>
+                    <Pressable
+                      style={[styles.connectButton, connectLoading && styles.connectButtonDisabled]}
+                      onPress={handleSetUpPaymentAccount}
+                      disabled={connectLoading}
+                    >
+                      <Text style={styles.connectButtonText}>
+                        {connectLoading ? "Opening..." : "Complete setup"}
+                      </Text>
+                    </Pressable>
+                  </>
+                ) : (
+                  <>
+                    <Text style={styles.paymentAccountTitle}>Receive payouts</Text>
+                    <Text style={styles.paymentAccountSub}>
+                      Set up your payment account to get paid for completed shifts.
+                    </Text>
+                    <Pressable
+                      style={[styles.connectButton, connectLoading && styles.connectButtonDisabled]}
+                      onPress={handleSetUpPaymentAccount}
+                      disabled={connectLoading}
+                    >
+                      <Text style={styles.connectButtonText}>
+                        {connectLoading ? "Opening..." : "Set up payment account"}
+                      </Text>
+                    </Pressable>
+                  </>
+                )}
+              </View>
+            ) : null}
+
             <Text style={styles.sectionTitle}>Jobs available to take</Text>
             {shifts.length === 0 ? (
               <Text style={styles.empty}>No open shifts right now.</Text>
@@ -242,10 +306,27 @@ export default function HomeScreen() {
                           ? "Applied"
                           : "Apply for shift"}
                     </Text>
-                  </Pressable>
+                    </Pressable>
                 </View>
               ))
             )}
+
+            {payouts.length > 0 ? (
+              <>
+                <Text style={styles.sectionTitle}>Recent earnings</Text>
+                {payouts.slice(0, 10).map((p) => (
+                  <View key={p.id} style={styles.earningsCard}>
+                    <Text style={styles.earningsTitle}>{p.shiftTitle || "Shift"}</Text>
+                    <View style={styles.earningsRow}>
+                      <Text style={styles.earningsAmount}>€{(p.amount / 100).toFixed(2)}</Text>
+                      <Text style={p.status === "paid" ? styles.earningsPaid : styles.earningsPending}>
+                        {p.status === "paid" ? "Paid" : "Pending"}
+                      </Text>
+                    </View>
+                  </View>
+                ))}
+              </>
+            ) : null}
           </View>
         ) : null}
 
@@ -282,7 +363,7 @@ export default function HomeScreen() {
                   </View>
                   <Text style={styles.shiftMeta}>{shift.location}</Text>
                   <Text style={styles.shiftMeta}>
-                    Starts {formatDateTime(shift.startTime)}
+                    Start – End: {formatDateTime(shift.startTime)} – {formatDateTime(shift.endTime)}
                   </Text>
                   <Text style={styles.shiftRate}>EUR {shift.hourlyRate}/hr</Text>
                 </View>
@@ -373,6 +454,39 @@ const styles = StyleSheet.create({
     color: "#0f766e",
     fontWeight: "600",
   },
+  paymentAccountCard: {
+    marginTop: 16,
+    padding: 14,
+    borderRadius: 12,
+    backgroundColor: "#f0fdf4",
+    borderWidth: 1,
+    borderColor: "#bbf7d0",
+  },
+  paymentAccountTitle: {
+    fontSize: 16,
+    fontWeight: "700",
+    color: "#1d1c1a",
+  },
+  paymentAccountSub: {
+    marginTop: 6,
+    fontSize: 14,
+    color: "#5b554f",
+    lineHeight: 20,
+  },
+  connectButton: {
+    marginTop: 12,
+    backgroundColor: "#0f766e",
+    borderRadius: 10,
+    paddingVertical: 10,
+    alignItems: "center",
+  },
+  connectButtonDisabled: {
+    opacity: 0.6,
+  },
+  connectButtonText: {
+    color: "#fff",
+    fontWeight: "600",
+  },
   sectionTitle: {
     marginTop: 20,
     marginBottom: 10,
@@ -431,6 +545,40 @@ const styles = StyleSheet.create({
   acceptButtonText: {
     color: "#ffffff",
     fontWeight: "600",
+  },
+  earningsCard: {
+    borderWidth: 1,
+    borderColor: "#ece6df",
+    borderRadius: 12,
+    padding: 12,
+    marginBottom: 10,
+    backgroundColor: "#f0fdf4",
+  },
+  earningsTitle: {
+    fontSize: 15,
+    fontWeight: "600",
+    color: "#1d1c1a",
+  },
+  earningsRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginTop: 6,
+  },
+  earningsAmount: {
+    fontSize: 17,
+    fontWeight: "700",
+    color: "#0f766e",
+  },
+  earningsPaid: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#15803d",
+  },
+  earningsPending: {
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#b45309",
   },
   logoutButton: {
     marginTop: 18,

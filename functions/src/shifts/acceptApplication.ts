@@ -1,6 +1,21 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { getFirestore } from "firebase-admin/firestore";
+import Stripe from "stripe";
+import "dotenv/config";
 import type { ShiftApplication, Shift } from "@shiftmarketplace/shared";
+
+const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
+  apiVersion: "2026-01-28.clover",
+});
+
+function amountCentsForShift(shift: Shift): number {
+  const start = new Date(shift.startTime).getTime();
+  const end = new Date(shift.endTime).getTime();
+  const durationHours = (end - start) / (1000 * 60 * 60);
+  const amountEur = durationHours * shift.hourlyRate;
+  const cents = Math.round(amountEur * 100);
+  return Math.max(100, cents); // minimum €1
+}
 
 export const acceptApplication = onCall(async (request) => {
   if (!request.auth) {
@@ -17,9 +32,7 @@ export const acceptApplication = onCall(async (request) => {
   const db = getFirestore();
   const now = new Date().toISOString();
 
-  return db.runTransaction(async (transaction) => {
-    // All reads must happen before any write in a Firestore transaction.
-
+  const txResult = await db.runTransaction(async (transaction) => {
     const appRef = db.collection("shiftApplications").doc(applicationId);
     const appDoc = await transaction.get(appRef);
 
@@ -61,7 +74,6 @@ export const acceptApplication = onCall(async (request) => {
         .where("status", "==", "pending"),
     );
 
-    // All reads done; now perform all writes.
     transaction.update(appRef, {
       status: "accepted",
       reviewedAt: now,
@@ -80,11 +92,42 @@ export const acceptApplication = onCall(async (request) => {
       }
     });
 
-    return {
-      success: true,
-      message: "Application accepted.",
-      shiftId: app.shiftId,
-      applicationId,
-    };
+    return { shiftId: app.shiftId, applicationId };
   });
+
+  const shiftId = txResult.shiftId;
+  const shiftSnap = await db.collection("shifts").doc(shiftId).get();
+  if (!shiftSnap.exists) {
+    throw new HttpsError("internal", "Shift not found after accept.");
+  }
+  const shift = shiftSnap.data() as Shift;
+  const amountCents = amountCentsForShift(shift);
+
+  const pi = await stripe.paymentIntents.create({
+    amount: amountCents,
+    currency: "eur",
+    capture_method: "manual",
+    automatic_payment_methods: { enabled: true },
+    metadata: {
+      shiftId,
+      applicationId,
+      businessId,
+      workerId: shift.assignedWorkerId ?? "",
+    },
+  });
+
+  await db.collection("shifts").doc(shiftId).update({
+    paymentIntentId: pi.id,
+    paymentAmountCents: amountCents,
+  });
+
+  return {
+    success: true,
+    message: "Application accepted. Complete payment to authorize the shift.",
+    shiftId,
+    applicationId,
+    clientSecret: pi.client_secret ?? null,
+    paymentIntentId: pi.id,
+    amountCents,
+  };
 });

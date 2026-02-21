@@ -21,6 +21,10 @@ export interface Shift {
   acceptedAt?: string;
   assignedWorkerId?: string;
   assignedWorkerName?: string | null;
+  /** Set when business accepts application: Stripe PaymentIntent (manual capture) */
+  paymentIntentId?: string | null;
+  /** Authorized amount in cents (duration * hourlyRate) for capture/payout */
+  paymentAmountCents?: number | null;
 }
 
 export interface CreateShiftInput {
