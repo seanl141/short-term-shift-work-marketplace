@@ -32,3 +32,18 @@ export interface CreateShiftInput {
   endTime: string;
   requiredSkills: string[];
 }
+
+export type ShiftApplicationStatus = "pending" | "accepted" | "rejected";
+
+export interface ShiftApplication {
+  id: string;
+  shiftId: string;
+  businessId: string;
+  workerId: string;
+  workerName: string;
+  skills: string[];
+  experienceSummary: string;
+  status: ShiftApplicationStatus;
+  createdAt: string;
+  reviewedAt?: string | null;
+}

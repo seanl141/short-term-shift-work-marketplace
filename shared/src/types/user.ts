@@ -16,6 +16,10 @@ export interface UserProfile {
   businessName?: string | null;
   businessDescription?: string | null;
   businessAddress?: string | null;
+  /** Worker: skills for applications (e.g. ["Barista", "Customer service"]) */
+  skills?: string[] | null;
+  /** Worker: short experience summary for applications */
+  experienceSummary?: string | null;
 }
 
 export interface RegisterInput {

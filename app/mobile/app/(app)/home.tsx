@@ -13,7 +13,8 @@ import { useFocusEffect } from "@react-navigation/native";
 import { useRouter } from "expo-router";
 import { signOut } from "firebase/auth";
 import type { Shift, UserProfile } from "@shiftmarketplace/shared";
-import { acceptShift, getShifts } from "../../api/shifts";
+import { createApplication, getMyApplications } from "../../api/applications";
+import { getShifts } from "../../api/shifts";
 import { auth } from "../../lib/firebase";
 import { getUserProfile } from "../../lib/profile";
 
@@ -53,6 +54,7 @@ export default function HomeScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [actionShiftId, setActionShiftId] = useState<string | null>(null);
+  const [appliedShiftIds, setAppliedShiftIds] = useState<Set<string>>(new Set());
   const [error, setError] = useState<string | null>(null);
 
   const loadDashboard = useCallback(
@@ -79,8 +81,12 @@ export default function HomeScreen() {
         }
 
         if (role === "worker") {
-          const openShifts = await getShifts({ status: "posted", limit: 30 });
+          const [openShifts, myApps] = await Promise.all([
+            getShifts({ status: "posted", limit: 30 }),
+            getMyApplications(),
+          ]);
           setShifts(openShifts);
+          setAppliedShiftIds(new Set(myApps.map((a) => a.shiftId)));
           return;
         }
 
@@ -119,18 +125,18 @@ export default function HomeScreen() {
     router.replace("/(auth)/login");
   };
 
-  const handleTakeShift = async (shiftId: string) => {
+  const handleApplyForShift = async (shiftId: string) => {
     setActionShiftId(shiftId);
     try {
-      await acceptShift({ shiftId });
-      Alert.alert("Shift accepted", "The job has been added to your shifts.");
-      await loadDashboard(true);
+      await createApplication({ shiftId });
+      Alert.alert("Applied", "Your application has been submitted. The business will review it.");
+      setAppliedShiftIds((prev) => new Set(prev).add(shiftId));
     } catch (err: unknown) {
       const message =
         err && typeof err === "object" && "message" in err
           ? String(err.message)
-          : "Unable to accept this shift right now.";
-      Alert.alert("Unable to accept shift", message);
+          : "Unable to apply for this shift right now.";
+      Alert.alert("Unable to apply", message);
     } finally {
       setActionShiftId(null);
     }
@@ -222,12 +228,19 @@ export default function HomeScreen() {
                   </Text>
                   <Text style={styles.shiftRate}>EUR {shift.hourlyRate}/hr</Text>
                   <Pressable
-                    style={styles.acceptButton}
-                    onPress={() => handleTakeShift(shift.id)}
-                    disabled={actionShiftId === shift.id}
+                    style={[
+                      styles.acceptButton,
+                      (actionShiftId === shift.id || appliedShiftIds.has(shift.id)) && styles.acceptButtonDisabled,
+                    ]}
+                    onPress={() => handleApplyForShift(shift.id)}
+                    disabled={actionShiftId === shift.id || appliedShiftIds.has(shift.id)}
                   >
                     <Text style={styles.acceptButtonText}>
-                      {actionShiftId === shift.id ? "Taking..." : "Take shift"}
+                      {actionShiftId === shift.id
+                        ? "Applying..."
+                        : appliedShiftIds.has(shift.id)
+                          ? "Applied"
+                          : "Apply for shift"}
                     </Text>
                   </Pressable>
                 </View>
@@ -247,7 +260,7 @@ export default function HomeScreen() {
               </Pressable>
               <Pressable
                 style={styles.secondaryButton}
-                onPress={() => router.push("/(app)/shifts")}
+                onPress={() => router.push("/(app)/business-shifts")}
               >
                 <Text style={styles.secondaryButtonText}>Your Shifts</Text>
               </Pressable>
@@ -411,6 +424,9 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     paddingVertical: 10,
     alignItems: "center",
+  },
+  acceptButtonDisabled: {
+    opacity: 0.6,
   },
   acceptButtonText: {
     color: "#ffffff",
