@@ -12,7 +12,11 @@ import {
 import { useFocusEffect } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useStripe } from "@stripe/stripe-react-native";
-import type { Shift, ShiftApplication, UserProfile } from "@shiftmarketplace/shared";
+import type {
+  Shift,
+  ShiftApplication,
+  UserProfile,
+} from "@shiftmarketplace/shared";
 import {
   acceptApplication,
   getApplicationsForBusiness,
@@ -21,6 +25,8 @@ import {
 import { completeShift, getShifts } from "../../../api/shifts";
 import { auth } from "../../../lib/firebase";
 import { getUserProfile } from "../../../lib/profile";
+import { useRouter } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 
 const statusLabel: Record<string, string> = {
   posted: "Posted",
@@ -46,10 +52,16 @@ function getCallableErrorMessage(err: unknown, fallback: string): string {
   if (!err || typeof err !== "object") return fallback;
   const e = err as { message?: string; details?: unknown };
   if (e.details && typeof e.details === "string") return e.details;
-  if (e.details && typeof e.details === "object" && e.details !== null && "message" in e.details) {
+  if (
+    e.details &&
+    typeof e.details === "object" &&
+    e.details !== null &&
+    "message" in e.details
+  ) {
     return String((e.details as { message: string }).message);
   }
-  if (e.message && e.message !== "INTERNAL" && e.message !== "internal") return e.message;
+  if (e.message && e.message !== "INTERNAL" && e.message !== "internal")
+    return e.message;
   return fallback;
 }
 
@@ -69,10 +81,21 @@ export default function BusinessShiftsScreen() {
   const [applications, setApplications] = useState<ShiftApplication[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [actionApplicationId, setActionApplicationId] = useState<string | null>(null);
-  const [completingShiftId, setCompletingShiftId] = useState<string | null>(null);
+  const [actionApplicationId, setActionApplicationId] = useState<string | null>(
+    null,
+  );
+  const [completingShiftId, setCompletingShiftId] = useState<string | null>(
+    null,
+  );
   const [activeFilter, setActiveFilter] = useState<FilterTab>("all");
   const { initPaymentSheet, presentPaymentSheet } = useStripe();
+
+  const router = useRouter();
+
+  const goBack = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace("/(app)/home");
+  };
 
   const load = useCallback(
     async (showSpinner: boolean) => {
@@ -118,13 +141,21 @@ export default function BusinessShiftsScreen() {
     [shifts],
   );
   const inProgressShifts = useMemo(
-    () => shifts.filter((s) => s.status === "accepted" || s.status === "in_progress"),
+    () =>
+      shifts.filter(
+        (s) => s.status === "accepted" || s.status === "in_progress",
+      ),
     [shifts],
   );
   const completedShifts = useMemo(
-    () => shifts.filter((s) => s.status === "completed").sort(
-      (a, b) => new Date(b.acceptedAt ?? b.createdAt).getTime() - new Date(a.acceptedAt ?? a.createdAt).getTime(),
-    ),
+    () =>
+      shifts
+        .filter((s) => s.status === "completed")
+        .sort(
+          (a, b) =>
+            new Date(b.acceptedAt ?? b.createdAt).getTime() -
+            new Date(a.acceptedAt ?? a.createdAt).getTime(),
+        ),
     [shifts],
   );
 
@@ -148,12 +179,18 @@ export default function BusinessShiftsScreen() {
             merchantDisplayName: "Shift Marketplace",
           });
           if (init.error) {
-            Alert.alert("Payment setup failed", init.error.message ?? "Please try again.");
+            Alert.alert(
+              "Payment setup failed",
+              init.error.message ?? "Please try again.",
+            );
             return;
           }
           const present = await presentPaymentSheet();
           if (present.error) {
-            Alert.alert("Payment not completed", present.error.message ?? "Payment was cancelled or failed.");
+            Alert.alert(
+              "Payment not completed",
+              present.error.message ?? "Payment was cancelled or failed.",
+            );
             return;
           }
           Alert.alert(
@@ -161,7 +198,10 @@ export default function BusinessShiftsScreen() {
             `€${(data.amountCents / 100).toFixed(2)} will be captured when you mark the shift as completed.`,
           );
         } else {
-          Alert.alert("Accepted", "You have accepted this worker for the shift.");
+          Alert.alert(
+            "Accepted",
+            "You have accepted this worker for the shift.",
+          );
         }
         await load(false);
       } catch (err: unknown) {
@@ -179,7 +219,10 @@ export default function BusinessShiftsScreen() {
       setCompletingShiftId(shiftId);
       try {
         await completeShift({ shiftId });
-        Alert.alert("Shift completed", "Payment has been captured and the worker payout has been recorded.");
+        Alert.alert(
+          "Shift completed",
+          "Payment has been captured and the worker payout has been recorded.",
+        );
         await load(false);
       } catch (err: unknown) {
         const msg = getCallableErrorMessage(err, "Failed to complete shift.");
@@ -212,7 +255,9 @@ export default function BusinessShiftsScreen() {
     return (
       <SafeAreaView style={styles.safe}>
         <View style={styles.centered}>
-          <Text style={styles.errorText}>Only business accounts can view this page.</Text>
+          <Text style={styles.errorText}>
+            Only business accounts can view this page.
+          </Text>
         </View>
       </SafeAreaView>
     );
@@ -229,23 +274,46 @@ export default function BusinessShiftsScreen() {
   }
 
   const showOpen = activeFilter === "all" || activeFilter === "open";
-  const showInProgress = activeFilter === "all" || activeFilter === "in_progress";
+  const showInProgress =
+    activeFilter === "all" || activeFilter === "in_progress";
   const showCompleted = activeFilter === "all" || activeFilter === "completed";
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>Your Shifts</Text>
-        <Text style={styles.headerSub}>Review applications and manage shifts</Text>
+        <View style={styles.headerTextBlock}>
+          <Text style={styles.headerTitle}>Your Shifts</Text>
+          <Text style={styles.headerSub}>
+            Review applications and manage shifts
+          </Text>
+        </View>
+        <Pressable
+          onPress={goBack}
+          hitSlop={10}
+          style={styles.backButton}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+        >
+          <Ionicons name="chevron-back" size={26} color="#fff" />
+          <Text style={styles.backButtonText}>Back</Text>
+        </Pressable>
       </View>
       <View style={styles.filterRow}>
         {FILTER_TABS.map(({ key, label }) => (
           <Pressable
             key={key}
-            style={[styles.filterChip, activeFilter === key && styles.filterChipActive]}
+            style={[
+              styles.filterChip,
+              activeFilter === key && styles.filterChipActive,
+            ]}
             onPress={() => setActiveFilter(key)}
           >
-            <Text style={[styles.filterChipText, activeFilter === key && styles.filterChipTextActive]}>
+            <Text
+              style={[
+                styles.filterChipText,
+                activeFilter === key && styles.filterChipTextActive,
+              ]}
+            >
               {label}
             </Text>
           </Pressable>
@@ -254,23 +322,34 @@ export default function BusinessShiftsScreen() {
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+        }
       >
         {showOpen && (
           <>
             <Text style={styles.sectionTitle}>Open Shifts</Text>
             {openShifts.length === 0 ? (
-              <Text style={styles.empty}>No open shifts. Post a new shift to receive applications.</Text>
+              <Text style={styles.empty}>
+                No open shifts. Post a new shift to receive applications.
+              </Text>
             ) : (
               openShifts.map((shift) => {
-                const shiftApps = (applicationsByShiftId[shift.id] ?? []).filter((a) => a.status === "pending");
+                const shiftApps = (
+                  applicationsByShiftId[shift.id] ?? []
+                ).filter((a) => a.status === "pending");
                 return (
                   <View key={shift.id} style={styles.shiftCard}>
                     <View style={styles.shiftHeader}>
                       <Text style={styles.shiftTitle}>{shift.title}</Text>
                       <Text style={styles.shiftMeta}>{shift.location}</Text>
-                      <Text style={styles.shiftMeta}>Starts {formatDateTime(shift.startTime)} · Ends {formatDateTime(shift.endTime)}</Text>
-                      <Text style={styles.shiftRate}>EUR {shift.hourlyRate}/hr</Text>
+                      <Text style={styles.shiftMeta}>
+                        Starts {formatDateTime(shift.startTime)} · Ends{" "}
+                        {formatDateTime(shift.endTime)}
+                      </Text>
+                      <Text style={styles.shiftRate}>
+                        EUR {shift.hourlyRate}/hr
+                      </Text>
                     </View>
                     <Text style={styles.appsLabel}>
                       Applications ({shiftApps.length})
@@ -280,9 +359,13 @@ export default function BusinessShiftsScreen() {
                     ) : (
                       shiftApps.map((app) => (
                         <View key={app.id} style={styles.applicationCard}>
-                          <Text style={styles.appWorkerName}>{app.workerName}</Text>
+                          <Text style={styles.appWorkerName}>
+                            {app.workerName}
+                          </Text>
                           {app.experienceSummary ? (
-                            <Text style={styles.appSummary}>Experience: {app.experienceSummary}</Text>
+                            <Text style={styles.appSummary}>
+                              Experience: {app.experienceSummary}
+                            </Text>
                           ) : null}
                           {app.skills.length > 0 ? (
                             <Text style={styles.appSkills}>
@@ -291,16 +374,26 @@ export default function BusinessShiftsScreen() {
                           ) : null}
                           <View style={styles.appActions}>
                             <Pressable
-                              style={[styles.acceptBtn, actionApplicationId === app.id && styles.btnDisabled]}
+                              style={[
+                                styles.acceptBtn,
+                                actionApplicationId === app.id &&
+                                  styles.btnDisabled,
+                              ]}
                               onPress={() => handleAccept(app.id)}
                               disabled={actionApplicationId === app.id}
                             >
                               <Text style={styles.acceptBtnText}>
-                                {actionApplicationId === app.id ? "..." : "Accept"}
+                                {actionApplicationId === app.id
+                                  ? "..."
+                                  : "Accept"}
                               </Text>
                             </Pressable>
                             <Pressable
-                              style={[styles.rejectBtn, actionApplicationId === app.id && styles.btnDisabled]}
+                              style={[
+                                styles.rejectBtn,
+                                actionApplicationId === app.id &&
+                                  styles.btnDisabled,
+                              ]}
                               onPress={() => handleReject(app.id)}
                               disabled={actionApplicationId === app.id}
                             >
@@ -319,32 +412,55 @@ export default function BusinessShiftsScreen() {
 
         {showInProgress && (
           <>
-            <Text style={[styles.sectionTitle, (showOpen || showCompleted) && styles.sectionTitleSecond]}>Shifts In-Progress</Text>
+            <Text
+              style={[
+                styles.sectionTitle,
+                (showOpen || showCompleted) && styles.sectionTitleSecond,
+              ]}
+            >
+              Shifts In-Progress
+            </Text>
             {inProgressShifts.length === 0 ? (
-              <Text style={styles.empty}>No shifts in progress. Accept a worker from an open shift above.</Text>
+              <Text style={styles.empty}>
+                No shifts in progress. Accept a worker from an open shift above.
+              </Text>
             ) : (
               inProgressShifts.map((shift) => (
                 <View key={shift.id} style={styles.shiftCard}>
                   <View style={styles.shiftHeader}>
                     <Text style={styles.shiftTitle}>{shift.title}</Text>
                     <View style={styles.badge}>
-                      <Text style={styles.badgeText}>{statusLabel[shift.status] ?? shift.status}</Text>
+                      <Text style={styles.badgeText}>
+                        {statusLabel[shift.status] ?? shift.status}
+                      </Text>
                     </View>
                   </View>
                   <Text style={styles.shiftMeta}>{shift.location}</Text>
-                  <Text style={styles.shiftMeta}>Starts {formatDateTime(shift.startTime)} · Ends {formatDateTime(shift.endTime)}</Text>
-                  <Text style={styles.shiftRate}>EUR {shift.hourlyRate}/hr</Text>
+                  <Text style={styles.shiftMeta}>
+                    Starts {formatDateTime(shift.startTime)} · Ends{" "}
+                    {formatDateTime(shift.endTime)}
+                  </Text>
+                  <Text style={styles.shiftRate}>
+                    EUR {shift.hourlyRate}/hr
+                  </Text>
                   {shift.assignedWorkerName ? (
-                    <Text style={styles.assignedWorker}>Worker: {shift.assignedWorkerName}</Text>
+                    <Text style={styles.assignedWorker}>
+                      Worker: {shift.assignedWorkerName}
+                    </Text>
                   ) : null}
                   {shift.paymentIntentId ? (
                     <Pressable
-                      style={[styles.completeBtn, completingShiftId === shift.id && styles.btnDisabled]}
+                      style={[
+                        styles.completeBtn,
+                        completingShiftId === shift.id && styles.btnDisabled,
+                      ]}
                       onPress={() => handleCompleteShift(shift.id)}
                       disabled={completingShiftId === shift.id}
                     >
                       <Text style={styles.completeBtnText}>
-                        {completingShiftId === shift.id ? "Completing..." : "Mark as completed"}
+                        {completingShiftId === shift.id
+                          ? "Completing..."
+                          : "Mark as completed"}
                       </Text>
                     </Pressable>
                   ) : null}
@@ -356,7 +472,14 @@ export default function BusinessShiftsScreen() {
 
         {showCompleted && (
           <>
-            <Text style={[styles.sectionTitle, (showOpen || showInProgress) && styles.sectionTitleSecond]}>Completed Shifts</Text>
+            <Text
+              style={[
+                styles.sectionTitle,
+                (showOpen || showInProgress) && styles.sectionTitleSecond,
+              ]}
+            >
+              Completed Shifts
+            </Text>
             {completedShifts.length === 0 ? (
               <Text style={styles.empty}>No completed shifts yet.</Text>
             ) : (
@@ -365,13 +488,22 @@ export default function BusinessShiftsScreen() {
                   <View style={styles.shiftHeader}>
                     <Text style={styles.shiftTitle}>{shift.title}</Text>
                     <View style={[styles.badge, styles.badgeCompleted]}>
-                      <Text style={styles.badgeText}>{statusLabel[shift.status] ?? shift.status}</Text>
+                      <Text style={styles.badgeText}>
+                        {statusLabel[shift.status] ?? shift.status}
+                      </Text>
                     </View>
                   </View>
                   <Text style={styles.shiftMeta}>{shift.location}</Text>
-                  <Text style={styles.shiftMeta}>Start – End: {formatDateTime(shift.startTime)} – {formatDateTime(shift.endTime)}</Text>
-                  <Text style={styles.shiftMeta}>Completed · Worker: {shift.assignedWorkerName ?? "—"}</Text>
-                  <Text style={styles.shiftRate}>EUR {shift.hourlyRate}/hr</Text>
+                  <Text style={styles.shiftMeta}>
+                    Start – End: {formatDateTime(shift.startTime)} –{" "}
+                    {formatDateTime(shift.endTime)}
+                  </Text>
+                  <Text style={styles.shiftMeta}>
+                    Completed · Worker: {shift.assignedWorkerName ?? "—"}
+                  </Text>
+                  <Text style={styles.shiftRate}>
+                    EUR {shift.hourlyRate}/hr
+                  </Text>
                 </View>
               ))
             )}
@@ -397,6 +529,25 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 12,
     paddingBottom: 16,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+    marginBottom: 10,
+  },
+  headerTextBlock: {
+    flexShrink: 1,
+  },
+  backButton: {
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 20,
+  },
+  backButtonText: {
+    color: "#ffffff",
+    fontSize: 12,
+    marginTop: -2,
   },
   headerTitle: {
     color: "#fff",

@@ -14,10 +14,15 @@ import { useFocusEffect } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { doc, getDoc } from "firebase/firestore";
 import type { Shift, UserProfile } from "@shiftmarketplace/shared";
-import { createApplication, getMyApplications } from "../../../api/applications";
+import {
+  createApplication,
+  getMyApplications,
+} from "../../../api/applications";
 import { getShifts } from "../../../api/shifts";
 import { auth, db } from "../../../lib/firebase";
 import { getUserProfile } from "../../../lib/profile";
+import { useRouter } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 
 const SORT_OPTIONS = ["Newest", "Rate Low", "Rate High"] as const;
 const statusLabel: Record<string, string> = {
@@ -59,11 +64,12 @@ export default function ShiftsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [applyingShiftId, setApplyingShiftId] = useState<string | null>(null);
-  const [appliedShiftIds, setAppliedShiftIds] = useState<Set<string>>(new Set());
-  const [search, setSearch] = useState("");
-  const [activeSort, setActiveSort] = useState<(typeof SORT_OPTIONS)[number]>(
-    "Newest",
+  const [appliedShiftIds, setAppliedShiftIds] = useState<Set<string>>(
+    new Set(),
   );
+  const [search, setSearch] = useState("");
+  const [activeSort, setActiveSort] =
+    useState<(typeof SORT_OPTIONS)[number]>("Newest");
   const [businessNameById, setBusinessNameById] = useState<
     Record<string, string>
   >({});
@@ -72,6 +78,8 @@ export default function ShiftsScreen() {
   );
 
   const isBusiness = profile?.role === "business";
+
+  const router = useRouter();
 
   const resolveBusinessName = useCallback(
     (shift: Shift) => {
@@ -158,18 +166,14 @@ export default function ShiftsScreen() {
 
         if (userProfile?.role === "business") {
           const allShifts = await getShifts({ limit: 100 });
-          setShifts(
-            allShifts.filter((shift) => shift.businessId === userId),
-          );
+          setShifts(allShifts.filter((shift) => shift.businessId === userId));
         } else {
           const [openShifts, myApps] = await Promise.all([
             getShifts({ status: "posted", limit: 50 }),
             getMyApplications(),
           ]);
           setShifts(openShifts);
-          setAppliedShiftIds(
-            new Set(myApps.map((a) => a.shiftId)),
-          );
+          setAppliedShiftIds(new Set(myApps.map((a) => a.shiftId)));
         }
       } catch {
         Alert.alert("Error", "Unable to load shifts right now.");
@@ -208,7 +212,9 @@ export default function ShiftsScreen() {
         }
         const data = snapshot.data() as Partial<UserProfile>;
         const name =
-          data.businessName?.trim() || data.fullName?.trim() || "Unknown business";
+          data.businessName?.trim() ||
+          data.fullName?.trim() ||
+          "Unknown business";
         updates[businessId] = name;
       }),
     );
@@ -311,7 +317,10 @@ export default function ShiftsScreen() {
     setApplyingShiftId(shiftId);
     try {
       await createApplication({ shiftId });
-      Alert.alert("Applied", "Your application has been submitted. The business will review it.");
+      Alert.alert(
+        "Applied",
+        "Your application has been submitted. The business will review it.",
+      );
       setAppliedShiftIds((prev) => new Set(prev).add(shiftId));
     } catch (error: unknown) {
       const message =
@@ -356,7 +365,9 @@ export default function ShiftsScreen() {
 
         <Text style={styles.metaText}>{businessName}</Text>
         <Text style={styles.metaText}>{item.location}</Text>
-        <Text style={styles.metaText}>{formatTime(item.startTime)} – {formatTime(item.endTime)}</Text>
+        <Text style={styles.metaText}>
+          {formatTime(item.startTime)} – {formatTime(item.endTime)}
+        </Text>
         <Text style={styles.rateText}>EUR {item.hourlyRate}/hr</Text>
 
         {isBusiness ? (
@@ -369,10 +380,13 @@ export default function ShiftsScreen() {
           <Pressable
             style={[
               styles.takeButton,
-              (applyingShiftId === item.id || appliedShiftIds.has(item.id)) && styles.takeButtonDisabled,
+              (applyingShiftId === item.id || appliedShiftIds.has(item.id)) &&
+                styles.takeButtonDisabled,
             ]}
             onPress={() => onApplyForShift(item.id)}
-            disabled={applyingShiftId === item.id || appliedShiftIds.has(item.id)}
+            disabled={
+              applyingShiftId === item.id || appliedShiftIds.has(item.id)
+            }
           >
             <Text style={styles.takeButtonText}>
               {applyingShiftId === item.id
@@ -399,19 +413,43 @@ export default function ShiftsScreen() {
     );
   }
 
+  const goBack = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace("/(app)/home");
+  };
+
   return (
-    <SafeAreaView style={styles.safe} edges={["top"]}>
+    <SafeAreaView style={styles.safe}>
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>
-          {isBusiness ? "Your Shifts" : "Browse Shifts"}
-        </Text>
-        <Text style={styles.headerSub}>
-          {filteredShifts.length} result{filteredShifts.length === 1 ? "" : "s"}
-        </Text>
+        <View style={styles.headerTopRow}>
+          <View style={styles.headerTextBlock}>
+            <Text style={styles.headerTitle}>
+              {isBusiness ? "Your Shifts" : "Browse Shifts"}
+            </Text>
+
+            <Text style={styles.headerSub}>
+              {filteredShifts.length} result
+              {filteredShifts.length === 1 ? "" : "s"}
+            </Text>
+          </View>
+
+          <Pressable
+            onPress={goBack}
+            hitSlop={10}
+            style={styles.backButton}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+          >
+            <Ionicons name="chevron-back" size={26} color="#fff" />
+            <Text style={styles.backButtonText}>Back</Text>
+          </Pressable>
+        </View>
+
         <View style={styles.searchRow}>
           <TextInput
             style={styles.searchInput}
             placeholder="Search title, location, business"
+            placeholderTextColor="#6b7280"
             value={search}
             onChangeText={setSearch}
           />
@@ -472,6 +510,27 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 10,
     paddingBottom: 14,
+  },
+  headerTopRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+    marginBottom: 10,
+  },
+  headerTextBlock: {
+    flexShrink: 1,
+  },
+  backButton: {
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 20,
+  },
+  backButtonText: {
+    color: "#ffffff",
+    fontSize: 12,
+    marginTop: -2,
   },
   headerTitle: {
     color: "#ffffff",

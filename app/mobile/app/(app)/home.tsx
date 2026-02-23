@@ -15,11 +15,16 @@ import * as WebBrowser from "expo-web-browser";
 import { signOut } from "firebase/auth";
 import type { Shift, UserProfile } from "@shiftmarketplace/shared";
 import { createApplication, getMyApplications } from "../../api/applications";
-import { createConnectOnboardingLink, getConnectAccountStatus, type ConnectAccountStatus } from "../../api/connect";
+import {
+  createConnectOnboardingLink,
+  getConnectAccountStatus,
+  type ConnectAccountStatus,
+} from "../../api/connect";
 import { getPayoutsForWorker, type PayoutItem } from "../../api/payouts";
 import { getShifts } from "../../api/shifts";
 import { auth } from "../../lib/firebase";
 import { getUserProfile } from "../../lib/profile";
+import { SafeAreaView } from "react-native-safe-area-context";
 
 const statusLabel: Record<string, string> = {
   posted: "Posted",
@@ -57,11 +62,14 @@ export default function HomeScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [actionShiftId, setActionShiftId] = useState<string | null>(null);
-  const [appliedShiftIds, setAppliedShiftIds] = useState<Set<string>>(new Set());
+  const [appliedShiftIds, setAppliedShiftIds] = useState<Set<string>>(
+    new Set(),
+  );
   const [payouts, setPayouts] = useState<PayoutItem[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [connectLoading, setConnectLoading] = useState(false);
-  const [connectStatus, setConnectStatus] = useState<ConnectAccountStatus | null>(null);
+  const [connectStatus, setConnectStatus] =
+    useState<ConnectAccountStatus | null>(null);
 
   const loadDashboard = useCallback(
     async (silent: boolean) => {
@@ -106,13 +114,16 @@ export default function HomeScreen() {
             .filter((shift) => shift.businessId === uid)
             .sort(
               (a, b) =>
-                new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+                new Date(b.createdAt).getTime() -
+                new Date(a.createdAt).getTime(),
             ),
         );
         setPayouts([]);
         setConnectStatus(null);
       } catch {
-        setError("Unable to load your dashboard. Pull to refresh and try again.");
+        setError(
+          "Unable to load your dashboard. Pull to refresh and try again.",
+        );
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -139,7 +150,10 @@ export default function HomeScreen() {
       await WebBrowser.openBrowserAsync(url, { presentationStyle: 1 });
       await loadDashboard(true);
     } catch (err: unknown) {
-      const msg = err && typeof err === "object" && "message" in err ? String((err as { message: string }).message) : "Could not open setup.";
+      const msg =
+        err && typeof err === "object" && "message" in err
+          ? String((err as { message: string }).message)
+          : "Could not open setup.";
       Alert.alert("Error", msg);
     } finally {
       setConnectLoading(false);
@@ -155,7 +169,10 @@ export default function HomeScreen() {
     setActionShiftId(shiftId);
     try {
       await createApplication({ shiftId });
-      Alert.alert("Applied", "Your application has been submitted. The business will review it.");
+      Alert.alert(
+        "Applied",
+        "Your application has been submitted. The business will review it.",
+      );
       setAppliedShiftIds((prev) => new Set(prev).add(shiftId));
     } catch (err: unknown) {
       const message =
@@ -191,192 +208,230 @@ export default function HomeScreen() {
   }
 
   return (
-    <ScrollView
-      style={styles.container}
-      contentContainerStyle={styles.content}
-      refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
-      }
-    >
-      <View style={styles.card}>
-        <Text style={styles.title}>
-          {isBusiness ? "Business Dashboard" : "Worker Dashboard"}
-        </Text>
-        <Text style={styles.subtitle}>
-          Welcome {user?.displayName ?? "there"}.
-        </Text>
-        <Text style={styles.summary}>{summary}</Text>
+    <SafeAreaView style={{ flex: 1 }}>
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={styles.content}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
+        }
+      >
+        <View style={styles.card}>
+          <Text style={styles.title}>
+            {isBusiness ? "Business Dashboard" : "Worker Dashboard"}
+          </Text>
+          <Text style={styles.subtitle}>
+            Welcome, {user?.displayName ?? "there"}!
+          </Text>
+          <Text style={styles.summary}>{summary}</Text>
 
-        {error ? <Text style={styles.error}>{error}</Text> : null}
+          {error ? <Text style={styles.error}>{error}</Text> : null}
 
-        {!profile?.role ? (
-          <View>
-            <Text style={styles.body}>
-              Your account type is not set yet. Finish setup to continue.
-            </Text>
-            <Pressable
-              style={styles.primaryButton}
-              onPress={() => router.replace("/(onboarding)/role")}
-            >
-              <Text style={styles.primaryButtonText}>Complete setup</Text>
-            </Pressable>
-          </View>
-        ) : null}
-
-        {isWorker ? (
-          <View>
-            <View style={styles.row}>
+          {!profile?.role ? (
+            <View>
+              <Text style={styles.body}>
+                Your account type is not set yet. Finish setup to continue.
+              </Text>
               <Pressable
                 style={styles.primaryButton}
-                onPress={() => router.push("/(app)/shifts")}
+                onPress={() => router.replace("/(onboarding)/role")}
               >
-                <Text style={styles.primaryButtonText}>Browse all shifts</Text>
-              </Pressable>
-              <Pressable
-                style={styles.secondaryButton}
-                onPress={() => router.push("/(app)/calendar")}
-              >
-                <Text style={styles.secondaryButtonText}>Calendar</Text>
+                <Text style={styles.primaryButtonText}>Complete setup</Text>
               </Pressable>
             </View>
+          ) : null}
 
-            {!connectStatus?.detailsSubmitted ? (
-              <View style={styles.paymentAccountCard}>
-                {connectStatus?.hasAccount ? (
-                  <>
-                    <Text style={styles.paymentAccountTitle}>Complete your payment setup</Text>
-                    <Text style={styles.paymentAccountSub}>
-                      You started setup but did not finish. Complete it to receive payouts.
-                    </Text>
-                    <Pressable
-                      style={[styles.connectButton, connectLoading && styles.connectButtonDisabled]}
-                      onPress={handleSetUpPaymentAccount}
-                      disabled={connectLoading}
-                    >
-                      <Text style={styles.connectButtonText}>
-                        {connectLoading ? "Opening..." : "Complete setup"}
-                      </Text>
-                    </Pressable>
-                  </>
-                ) : (
-                  <>
-                    <Text style={styles.paymentAccountTitle}>Receive payouts</Text>
-                    <Text style={styles.paymentAccountSub}>
-                      Set up your payment account to get paid for completed shifts.
-                    </Text>
-                    <Pressable
-                      style={[styles.connectButton, connectLoading && styles.connectButtonDisabled]}
-                      onPress={handleSetUpPaymentAccount}
-                      disabled={connectLoading}
-                    >
-                      <Text style={styles.connectButtonText}>
-                        {connectLoading ? "Opening..." : "Set up payment account"}
-                      </Text>
-                    </Pressable>
-                  </>
-                )}
-              </View>
-            ) : null}
-
-            <Text style={styles.sectionTitle}>Jobs available to take</Text>
-            {shifts.length === 0 ? (
-              <Text style={styles.empty}>No open shifts right now.</Text>
-            ) : (
-              shifts.slice(0, 12).map((shift) => (
-                <View key={shift.id} style={styles.shiftCard}>
-                  <Text style={styles.shiftTitle}>{shift.title}</Text>
-                  <Text style={styles.shiftMeta}>{shift.businessName}</Text>
-                  <Text style={styles.shiftMeta}>{shift.location}</Text>
-                  <Text style={styles.shiftMeta}>
-                    {formatDateTime(shift.startTime)}
+          {isWorker ? (
+            <View>
+              <View style={styles.row}>
+                <Pressable
+                  style={styles.primaryButton}
+                  onPress={() => router.push("/(app)/shifts")}
+                >
+                  <Text style={styles.primaryButtonText}>
+                    Browse all shifts
                   </Text>
-                  <Text style={styles.shiftRate}>EUR {shift.hourlyRate}/hr</Text>
-                  <Pressable
-                    style={[
-                      styles.acceptButton,
-                      (actionShiftId === shift.id || appliedShiftIds.has(shift.id)) && styles.acceptButtonDisabled,
-                    ]}
-                    onPress={() => handleApplyForShift(shift.id)}
-                    disabled={actionShiftId === shift.id || appliedShiftIds.has(shift.id)}
-                  >
-                    <Text style={styles.acceptButtonText}>
-                      {actionShiftId === shift.id
-                        ? "Applying..."
-                        : appliedShiftIds.has(shift.id)
-                          ? "Applied"
-                          : "Apply for shift"}
-                    </Text>
-                    </Pressable>
-                </View>
-              ))
-            )}
+                </Pressable>
+                <Pressable
+                  style={styles.secondaryButton}
+                  onPress={() => router.push("/(app)/calendar")}
+                >
+                  <Text style={styles.secondaryButtonText}>Calendar</Text>
+                </Pressable>
+              </View>
 
-            {payouts.length > 0 ? (
-              <>
-                <Text style={styles.sectionTitle}>Recent earnings</Text>
-                {payouts.slice(0, 10).map((p) => (
-                  <View key={p.id} style={styles.earningsCard}>
-                    <Text style={styles.earningsTitle}>{p.shiftTitle || "Shift"}</Text>
-                    <View style={styles.earningsRow}>
-                      <Text style={styles.earningsAmount}>€{(p.amount / 100).toFixed(2)}</Text>
-                      <Text style={p.status === "paid" ? styles.earningsPaid : styles.earningsPending}>
-                        {p.status === "paid" ? "Paid" : "Pending"}
+              {!connectStatus?.detailsSubmitted ? (
+                <View style={styles.paymentAccountCard}>
+                  {connectStatus?.hasAccount ? (
+                    <>
+                      <Text style={styles.paymentAccountTitle}>
+                        Complete your payment setup
+                      </Text>
+                      <Text style={styles.paymentAccountSub}>
+                        You started setup but did not finish. Complete it to
+                        receive payouts.
+                      </Text>
+                      <Pressable
+                        style={[
+                          styles.connectButton,
+                          connectLoading && styles.connectButtonDisabled,
+                        ]}
+                        onPress={handleSetUpPaymentAccount}
+                        disabled={connectLoading}
+                      >
+                        <Text style={styles.connectButtonText}>
+                          {connectLoading ? "Opening..." : "Complete setup"}
+                        </Text>
+                      </Pressable>
+                    </>
+                  ) : (
+                    <>
+                      <Text style={styles.paymentAccountTitle}>
+                        Receive payouts
+                      </Text>
+                      <Text style={styles.paymentAccountSub}>
+                        Set up your payment account to get paid for completed
+                        shifts.
+                      </Text>
+                      <Pressable
+                        style={[
+                          styles.connectButton,
+                          connectLoading && styles.connectButtonDisabled,
+                        ]}
+                        onPress={handleSetUpPaymentAccount}
+                        disabled={connectLoading}
+                      >
+                        <Text style={styles.connectButtonText}>
+                          {connectLoading
+                            ? "Opening..."
+                            : "Set up payment account"}
+                        </Text>
+                      </Pressable>
+                    </>
+                  )}
+                </View>
+              ) : null}
+
+              <Text style={styles.sectionTitle}>Jobs available to take</Text>
+              {shifts.length === 0 ? (
+                <Text style={styles.empty}>No open shifts right now.</Text>
+              ) : (
+                shifts.slice(0, 12).map((shift) => (
+                  <View key={shift.id} style={styles.shiftCard}>
+                    <Text style={styles.shiftTitle}>{shift.title}</Text>
+                    <Text style={styles.shiftMeta}>{shift.businessName}</Text>
+                    <Text style={styles.shiftMeta}>{shift.location}</Text>
+                    <Text style={styles.shiftMeta}>
+                      {formatDateTime(shift.startTime)}
+                    </Text>
+                    <Text style={styles.shiftRate}>
+                      EUR {shift.hourlyRate}/hr
+                    </Text>
+                    <Pressable
+                      style={[
+                        styles.acceptButton,
+                        (actionShiftId === shift.id ||
+                          appliedShiftIds.has(shift.id)) &&
+                          styles.acceptButtonDisabled,
+                      ]}
+                      onPress={() => handleApplyForShift(shift.id)}
+                      disabled={
+                        actionShiftId === shift.id ||
+                        appliedShiftIds.has(shift.id)
+                      }
+                    >
+                      <Text style={styles.acceptButtonText}>
+                        {actionShiftId === shift.id
+                          ? "Applying..."
+                          : appliedShiftIds.has(shift.id)
+                            ? "Applied"
+                            : "Apply for shift"}
+                      </Text>
+                    </Pressable>
+                  </View>
+                ))
+              )}
+
+              {payouts.length > 0 ? (
+                <>
+                  <Text style={styles.sectionTitle}>Recent earnings</Text>
+                  {payouts.slice(0, 10).map((p) => (
+                    <View key={p.id} style={styles.earningsCard}>
+                      <Text style={styles.earningsTitle}>
+                        {p.shiftTitle || "Shift"}
+                      </Text>
+                      <View style={styles.earningsRow}>
+                        <Text style={styles.earningsAmount}>
+                          €{(p.amount / 100).toFixed(2)}
+                        </Text>
+                        <Text
+                          style={
+                            p.status === "paid"
+                              ? styles.earningsPaid
+                              : styles.earningsPending
+                          }
+                        >
+                          {p.status === "paid" ? "Paid" : "Pending"}
+                        </Text>
+                      </View>
+                    </View>
+                  ))}
+                </>
+              ) : null}
+            </View>
+          ) : null}
+
+          {isBusiness ? (
+            <View>
+              <View style={styles.row}>
+                <Pressable
+                  style={styles.primaryButton}
+                  onPress={() => router.push("/(app)/post-shift")}
+                >
+                  <Text style={styles.primaryButtonText}>Post new shift</Text>
+                </Pressable>
+                <Pressable
+                  style={styles.secondaryButton}
+                  onPress={() => router.push("/(app)/business-shifts")}
+                >
+                  <Text style={styles.secondaryButtonText}>Your Shifts</Text>
+                </Pressable>
+              </View>
+
+              <Text style={styles.sectionTitle}>Your recent shifts</Text>
+              {shifts.length === 0 ? (
+                <Text style={styles.empty}>
+                  You have not posted shifts yet.
+                </Text>
+              ) : (
+                shifts.slice(0, 12).map((shift) => (
+                  <View key={shift.id} style={styles.shiftCard}>
+                    <View style={styles.shiftHeader}>
+                      <Text style={styles.shiftTitle}>{shift.title}</Text>
+                      <Text style={styles.statusChip}>
+                        {statusLabel[shift.status] ?? shift.status}
                       </Text>
                     </View>
-                  </View>
-                ))}
-              </>
-            ) : null}
-          </View>
-        ) : null}
-
-        {isBusiness ? (
-          <View>
-            <View style={styles.row}>
-              <Pressable
-                style={styles.primaryButton}
-                onPress={() => router.push("/(app)/post-shift")}
-              >
-                <Text style={styles.primaryButtonText}>Post new shift</Text>
-              </Pressable>
-              <Pressable
-                style={styles.secondaryButton}
-                onPress={() => router.push("/(app)/business-shifts")}
-              >
-                <Text style={styles.secondaryButtonText}>Your Shifts</Text>
-              </Pressable>
-            </View>
-
-            <Text style={styles.sectionTitle}>Your recent shifts</Text>
-            {shifts.length === 0 ? (
-              <Text style={styles.empty}>
-                You have not posted shifts yet.
-              </Text>
-            ) : (
-              shifts.slice(0, 12).map((shift) => (
-                <View key={shift.id} style={styles.shiftCard}>
-                  <View style={styles.shiftHeader}>
-                    <Text style={styles.shiftTitle}>{shift.title}</Text>
-                    <Text style={styles.statusChip}>
-                      {statusLabel[shift.status] ?? shift.status}
+                    <Text style={styles.shiftMeta}>{shift.location}</Text>
+                    <Text style={styles.shiftMeta}>
+                      Start – End: {formatDateTime(shift.startTime)} –{" "}
+                      {formatDateTime(shift.endTime)}
+                    </Text>
+                    <Text style={styles.shiftRate}>
+                      EUR {shift.hourlyRate}/hr
                     </Text>
                   </View>
-                  <Text style={styles.shiftMeta}>{shift.location}</Text>
-                  <Text style={styles.shiftMeta}>
-                    Start – End: {formatDateTime(shift.startTime)} – {formatDateTime(shift.endTime)}
-                  </Text>
-                  <Text style={styles.shiftRate}>EUR {shift.hourlyRate}/hr</Text>
-                </View>
-              ))
-            )}
-          </View>
-        ) : null}
+                ))
+              )}
+            </View>
+          ) : null}
 
-        <Pressable style={styles.logoutButton} onPress={handleLogout}>
-          <Text style={styles.logoutText}>Log out</Text>
-        </Pressable>
-      </View>
-    </ScrollView>
+          <Pressable style={styles.logoutButton} onPress={handleLogout}>
+            <Text style={styles.logoutText}>Log out</Text>
+          </Pressable>
+        </View>
+      </ScrollView>
+    </SafeAreaView>
   );
 }
 

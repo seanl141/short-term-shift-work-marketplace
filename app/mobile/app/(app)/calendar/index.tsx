@@ -6,6 +6,7 @@ import {
   StyleSheet,
   RefreshControl,
   ActivityIndicator,
+  Pressable,
 } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -13,6 +14,8 @@ import { Calendar } from "react-native-calendars";
 import type { Shift } from "@shiftmarketplace/shared";
 import { getShifts } from "@/api/shifts";
 import { auth } from "@/lib/firebase";
+import { Ionicons } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
 
 const formatDate = (iso: string) => {
   if (!iso) return "—";
@@ -44,38 +47,46 @@ const formatDateTime = (startIso: string, endIso: string) => {
 export default function CalendarScreen() {
   const uid = auth.currentUser?.uid ?? "";
   const [shifts, setShifts] = useState<Shift[]>([]);
-  const [markedDates, setMarkedDates] = useState<Record<string, { marked: boolean; dotColor: string }>>({});
+  const [markedDates, setMarkedDates] = useState<
+    Record<string, { marked: boolean; dotColor: string }>
+  >({});
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
-  const loadShifts = useCallback(async (silent: boolean) => {
-    if (!uid) {
-      setLoading(false);
-      setRefreshing(false);
-      return;
-    }
-    if (!silent) setLoading(true);
-    else setRefreshing(true);
-    try {
-      const data = await getShifts({ status: "accepted", limit: 100 });
-      const myShifts = data.filter((s) => s.assignedWorkerId === uid);
-      setShifts(myShifts);
+  const router = useRouter();
 
-      const markings: Record<string, { marked: boolean; dotColor: string }> = {};
-      myShifts.forEach((shift) => {
-        const date = shift.startTime.split("T")[0];
-        markings[date] = { marked: true, dotColor: "#0f766e" };
-      });
-      setMarkedDates(markings);
-    } catch {
-      setShifts([]);
-      setMarkedDates({});
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  }, [uid]);
+  const loadShifts = useCallback(
+    async (silent: boolean) => {
+      if (!uid) {
+        setLoading(false);
+        setRefreshing(false);
+        return;
+      }
+      if (!silent) setLoading(true);
+      else setRefreshing(true);
+      try {
+        const data = await getShifts({ status: "accepted", limit: 100 });
+        const myShifts = data.filter((s) => s.assignedWorkerId === uid);
+        setShifts(myShifts);
+
+        const markings: Record<string, { marked: boolean; dotColor: string }> =
+          {};
+        myShifts.forEach((shift) => {
+          const date = shift.startTime.split("T")[0];
+          markings[date] = { marked: true, dotColor: "#0f766e" };
+        });
+        setMarkedDates(markings);
+      } catch {
+        setShifts([]);
+        setMarkedDates({});
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [uid],
+  );
 
   useFocusEffect(
     useCallback(() => {
@@ -102,11 +113,30 @@ export default function CalendarScreen() {
     );
   }
 
+  const goBack = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace("/(app)/home");
+  };
+
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
       <View style={styles.header}>
-        <Text style={styles.headerTitle}>My shifts</Text>
-        <Text style={styles.headerSub}>Tap a date to see your accepted shifts</Text>
+        <View style={styles.headerTextBlock}>
+          <Text style={styles.headerTitle}>My shifts</Text>
+          <Text style={styles.headerSub}>
+            Tap a date to see your accepted shifts
+          </Text>
+        </View>
+        <Pressable
+          onPress={goBack}
+          hitSlop={10}
+          style={styles.backButton}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+        >
+          <Ionicons name="chevron-back" size={26} color="#fff" />
+          <Text style={styles.backButtonText}>Back</Text>
+        </Pressable>
       </View>
       <View style={styles.calendarWrap}>
         <Calendar
@@ -126,7 +156,9 @@ export default function CalendarScreen() {
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+        }
       >
         {!selectedDate ? (
           <View style={styles.emptyState}>
@@ -139,19 +171,24 @@ export default function CalendarScreen() {
           <View style={styles.emptyState}>
             <Text style={styles.emptyTitle}>No shifts on this day</Text>
             <Text style={styles.emptySub}>
-              You have no accepted shifts on {formatDate(selectedDate + "T12:00:00")}.
+              You have no accepted shifts on{" "}
+              {formatDate(selectedDate + "T12:00:00")}.
             </Text>
           </View>
         ) : (
           <>
             <Text style={styles.sectionTitle}>
-              {formatDate(selectedDate + "T12:00:00")} · {shiftsForSelectedDate.length} shift{shiftsForSelectedDate.length !== 1 ? "s" : ""}
+              {formatDate(selectedDate + "T12:00:00")} ·{" "}
+              {shiftsForSelectedDate.length} shift
+              {shiftsForSelectedDate.length !== 1 ? "s" : ""}
             </Text>
             {shiftsForSelectedDate.map((shift) => (
               <View key={shift.id} style={styles.card}>
                 <Text style={styles.cardTitle}>{shift.title}</Text>
                 <Text style={styles.cardLabel}>Business</Text>
-                <Text style={styles.cardValue}>{shift.businessName || "—"}</Text>
+                <Text style={styles.cardValue}>
+                  {shift.businessName || "—"}
+                </Text>
                 <Text style={styles.cardLabel}>Location</Text>
                 <Text style={styles.cardValue}>{shift.location || "—"}</Text>
                 <Text style={styles.cardLabel}>Time</Text>
@@ -186,6 +223,25 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 12,
     paddingBottom: 16,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+    marginBottom: 10,
+  },
+  headerTextBlock: {
+    flexShrink: 1,
+  },
+  backButton: {
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 20,
+  },
+  backButtonText: {
+    color: "#ffffff",
+    fontSize: 12,
+    marginTop: -2,
   },
   headerTitle: {
     color: "#fff",

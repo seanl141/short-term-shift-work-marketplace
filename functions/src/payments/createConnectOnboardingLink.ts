@@ -24,6 +24,7 @@ export const createConnectOnboardingLink = onCall(async (request) => {
   if (!stripeAccountId) {
     const account = await stripe.accounts.create({
       type: "express",
+      business_type: "individual",
       country: "IE",
       capabilities: {
         transfers: { requested: true },
@@ -35,8 +36,11 @@ export const createConnectOnboardingLink = onCall(async (request) => {
     await userRef.set({ stripeAccountId }, { merge: true });
   }
 
-  const returnUrl = process.env.CONNECT_RETURN_URL ?? "https://example.com/connect-return";
-  const refreshUrl = process.env.CONNECT_REFRESH_URL ?? "https://example.com/connect-refresh";
+  const returnUrl =
+    process.env.CONNECT_RETURN_URL ?? "https://your-domain.com/connect-return";
+  const refreshUrl =
+    process.env.CONNECT_REFRESH_URL ??
+    "https://your-domain.com/connect-refresh";
 
   const accountLink = await stripe.accountLinks.create({
     account: stripeAccountId,

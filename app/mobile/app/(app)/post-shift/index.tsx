@@ -7,12 +7,15 @@ import {
   ScrollView,
   Alert,
   Platform,
+  Pressable,
+  StyleSheet,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import DateTimePicker from "@react-native-community/datetimepicker";
 import { createShift } from "../../../api/shifts";
 import { CreateShiftInput } from "@shiftmarketplace/shared";
 import { router } from "expo-router";
+import { Ionicons } from "@expo/vector-icons";
 
 export default function PostShiftScreen() {
   const [loading, setLoading] = useState(false);
@@ -75,11 +78,27 @@ export default function PostShiftScreen() {
     }
   };
 
+  const goBack = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace("/(app)/home");
+  };
+
   return (
     <SafeAreaView style={{ flex: 1 }}>
       <ScrollView contentContainerStyle={{ padding: 24, gap: 16 }}>
-        <Text style={{ fontSize: 24, fontWeight: "bold" }}>Post a Shift</Text>
-
+        <View style={styles.headerTextBlock}>
+          <Text style={{ fontSize: 24, fontWeight: "bold" }}>Post a Shift</Text>
+          <Pressable
+            onPress={goBack}
+            hitSlop={10}
+            style={styles.backButton}
+            accessibilityRole="button"
+            accessibilityLabel="Go back"
+          >
+            <Ionicons name="chevron-back" size={26} color="#000000" />
+            <Text style={styles.backButtonText}>Back</Text>
+          </Pressable>
+        </View>
         <TextInput
           placeholder="Job Title *"
           value={form.title}
@@ -210,3 +229,23 @@ const inputStyle = {
   padding: 12,
   fontSize: 16,
 };
+
+const styles = StyleSheet.create({
+  backButton: {
+    width: 40,
+    height: 40,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: 20,
+  },
+  backButtonText: {
+    color: "#000000",
+    fontSize: 12,
+    marginTop: -2,
+  },
+  headerTextBlock: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+  },
+});
