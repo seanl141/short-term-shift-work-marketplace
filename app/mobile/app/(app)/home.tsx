@@ -160,6 +160,23 @@ export default function HomeScreen() {
     }
   }, [loadDashboard]);
 
+  const handleConnectGoogleCalendar = useCallback(async () => {
+    if (!uid) return;
+
+    try {
+      const url =
+        "http://10.0.2.2:5001/shiftmarketplace-7a085/europe-west2/googleAuthStart?uid=" +
+        uid;
+
+      await WebBrowser.openBrowserAsync(url, { presentationStyle: 1 });
+
+      // Reload dashboard after returning
+      await loadDashboard(true);
+    } catch (err) {
+      Alert.alert("Error", "Unable to connect Google Calendar.");
+    }
+  }, [uid, loadDashboard]);
+
   const handleLogout = async () => {
     await signOut(auth);
     router.replace("/(auth)/login");
@@ -311,6 +328,24 @@ export default function HomeScreen() {
                   )}
                 </View>
               ) : null}
+
+              <View style={styles.paymentAccountCard}>
+                <Text style={styles.paymentAccountTitle}>
+                  Sync with Google Calendar
+                </Text>
+                <Text style={styles.paymentAccountSub}>
+                  Automatically add accepted shifts to your Google Calendar.
+                </Text>
+
+                <Pressable
+                  style={styles.connectButton}
+                  onPress={handleConnectGoogleCalendar}
+                >
+                  <Text style={styles.connectButtonText}>
+                    Connect Google Calendar
+                  </Text>
+                </Pressable>
+              </View>
 
               <Text style={styles.sectionTitle}>Jobs available to take</Text>
               {shifts.length === 0 ? (
