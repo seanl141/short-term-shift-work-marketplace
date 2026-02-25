@@ -225,7 +225,10 @@ export default function BusinessShiftsScreen() {
         );
         await load(false);
       } catch (err: unknown) {
-        const msg = getCallableErrorMessage(err, "Failed to complete shift.");
+        const msg = getCallableErrorMessage(
+          err,
+          "Shift completed but payout is processing (may take a short while).",
+        );
         Alert.alert("Error", msg);
       } finally {
         setCompletingShiftId(null);

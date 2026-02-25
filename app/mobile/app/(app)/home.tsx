@@ -190,9 +190,7 @@ export default function HomeScreen() {
     if (!uid) return;
 
     try {
-      const url =
-        "http://10.0.2.2:5001/shiftmarketplace-7a085/europe-west2/googleAuthStart?uid=" +
-        uid;
+      const url = `https://europe-west2-shiftmarketplace-7a085.cloudfunctions.net/googleAuthStart?uid=${encodeURIComponent(uid)}`;
 
       await WebBrowser.openBrowserAsync(url, { presentationStyle: 1 });
 
@@ -233,6 +231,8 @@ export default function HomeScreen() {
 
   const isWorker = profile?.role === "worker";
   const isBusiness = profile?.role === "business";
+
+  const googleCalendarConnected = profile?.googleCalendar?.connected === true;
 
   const shouldShowConnectCompleteBanner =
     isWorker && !!connectStatus?.detailsSubmitted && !connectBannerDismissed;
@@ -383,18 +383,54 @@ export default function HomeScreen() {
                 <Text style={styles.paymentAccountTitle}>
                   Sync with Google Calendar
                 </Text>
-                <Text style={styles.paymentAccountSub}>
-                  Automatically add accepted shifts to your Google Calendar.
-                </Text>
 
-                <Pressable
-                  style={styles.connectButton}
-                  onPress={handleConnectGoogleCalendar}
-                >
-                  <Text style={styles.connectButtonText}>
-                    Connect Google Calendar
-                  </Text>
-                </Pressable>
+                {googleCalendarConnected ? (
+                  <>
+                    <Text style={styles.paymentAccountSub}>
+                      ✅ Google Calendar connected. Accepted shifts will be
+                      added automatically.
+                    </Text>
+
+                    <View style={styles.connectedPill}>
+                      <Text style={styles.connectedPillText}>
+                        Google Calendar Connected
+                      </Text>
+                    </View>
+
+                    {/* Optional: allow re-connect */}
+                    <Pressable
+                      style={[
+                        styles.connectButton,
+                        styles.connectButtonOutline,
+                      ]}
+                      onPress={handleConnectGoogleCalendar}
+                    >
+                      <Text
+                        style={[
+                          styles.connectButtonText,
+                          styles.connectButtonOutlineText,
+                        ]}
+                      >
+                        Reconnect
+                      </Text>
+                    </Pressable>
+                  </>
+                ) : (
+                  <>
+                    <Text style={styles.paymentAccountSub}>
+                      Automatically add accepted shifts to your Google Calendar.
+                    </Text>
+
+                    <Pressable
+                      style={styles.connectButton}
+                      onPress={handleConnectGoogleCalendar}
+                    >
+                      <Text style={styles.connectButtonText}>
+                        Connect Google Calendar
+                      </Text>
+                    </Pressable>
+                  </>
+                )}
               </View>
 
               <Text style={styles.sectionTitle}>Jobs available to take</Text>
@@ -753,5 +789,28 @@ const styles = StyleSheet.create({
   logoutText: {
     color: "#ffffff",
     fontWeight: "600",
+  },
+  connectedPill: {
+    marginTop: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    backgroundColor: "#dcfce7",
+    borderWidth: 1,
+    borderColor: "#86efac",
+    alignItems: "center",
+  },
+  connectedPillText: {
+    color: "#166534",
+    fontWeight: "700",
+  },
+
+  connectButtonOutline: {
+    backgroundColor: "transparent",
+    borderWidth: 1,
+    borderColor: "#0f766e",
+  },
+  connectButtonOutlineText: {
+    color: "#0f766e",
   },
 });

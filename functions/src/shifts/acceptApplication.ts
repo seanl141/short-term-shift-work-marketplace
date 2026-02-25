@@ -20,6 +20,11 @@ function amountCentsForShift(shift: Shift): number {
 }
 
 export const acceptApplication = onCall(async (request) => {
+  console.log("ENV CHECK", {
+    stripeKeyPresent: !!process.env.STRIPE_SECRET_KEY,
+    project: process.env.GCLOUD_PROJECT,
+  });
+
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "User must be logged in.");
   }
@@ -123,8 +128,7 @@ export const acceptApplication = onCall(async (request) => {
     const workerId = shift.assignedWorkerId;
     if (workerId) {
       const workerDoc = await db.collection("users").doc(workerId).get();
-      const refreshToken =
-        workerDoc.data()?.googleCalendar?.refreshToken;
+      const refreshToken = workerDoc.data()?.googleCalendar?.refreshToken;
 
       if (refreshToken) {
         oauth2Client.setCredentials({ refresh_token: refreshToken });
@@ -157,7 +161,6 @@ export const acceptApplication = onCall(async (request) => {
   } catch (err) {
     console.error("Calendar event creation failed:", err);
   }
-
 
   await db.collection("shifts").doc(shiftId).update({
     paymentIntentId: pi.id,
