@@ -13,7 +13,11 @@ import {
 import { useFocusEffect } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { doc, getDoc } from "firebase/firestore";
-import type { Shift, UserProfile } from "@shiftmarketplace/shared";
+import type {
+  Shift,
+  ShiftApplicationStatus,
+  UserProfile,
+} from "@shiftmarketplace/shared";
 import {
   createApplication,
   getMyApplications,
@@ -64,9 +68,10 @@ export default function ShiftsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [applyingShiftId, setApplyingShiftId] = useState<string | null>(null);
-  const [appliedShiftIds, setAppliedShiftIds] = useState<Set<string>>(
-    new Set(),
-  );
+  /** Per-shift application status so worker sees Rejected vs Applied vs none */
+  const [applicationStatusByShiftId, setApplicationStatusByShiftId] = useState<
+    Record<string, ShiftApplicationStatus>
+  >({});
   const [search, setSearch] = useState("");
   const [activeSort, setActiveSort] =
     useState<(typeof SORT_OPTIONS)[number]>("Newest");
@@ -173,7 +178,11 @@ export default function ShiftsScreen() {
             getMyApplications(),
           ]);
           setShifts(openShifts);
-          setAppliedShiftIds(new Set(myApps.map((a) => a.shiftId)));
+          const statusByShift: Record<string, ShiftApplicationStatus> = {};
+          for (const a of myApps) {
+            statusByShift[a.shiftId] = a.status;
+          }
+          setApplicationStatusByShiftId(statusByShift);
         }
       } catch {
         Alert.alert("Error", "Unable to load shifts right now.");
@@ -321,7 +330,10 @@ export default function ShiftsScreen() {
         "Applied",
         "Your application has been submitted. The business will review it.",
       );
-      setAppliedShiftIds((prev) => new Set(prev).add(shiftId));
+      setApplicationStatusByShiftId((prev) => ({
+        ...prev,
+        [shiftId]: "pending",
+      }));
     } catch (error: unknown) {
       const message =
         error && typeof error === "object" && "message" in error
@@ -377,25 +389,36 @@ export default function ShiftsScreen() {
         ) : null}
 
         {!isBusiness ? (
-          <Pressable
-            style={[
-              styles.takeButton,
-              (applyingShiftId === item.id || appliedShiftIds.has(item.id)) &&
-                styles.takeButtonDisabled,
-            ]}
-            onPress={() => onApplyForShift(item.id)}
-            disabled={
-              applyingShiftId === item.id || appliedShiftIds.has(item.id)
-            }
-          >
-            <Text style={styles.takeButtonText}>
-              {applyingShiftId === item.id
+          (() => {
+            const appStatus = applicationStatusByShiftId[item.id];
+            const hasApplied = appStatus != null;
+            const isRejected = appStatus === "rejected";
+            const buttonDisabled =
+              applyingShiftId === item.id || hasApplied;
+            const label =
+              applyingShiftId === item.id
                 ? "Applying..."
-                : appliedShiftIds.has(item.id)
-                  ? "Applied"
-                  : "Apply for shift"}
-            </Text>
-          </Pressable>
+                : isRejected
+                  ? "Rejected"
+                  : appStatus === "pending"
+                    ? "Applied"
+                    : appStatus === "accepted"
+                      ? "Accepted"
+                      : "Apply for shift";
+            return (
+              <Pressable
+                style={[
+                  styles.takeButton,
+                  buttonDisabled && styles.takeButtonDisabled,
+                  isRejected && styles.takeButtonRejected,
+                ]}
+                onPress={() => onApplyForShift(item.id)}
+                disabled={buttonDisabled}
+              >
+                <Text style={styles.takeButtonText}>{label}</Text>
+              </Pressable>
+            );
+          })()
         ) : (
           <Text style={styles.tapHint}>Tap to view details</Text>
         )}
@@ -638,6 +661,9 @@ const styles = StyleSheet.create({
   },
   takeButtonDisabled: {
     opacity: 0.6,
+  },
+  takeButtonRejected: {
+    backgroundColor: "#991b1b",
   },
   takeButtonText: {
     color: "#ffffff",

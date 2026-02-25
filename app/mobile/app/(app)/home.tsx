@@ -13,7 +13,11 @@ import { useFocusEffect } from "@react-navigation/native";
 import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { signOut } from "firebase/auth";
-import type { Shift, UserProfile } from "@shiftmarketplace/shared";
+import type {
+  Shift,
+  ShiftApplicationStatus,
+  UserProfile,
+} from "@shiftmarketplace/shared";
 import { createApplication, getMyApplications } from "../../api/applications";
 import {
   createConnectOnboardingLink,
@@ -65,9 +69,9 @@ export default function HomeScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [actionShiftId, setActionShiftId] = useState<string | null>(null);
-  const [appliedShiftIds, setAppliedShiftIds] = useState<Set<string>>(
-    new Set(),
-  );
+  const [applicationStatusByShiftId, setApplicationStatusByShiftId] = useState<
+    Record<string, ShiftApplicationStatus>
+  >({});
   const [payouts, setPayouts] = useState<PayoutItem[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [connectLoading, setConnectLoading] = useState(false);
@@ -109,7 +113,11 @@ export default function HomeScreen() {
             getConnectAccountStatus(),
           ]);
           setShifts(openShifts);
-          setAppliedShiftIds(new Set(myApps.map((a) => a.shiftId)));
+          const statusByShift: Record<string, ShiftApplicationStatus> = {};
+          for (const a of myApps) {
+            statusByShift[a.shiftId] = a.status;
+          }
+          setApplicationStatusByShiftId(statusByShift);
           setPayouts(myPayouts);
           setConnectStatus(status);
           return;
@@ -208,7 +216,10 @@ export default function HomeScreen() {
         "Applied",
         "Your application has been submitted. The business will review it.",
       );
-      setAppliedShiftIds((prev) => new Set(prev).add(shiftId));
+      setApplicationStatusByShiftId((prev) => ({
+        ...prev,
+        [shiftId]: "pending",
+      }));
     } catch (err: unknown) {
       const message =
         err && typeof err === "object" && "message" in err
@@ -405,21 +416,28 @@ export default function HomeScreen() {
                       style={[
                         styles.acceptButton,
                         (actionShiftId === shift.id ||
-                          appliedShiftIds.has(shift.id)) &&
+                          applicationStatusByShiftId[shift.id] != null) &&
                           styles.acceptButtonDisabled,
+                        applicationStatusByShiftId[shift.id] === "rejected" &&
+                          styles.acceptButtonRejected,
                       ]}
                       onPress={() => handleApplyForShift(shift.id)}
                       disabled={
                         actionShiftId === shift.id ||
-                        appliedShiftIds.has(shift.id)
+                        applicationStatusByShiftId[shift.id] != null
                       }
                     >
                       <Text style={styles.acceptButtonText}>
                         {actionShiftId === shift.id
                           ? "Applying..."
-                          : appliedShiftIds.has(shift.id)
-                            ? "Applied"
-                            : "Apply for shift"}
+                          : applicationStatusByShiftId[shift.id] === "rejected"
+                            ? "Rejected"
+                            : applicationStatusByShiftId[shift.id] === "pending"
+                              ? "Applied"
+                              : applicationStatusByShiftId[shift.id] ===
+                                  "accepted"
+                                ? "Accepted"
+                                : "Apply for shift"}
                       </Text>
                     </Pressable>
                   </View>
@@ -683,6 +701,9 @@ const styles = StyleSheet.create({
   },
   acceptButtonDisabled: {
     opacity: 0.6,
+  },
+  acceptButtonRejected: {
+    backgroundColor: "#991b1b",
   },
   acceptButtonText: {
     color: "#ffffff",
