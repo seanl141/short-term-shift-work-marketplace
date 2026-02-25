@@ -23,7 +23,10 @@ import {
 import { getPayoutsForWorker, type PayoutItem } from "../../api/payouts";
 import { getShifts } from "../../api/shifts";
 import { auth } from "../../lib/firebase";
-import { getUserProfile } from "../../lib/profile";
+import {
+  dismissConnectOnboardingBanner,
+  getUserProfile,
+} from "../../lib/profile";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 const statusLabel: Record<string, string> = {
@@ -70,6 +73,7 @@ export default function HomeScreen() {
   const [connectLoading, setConnectLoading] = useState(false);
   const [connectStatus, setConnectStatus] =
     useState<ConnectAccountStatus | null>(null);
+  const [connectBannerDismissed, setConnectBannerDismissed] = useState(false);
 
   const loadDashboard = useCallback(
     async (silent: boolean) => {
@@ -87,6 +91,9 @@ export default function HomeScreen() {
       try {
         const profileData = await getUserProfile(uid);
         setProfile(profileData);
+        setConnectBannerDismissed(
+          profileData?.connectOnboardingDismissed === true,
+        );
 
         const role = profileData?.role;
         if (!role) {
@@ -160,6 +167,17 @@ export default function HomeScreen() {
     }
   }, [loadDashboard]);
 
+  const handleDismissConnectBanner = useCallback(async () => {
+    if (!uid) return;
+
+    setConnectBannerDismissed(true);
+    try {
+      await dismissConnectOnboardingBanner(uid);
+    } catch {
+      // If the update fails, the banner may reappear on next load.
+    }
+  }, [uid]);
+
   const handleConnectGoogleCalendar = useCallback(async () => {
     if (!uid) return;
 
@@ -204,6 +222,9 @@ export default function HomeScreen() {
 
   const isWorker = profile?.role === "worker";
   const isBusiness = profile?.role === "business";
+
+  const shouldShowConnectCompleteBanner =
+    isWorker && !!connectStatus?.detailsSubmitted && !connectBannerDismissed;
 
   const summary = useMemo(() => {
     if (isWorker) {
@@ -326,6 +347,24 @@ export default function HomeScreen() {
                       </Pressable>
                     </>
                   )}
+                </View>
+              ) : null}
+
+              {shouldShowConnectCompleteBanner ? (
+                <View style={styles.paymentAccountCard}>
+                  <Text style={styles.paymentAccountTitle}>
+                    Payment account connected
+                  </Text>
+                  <Text style={styles.paymentAccountSub}>
+                    Your payment account is set up. You can now receive payouts
+                    for completed shifts.
+                  </Text>
+                  <Pressable
+                    style={styles.dismissButton}
+                    onPress={handleDismissConnectBanner}
+                  >
+                    <Text style={styles.dismissButtonText}>Dismiss</Text>
+                  </Pressable>
                 </View>
               ) : null}
 
@@ -576,6 +615,19 @@ const styles = StyleSheet.create({
   connectButtonText: {
     color: "#fff",
     fontWeight: "600",
+  },
+  dismissButton: {
+    marginTop: 12,
+    backgroundColor: "#0f766e",
+    borderRadius: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    alignItems: "center",
+  },
+  dismissButtonText: {
+    color: "#ffffff",
+    fontWeight: "600",
+    fontSize: 14,
   },
   sectionTitle: {
     marginTop: 20,
