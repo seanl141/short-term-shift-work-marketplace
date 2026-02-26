@@ -1,8 +1,10 @@
 # Meeting Outcomes – Short-Term Shift Work Marketplace  
 
 ## Project: Short-Term Shift Work Marketplace  
-**Module:** (Insert module name)  
-**Team Members:** (Insert names)  
+**Module:** Group Design Project 
+**Team Members:** Sebastian Bury, Timofey Cvetkov, Sean Lawlor, Anirudh Madhavan,
+Elizabeth O’Sullivan and Jinghan Zhao
+
 
 ---
 
