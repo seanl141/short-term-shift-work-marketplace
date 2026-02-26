@@ -110,7 +110,16 @@ export const acceptApplication = onCall(async (request) => {
   const shift = shiftSnap.data() as Shift;
   const amountCents = amountCentsForShift(shift);
 
-  const pi = await stripe.paymentIntents.create({
+  const payoutsEnabled = (process.env.STRIPE_PAYOUTS_ENABLED ?? "").toLowerCase() === "true";
+  let workerStripeAccountId: string | undefined;
+  if (payoutsEnabled && shift.assignedWorkerId) {
+    const workerDoc = await db.collection("users").doc(shift.assignedWorkerId).get();
+    workerStripeAccountId = workerDoc.exists
+      ? (workerDoc.data()?.stripeAccountId as string | undefined)
+      : undefined;
+  }
+
+  const piParams: Stripe.PaymentIntentCreateParams = {
     amount: amountCents,
     currency: "eur",
     capture_method: "manual",
@@ -121,7 +130,11 @@ export const acceptApplication = onCall(async (request) => {
       businessId,
       workerId: shift.assignedWorkerId ?? "",
     },
-  });
+  };
+  if (workerStripeAccountId) {
+    piParams.transfer_data = { destination: workerStripeAccountId };
+  }
+  const pi = await stripe.paymentIntents.create(piParams);
 
   // Create Google Calendar event
   try {
@@ -165,6 +178,7 @@ export const acceptApplication = onCall(async (request) => {
   await db.collection("shifts").doc(shiftId).update({
     paymentIntentId: pi.id,
     paymentAmountCents: amountCents,
+    payoutViaDestination: !!workerStripeAccountId,
   });
 
   return {

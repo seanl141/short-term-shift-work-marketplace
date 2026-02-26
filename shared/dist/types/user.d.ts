@@ -20,6 +20,8 @@ export interface UserProfile {
     experienceSummary?: string | null;
     /** Worker: Stripe Connect account id for receiving payouts */
     stripeAccountId?: string | null;
+    /** Worker: whether the "payment account connected" banner was dismissed */
+    connectOnboardingDismissed?: boolean | null;
 }
 export interface RegisterInput {
     fullName: string;
