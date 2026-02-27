@@ -32,6 +32,14 @@ export const completeShift = onCall(async (request) => {
   if (shift.businessId !== businessId) {
     throw new HttpsError("permission-denied", "You do not own this shift.");
   }
+  if (shift.status === "completed") {
+    return {
+      success: true,
+      message: "Shift was already completed.",
+      shiftId,
+      payoutId: "",
+    };
+  }
   if (shift.status !== "accepted" && shift.status !== "in_progress") {
     throw new HttpsError(
       "failed-precondition",
@@ -51,7 +59,16 @@ export const completeShift = onCall(async (request) => {
     throw new HttpsError("failed-precondition", "Shift has no assigned worker.");
   }
 
-  await stripe.paymentIntents.capture(paymentIntentId);
+  try {
+    await stripe.paymentIntents.capture(paymentIntentId);
+  } catch (stripeErr: unknown) {
+    const msg =
+      stripeErr instanceof Error ? stripeErr.message : "Payment capture failed.";
+    throw new HttpsError(
+      "failed-precondition",
+      `Payment capture failed: ${msg}. Check Stripe Dashboard for PaymentIntent ${paymentIntentId}.`,
+    );
+  }
 
   await shiftRef.update({
     status: "completed",
@@ -76,11 +93,19 @@ export const completeShift = onCall(async (request) => {
 
   const payoutsEnabled = (process.env.STRIPE_PAYOUTS_ENABLED ?? "").toLowerCase() === "true";
   const paidAt = new Date().toISOString();
+  const payoutViaDestination = shift.payoutViaDestination === true;
 
   if (!payoutsEnabled) {
     await payoutRef.update({
       status: "paid",
       mode: "mock",
+      paidAt,
+      updatedAt: paidAt,
+    });
+  } else if (payoutViaDestination) {
+    await payoutRef.update({
+      status: "paid",
+      mode: "stripe_destination",
       paidAt,
       updatedAt: paidAt,
     });
@@ -90,19 +115,39 @@ export const completeShift = onCall(async (request) => {
     const stripeAccountId = workerData?.stripeAccountId as string | undefined;
 
     if (stripeAccountId) {
-      const transfer = await stripe.transfers.create({
-        amount: amountCents,
-        currency: "eur",
-        destination: stripeAccountId,
-        metadata: { payoutId, workerUid: workerId, shiftId },
-      });
-      await payoutRef.update({
-        status: "paid",
-        mode: "stripe",
-        stripeTransferId: transfer.id,
-        paidAt,
-        updatedAt: paidAt,
-      });
+      try {
+        const transfer = await stripe.transfers.create({
+          amount: amountCents,
+          currency: "eur",
+          destination: stripeAccountId,
+          metadata: { payoutId, workerUid: workerId, shiftId },
+        });
+        await payoutRef.update({
+          status: "paid",
+          mode: "stripe",
+          stripeTransferId: transfer.id,
+          paidAt,
+          updatedAt: paidAt,
+        });
+      } catch (transferErr: unknown) {
+        const msg =
+          transferErr instanceof Error ? transferErr.message : "Transfer failed.";
+        const isInsufficientFunds = /insufficient/i.test(msg);
+        if (isInsufficientFunds) {
+          await payoutRef.update({ updatedAt: paidAt });
+          return {
+            success: true,
+            message:
+              "Shift completed. Worker payout could not be sent yet (insufficient balance in your Stripe account). Add test funds (e.g. with test card 4000000000000077) and retry payout later.",
+            shiftId,
+            payoutId,
+          };
+        }
+        throw new HttpsError(
+          "failed-precondition",
+          `Shift completed and payout recorded, but transfer to worker failed: ${msg}. You can retry payout later.`,
+        );
+      }
     } else {
       await payoutRef.update({
         status: "paid",

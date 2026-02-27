@@ -158,15 +158,15 @@ Legacy Notes:
 - **Onboarding**: Choose role “business”, enter business name, description, address.
 - **Your Shifts** (filter tabs: **All** | **Open** | **In-Progress** | **Completed**):
   - **Open Shifts**: Posted shifts with a list of **applications** per shift (worker name, experience, skills). **Accept** or **Reject** each application.
-  - **Accept**: Accepts the application, assigns the worker to the shift, rejects other pending applications for that shift, creates a Stripe **PaymentIntent** (`capture_method: manual`), returns `clientSecret`; app shows Payment Sheet for the business to confirm. Amount = duration × hourly rate. After confirm, payment is in `requires_capture`.
-  - **Shifts In-Progress**: Accepted shifts with start and end time; **Mark as completed** captures the PaymentIntent, marks shift completed, creates a payout and (if enabled) transfers to the worker’s Connect account.
+  - **Accept**: Accepts the application, assigns the worker to the shift, rejects other pending applications, creates a Stripe **PaymentIntent** (`capture_method: manual`). If the worker has completed Stripe Connect onboarding, the PaymentIntent is created as a **destination charge** (`transfer_data.destination` = worker’s Connect account), so on capture funds go directly to the worker and no platform balance is required. Returns `clientSecret`; app shows Payment Sheet for the business to confirm. Amount = duration × hourly rate. After confirm, payment is in `requires_capture`.
+  - **Shifts In-Progress**: Accepted shifts with start and end time; **Mark as completed** captures the PaymentIntent, marks shift completed, creates a payout record, and (when destination charge was used) marks payout as paid automatically; otherwise (if enabled) transfers from platform to the worker’s Connect account.
   - **Completed Shifts**: List of completed shifts (start–end time, worker name).
 - Shifts are shown with **start and end time** everywhere (Your Shifts, Home recent shifts, shift list).
 
 ### Stripe Payment Flow
 
-1. **Accept shift**: `acceptApplication` creates PaymentIntent (manual capture), stores `paymentIntentId` and `paymentAmountCents` on the shift; frontend confirms payment → status `requires_capture`.
-2. **Complete shift**: Business taps “Mark as completed” → `completeShift` captures the PaymentIntent, sets shift to completed, creates a payout record, and (if `STRIPE_PAYOUTS_ENABLED=true` and worker has `stripeAccountId`) transfers to the worker via Stripe Connect.
+1. **Accept shift**: `acceptApplication` creates a PaymentIntent (manual capture). If `STRIPE_PAYOUTS_ENABLED=true` and the worker has `stripeAccountId`, the PaymentIntent is created with **destination charge** (`transfer_data.destination`), so funds go directly to the worker on capture and the platform does not need available balance. The shift stores `paymentIntentId`, `paymentAmountCents`, and `payoutViaDestination` (true when destination was set). Frontend confirms payment → status `requires_capture`.
+2. **Complete shift**: Business taps “Mark as completed” → `completeShift` captures the PaymentIntent, sets shift to completed, creates a payout record. If `payoutViaDestination` was set, the payout is marked paid (Stripe already moved funds at capture). Otherwise, if `STRIPE_PAYOUTS_ENABLED=true` and worker has `stripeAccountId`, a Stripe Transfer is created from the platform balance. The handler is idempotent: if the shift is already completed, it returns success without re-capturing.
 3. **Cancel / no-show**: Not implemented (would cancel the PaymentIntent to release the hold).
 
 ## Shared Type Format Updates
@@ -221,6 +221,7 @@ interface Shift {
   assignedWorkerName?: string | null;
   paymentIntentId?: string | null; // set when business accepts (manual capture)
   paymentAmountCents?: number | null; // duration × hourlyRate for capture/payout
+  payoutViaDestination?: boolean | null; // true when PI was created with transfer_data.destination (funds go to worker on capture)
 }
 
 type ShiftApplicationStatus = "pending" | "accepted" | "rejected";
@@ -326,9 +327,9 @@ Output (Response):
 - **createApplication** (worker): Submits an application for a shift; uses worker profile (name, skills, experienceSummary). Callable: `createApplication({ shiftId })`.
 - **getApplicationsForBusiness**: Returns all applications for the current user’s (business) shifts. Callable: `getApplicationsForBusiness()`.
 - **getMyApplications** (worker): Returns current user’s applications. Callable: `getMyApplications()`.
-- **acceptApplication** (business): Accepts one application (assigns worker to shift, rejects other pending applications for that shift), then creates a Stripe PaymentIntent (`capture_method: manual`), stores `paymentIntentId` and `paymentAmountCents` on the shift, returns `clientSecret` for the app to confirm payment. Callable: `acceptApplication({ applicationId })`.
+- **acceptApplication** (business): Accepts one application (assigns worker to shift, rejects other pending applications), creates a Stripe PaymentIntent (`capture_method: manual`). If `STRIPE_PAYOUTS_ENABLED=true` and the worker has `stripeAccountId`, the PaymentIntent is created with **destination charge** (`transfer_data.destination`) so funds go to the worker on capture. Stores `paymentIntentId`, `paymentAmountCents`, and `payoutViaDestination` on the shift; returns `clientSecret` for the app to confirm payment. Callable: `acceptApplication({ applicationId })`.
 - **rejectApplication** (business): Sets application status to `rejected`. Callable: `rejectApplication({ applicationId })`.
-- **completeShift** (business): Captures the shift’s PaymentIntent, sets shift status to `completed`, creates a payout record, and (if `STRIPE_PAYOUTS_ENABLED` and worker has `stripeAccountId`) transfers to the worker. Callable: `completeShift({ shiftId })`.
+- **completeShift** (business): Captures the shift’s PaymentIntent, sets shift status to `completed`, creates a payout record. If `payoutViaDestination` was set, marks payout as paid (destination charge); otherwise (if `STRIPE_PAYOUTS_ENABLED` and worker has `stripeAccountId`) creates a Stripe Transfer to the worker. Idempotent when shift is already completed. Callable: `completeShift({ shiftId })`.
 
 ### Connect & Payouts (Callable)
 

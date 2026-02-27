@@ -13,7 +13,11 @@ import { useFocusEffect } from "@react-navigation/native";
 import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { signOut } from "firebase/auth";
-import type { Shift, UserProfile } from "@shiftmarketplace/shared";
+import type {
+  Shift,
+  ShiftApplicationStatus,
+  UserProfile,
+} from "@shiftmarketplace/shared";
 import { createApplication, getMyApplications } from "../../api/applications";
 import {
   createConnectOnboardingLink,
@@ -23,7 +27,10 @@ import {
 import { getPayoutsForWorker, type PayoutItem } from "../../api/payouts";
 import { getShifts } from "../../api/shifts";
 import { auth } from "../../lib/firebase";
-import { getUserProfile } from "../../lib/profile";
+import {
+  dismissConnectOnboardingBanner,
+  getUserProfile,
+} from "../../lib/profile";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 const statusLabel: Record<string, string> = {
@@ -62,14 +69,15 @@ export default function HomeScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [actionShiftId, setActionShiftId] = useState<string | null>(null);
-  const [appliedShiftIds, setAppliedShiftIds] = useState<Set<string>>(
-    new Set(),
-  );
+  const [applicationStatusByShiftId, setApplicationStatusByShiftId] = useState<
+    Record<string, ShiftApplicationStatus>
+  >({});
   const [payouts, setPayouts] = useState<PayoutItem[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [connectLoading, setConnectLoading] = useState(false);
   const [connectStatus, setConnectStatus] =
     useState<ConnectAccountStatus | null>(null);
+  const [connectBannerDismissed, setConnectBannerDismissed] = useState(false);
 
   const loadDashboard = useCallback(
     async (silent: boolean) => {
@@ -87,6 +95,9 @@ export default function HomeScreen() {
       try {
         const profileData = await getUserProfile(uid);
         setProfile(profileData);
+        setConnectBannerDismissed(
+          profileData?.connectOnboardingDismissed === true,
+        );
 
         const role = profileData?.role;
         if (!role) {
@@ -102,7 +113,11 @@ export default function HomeScreen() {
             getConnectAccountStatus(),
           ]);
           setShifts(openShifts);
-          setAppliedShiftIds(new Set(myApps.map((a) => a.shiftId)));
+          const statusByShift: Record<string, ShiftApplicationStatus> = {};
+          for (const a of myApps) {
+            statusByShift[a.shiftId] = a.status;
+          }
+          setApplicationStatusByShiftId(statusByShift);
           setPayouts(myPayouts);
           setConnectStatus(status);
           return;
@@ -160,6 +175,32 @@ export default function HomeScreen() {
     }
   }, [loadDashboard]);
 
+  const handleDismissConnectBanner = useCallback(async () => {
+    if (!uid) return;
+
+    setConnectBannerDismissed(true);
+    try {
+      await dismissConnectOnboardingBanner(uid);
+    } catch {
+      // If the update fails, the banner may reappear on next load.
+    }
+  }, [uid]);
+
+  const handleConnectGoogleCalendar = useCallback(async () => {
+    if (!uid) return;
+
+    try {
+      const url = `https://europe-west2-shiftmarketplace-7a085.cloudfunctions.net/googleAuthStart?uid=${encodeURIComponent(uid)}`;
+
+      await WebBrowser.openBrowserAsync(url, { presentationStyle: 1 });
+
+      // Reload dashboard after returning
+      await loadDashboard(true);
+    } catch (err) {
+      Alert.alert("Error", "Unable to connect Google Calendar.");
+    }
+  }, [uid, loadDashboard]);
+
   const handleLogout = async () => {
     await signOut(auth);
     router.replace("/(auth)/login");
@@ -173,7 +214,10 @@ export default function HomeScreen() {
         "Applied",
         "Your application has been submitted. The business will review it.",
       );
-      setAppliedShiftIds((prev) => new Set(prev).add(shiftId));
+      setApplicationStatusByShiftId((prev) => ({
+        ...prev,
+        [shiftId]: "pending",
+      }));
     } catch (err: unknown) {
       const message =
         err && typeof err === "object" && "message" in err
@@ -187,6 +231,11 @@ export default function HomeScreen() {
 
   const isWorker = profile?.role === "worker";
   const isBusiness = profile?.role === "business";
+
+  const googleCalendarConnected = profile?.googleCalendar?.connected === true;
+
+  const shouldShowConnectCompleteBanner =
+    isWorker && !!connectStatus?.detailsSubmitted && !connectBannerDismissed;
 
   const summary = useMemo(() => {
     if (isWorker) {
@@ -312,6 +361,78 @@ export default function HomeScreen() {
                 </View>
               ) : null}
 
+              {shouldShowConnectCompleteBanner ? (
+                <View style={styles.paymentAccountCard}>
+                  <Text style={styles.paymentAccountTitle}>
+                    Payment account connected
+                  </Text>
+                  <Text style={styles.paymentAccountSub}>
+                    Your payment account is set up. You can now receive payouts
+                    for completed shifts.
+                  </Text>
+                  <Pressable
+                    style={styles.dismissButton}
+                    onPress={handleDismissConnectBanner}
+                  >
+                    <Text style={styles.dismissButtonText}>Dismiss</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+
+              <View style={styles.paymentAccountCard}>
+                <Text style={styles.paymentAccountTitle}>
+                  Sync with Google Calendar
+                </Text>
+
+                {googleCalendarConnected ? (
+                  <>
+                    <Text style={styles.paymentAccountSub}>
+                      ✅ Google Calendar connected. Accepted shifts will be
+                      added automatically.
+                    </Text>
+
+                    <View style={styles.connectedPill}>
+                      <Text style={styles.connectedPillText}>
+                        Google Calendar Connected
+                      </Text>
+                    </View>
+
+                    {/* Optional: allow re-connect */}
+                    <Pressable
+                      style={[
+                        styles.connectButton,
+                        styles.connectButtonOutline,
+                      ]}
+                      onPress={handleConnectGoogleCalendar}
+                    >
+                      <Text
+                        style={[
+                          styles.connectButtonText,
+                          styles.connectButtonOutlineText,
+                        ]}
+                      >
+                        Reconnect
+                      </Text>
+                    </Pressable>
+                  </>
+                ) : (
+                  <>
+                    <Text style={styles.paymentAccountSub}>
+                      Automatically add accepted shifts to your Google Calendar.
+                    </Text>
+
+                    <Pressable
+                      style={styles.connectButton}
+                      onPress={handleConnectGoogleCalendar}
+                    >
+                      <Text style={styles.connectButtonText}>
+                        Connect Google Calendar
+                      </Text>
+                    </Pressable>
+                  </>
+                )}
+              </View>
+
               <Text style={styles.sectionTitle}>Jobs available to take</Text>
               {shifts.length === 0 ? (
                 <Text style={styles.empty}>No open shifts right now.</Text>
@@ -331,21 +452,28 @@ export default function HomeScreen() {
                       style={[
                         styles.acceptButton,
                         (actionShiftId === shift.id ||
-                          appliedShiftIds.has(shift.id)) &&
+                          applicationStatusByShiftId[shift.id] != null) &&
                           styles.acceptButtonDisabled,
+                        applicationStatusByShiftId[shift.id] === "rejected" &&
+                          styles.acceptButtonRejected,
                       ]}
                       onPress={() => handleApplyForShift(shift.id)}
                       disabled={
                         actionShiftId === shift.id ||
-                        appliedShiftIds.has(shift.id)
+                        applicationStatusByShiftId[shift.id] != null
                       }
                     >
                       <Text style={styles.acceptButtonText}>
                         {actionShiftId === shift.id
                           ? "Applying..."
-                          : appliedShiftIds.has(shift.id)
-                            ? "Applied"
-                            : "Apply for shift"}
+                          : applicationStatusByShiftId[shift.id] === "rejected"
+                            ? "Rejected"
+                            : applicationStatusByShiftId[shift.id] === "pending"
+                              ? "Applied"
+                              : applicationStatusByShiftId[shift.id] ===
+                                  "accepted"
+                                ? "Accepted"
+                                : "Apply for shift"}
                       </Text>
                     </Pressable>
                   </View>
@@ -542,6 +670,19 @@ const styles = StyleSheet.create({
     color: "#fff",
     fontWeight: "600",
   },
+  dismissButton: {
+    marginTop: 12,
+    backgroundColor: "#0f766e",
+    borderRadius: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    alignItems: "center",
+  },
+  dismissButtonText: {
+    color: "#ffffff",
+    fontWeight: "600",
+    fontSize: 14,
+  },
   sectionTitle: {
     marginTop: 20,
     marginBottom: 10,
@@ -597,6 +738,9 @@ const styles = StyleSheet.create({
   acceptButtonDisabled: {
     opacity: 0.6,
   },
+  acceptButtonRejected: {
+    backgroundColor: "#991b1b",
+  },
   acceptButtonText: {
     color: "#ffffff",
     fontWeight: "600",
@@ -645,5 +789,28 @@ const styles = StyleSheet.create({
   logoutText: {
     color: "#ffffff",
     fontWeight: "600",
+  },
+  connectedPill: {
+    marginTop: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 10,
+    backgroundColor: "#dcfce7",
+    borderWidth: 1,
+    borderColor: "#86efac",
+    alignItems: "center",
+  },
+  connectedPillText: {
+    color: "#166534",
+    fontWeight: "700",
+  },
+
+  connectButtonOutline: {
+    backgroundColor: "transparent",
+    borderWidth: 1,
+    borderColor: "#0f766e",
+  },
+  connectButtonOutlineText: {
+    color: "#0f766e",
   },
 });

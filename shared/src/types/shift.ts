@@ -25,6 +25,8 @@ export interface Shift {
   paymentIntentId?: string | null;
   /** Authorized amount in cents (duration * hourlyRate) for capture/payout */
   paymentAmountCents?: number | null;
+  /** True when PI was created with transfer_data.destination (worker Connect); capture auto-transfers, no platform balance needed */
+  payoutViaDestination?: boolean | null;
 }
 
 export interface CreateShiftInput {
