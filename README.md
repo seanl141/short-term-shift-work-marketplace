@@ -4,6 +4,7 @@ A Mobile App for Short-Term Shift Work:
 
 - Workers browse and apply for shifts
 - Businesses post shifts, review applications, accept or reject workers, and pay on job completion via Stripe Connect
+- **Rating system**: Businesses can rate workers (1–5 stars, optional comment) after a shift is completed; ratings are stored in Firestore and shown in the Business Dashboard
 
 ## Use of Scrum Framework
 
@@ -167,7 +168,7 @@ Legacy Notes:
   - **Open Shifts**: Posted shifts with a list of **applications** per shift (worker name, experience, skills). **Accept** or **Reject** each application.
   - **Accept**: Accepts the application, assigns the worker to the shift, rejects other pending applications, creates a Stripe **PaymentIntent** (`capture_method: manual`). If the worker has completed Stripe Connect onboarding, the PaymentIntent is created as a **destination charge** (`transfer_data.destination` = worker’s Connect account), so on capture funds go directly to the worker and no platform balance is required. Returns `clientSecret`; app shows Payment Sheet for the business to confirm. Amount = duration × hourly rate. After confirm, payment is in `requires_capture`.
   - **Shifts In-Progress**: Accepted shifts with start and end time; **Mark as completed** captures the PaymentIntent, marks shift completed, creates a payout record, and (when destination charge was used) marks payout as paid automatically; otherwise (if enabled) transfers from platform to the worker’s Connect account.
-  - **Completed Shifts**: List of completed shifts (start–end time, worker name).
+  - **Completed Shifts**: List of completed shifts (start–end time, worker name). For each completed shift, the business can **Rate worker** (1–5 stars + optional comment) if not yet rated; already-rated shifts show “Rated X/5” and the comment.
 - Shifts are shown with **start and end time** everywhere (Your Shifts, Home recent shifts, shift list).
 
 ### Stripe Payment Flow
@@ -178,7 +179,7 @@ Legacy Notes:
 
 ## Shared Type Format Updates
 
-Source of truth: `shared/src/types/user.ts` and `shared/src/types/shift.ts`.
+Source of truth: `shared/src/types/user.ts`, `shared/src/types/shift.ts`, and `shared/src/types/rating.ts`.
 
 Current user profile shape:
 
@@ -247,7 +248,27 @@ interface ShiftApplication {
 }
 ```
 
-Firestore collections: `users`, `shifts`, `shiftApplications`, `payouts`.
+Rating types (business rates worker after completed shift):
+
+```ts
+interface ShiftRating {
+  id: string;
+  shiftId: string;
+  businessId: string;
+  workerId: string;
+  rating: number; // 1–5
+  comment?: string | null;
+  createdAt: string;
+}
+
+interface RateWorkerForShiftInput {
+  shiftId: string;
+  rating: number; // 1–5
+  comment?: string | null;
+}
+```
+
+Firestore collections: `users`, `shifts`, `shiftApplications`, `payouts`, `ratings`.
 
 Current create shift payload:
 
@@ -275,6 +296,8 @@ interface CreateShiftInput {
 | `acceptApplication`           | Business accepts one application (+ creates PaymentIntent, returns clientSecret) |
 | `rejectApplication`           | Business rejects an application                                                  |
 | `completeShift`               | Business marks shift completed (capture payment, payout to worker)               |
+| `rateWorkerForShift`         | Business rates a worker for a completed shift (1–5 stars, optional comment)      |
+| `getRatingsForShifts`        | Business gets ratings for given shift IDs (to show “already rated” in dashboard)  |
 | `createConnectOnboardingLink` | Worker gets Stripe Connect onboarding URL                                        |
 | `getConnectAccountStatus`     | Worker gets Connect account status (details_submitted)                           |
 | `getPayoutsForWorker`         | Worker gets their payout history                                                 |
@@ -337,6 +360,11 @@ Output (Response):
 - **acceptApplication** (business): Accepts one application (assigns worker to shift, rejects other pending applications), creates a Stripe PaymentIntent (`capture_method: manual`). If `STRIPE_PAYOUTS_ENABLED=true` and the worker has `stripeAccountId`, the PaymentIntent is created with **destination charge** (`transfer_data.destination`) so funds go to the worker on capture. Stores `paymentIntentId`, `paymentAmountCents`, and `payoutViaDestination` on the shift; returns `clientSecret` for the app to confirm payment. Callable: `acceptApplication({ applicationId })`.
 - **rejectApplication** (business): Sets application status to `rejected`. Callable: `rejectApplication({ applicationId })`.
 - **completeShift** (business): Captures the shift’s PaymentIntent, sets shift status to `completed`, creates a payout record. If `payoutViaDestination` was set, marks payout as paid (destination charge); otherwise (if `STRIPE_PAYOUTS_ENABLED` and worker has `stripeAccountId`) creates a Stripe Transfer to the worker. Idempotent when shift is already completed. Callable: `completeShift({ shiftId })`.
+
+### Rating System (Callable)
+
+- **rateWorkerForShift** (business): Rates the worker for a completed shift. Caller must own the shift; shift must be `completed` with an assigned worker. One rating per shift (duplicate ratings rejected). Input: `{ shiftId, rating, comment? }` where `rating` is 1–5; `comment` is optional (trimmed, max 500 chars). Writes to Firestore collection `ratings`. Callable: `rateWorkerForShift({ shiftId, rating, comment? })`.
+- **getRatingsForShifts** (business): Returns ratings for the given shift IDs that belong to the current user’s business. Used by the Business Dashboard to show “Rated X/5” or “Rate worker” per completed shift. Callable: `getRatingsForShifts({ shiftIds: string[] })`.
 
 ### Connect & Payouts (Callable)
 

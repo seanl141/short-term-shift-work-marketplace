@@ -26,3 +26,5 @@ export { getPayoutsForWorker } from "./payments/getPayoutsForWorker";
 export { getCalendarShifts } from "./shifts/getCalendarShifts"
 export { googleAuthStart } from "./google/googleAuthStart";
 export { googleOAuthCallback } from "./google/googleOAuthCallback";
+export { rateWorkerForShift } from "./ratings/rateWorkerForShift";
+export { getRatingsForShifts } from "./ratings/getRatingsForShifts";
