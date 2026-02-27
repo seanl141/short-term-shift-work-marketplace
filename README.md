@@ -5,6 +5,13 @@ A Mobile App for Short-Term Shift Work:
 - Workers browse and apply for shifts
 - Businesses post shifts, review applications, accept or reject workers, and pay on job completion via Stripe Connect
 
+## Use of Scrum Framework
+
+- Our use of the scrum framework can be seen by viewing our [Team Kanban Board](https://gitlab.scss.tcd.ie/jzhao5/short-term-shift-work-marketplace/-/boards) created within this GitLab project.
+- We start with user stories, which are then transformed into product backlog items, which are split into tasks and further moved across the board depending on their status of completion.
+- We have split the duration of the project into 4 sprints which are tagged as [Milestones](https://gitlab.scss.tcd.ie/jzhao5/short-term-shift-work-marketplace/-/milestones).
+- Additionally, we have been taking notes including our meeting outcomes for each standup that we've had. This can be found at [/meeting-outcomes.md](https://gitlab.scss.tcd.ie/jzhao5/short-term-shift-work-marketplace/-/blob/main/meeting-outcomes.md?ref_type=heads).
+
 ## Project Structure
 
 - `app/mobile`: React Native + Expo App (Frontend)
