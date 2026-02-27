@@ -1,5 +1,7 @@
 # Firebase Cloud Functions
 
+**NOTE:** Since the Cloud Functions are deployed to Firebase, no additional backend setup is required.
+
 Most Firebase Cloud Functions in this project use `onCall()`.
 One function (`geocode`) is HTTP-triggered with `onRequest()`.
 
@@ -37,42 +39,6 @@ Notes:
 - `STRIPE_PAYOUTS_ENABLED=true` enables real transfers to workers when a shift is completed (via `completeShift`); workers must complete Connect onboarding first.
 - `CONNECT_RETURN_URL` / `CONNECT_REFRESH_URL` are used by `createConnectOnboardingLink` for Stripe Account Links.
 - `STRIPE_WEBHOOK_SECRET` is optional and only needed for legacy webhook handlers.
-- Keep `functions/.env` out of source control.
-
-## Firebase CLI & Emulator Setup (Local Development)
-
-1. Install Firebase CLI globally
-   ```
-   npm install -g firebase-tools
-   ```
-
-2. Log in to Firebase
-   ```
-   firebase login
-   ```
-
-3. Install dependencies
-   ```
-   cd functions
-   npm install
-   ```
-
-4. Build Cloud Functions (TypeScript -> JS)
-   ```
-   npm run build
-   ```
-
-5. Start Firebase emulators (from project root)
-   ```
-   cd ..
-   npm run emulators:start
-   ```
-
-6. Test callable functions locally
-   ```
-   Firebase Emulator UI: http://localhost:4000
-   Postman / CURL using POST + { "data": { ... } }
-   ```
 
 ## Functions Overview
 
@@ -98,6 +64,7 @@ The main business flow is: business sees applications on open shifts → **accep
 Endpoint: **POST** `http://localhost:5001/shiftmarketplace-7a085/europe-west2/createShift`
 
 Example input:
+
 ```
 {
   "data": {
@@ -113,6 +80,7 @@ Example input:
 ```
 
 Example response:
+
 ```
 {
   "result": {
@@ -164,6 +132,7 @@ Workers **apply** for shifts; businesses **accept** or **reject** applications. 
 Endpoint: **POST** `http://localhost:5001/shiftmarketplace-7a085/europe-west2/getShifts`
 
 Example input:
+
 ```
 {
   "data": {
@@ -174,6 +143,7 @@ Example input:
 ```
 
 Example response:
+
 ```
 {
   "result": {
@@ -211,8 +181,6 @@ Example response:
 }
 ```
 
-
-
 ## Stripe (Payments & Settlement)
 
 Stripe keys and Connect URLs are loaded from `functions/.env`.
@@ -231,6 +199,3 @@ Stripe keys and Connect URLs are loaded from `functions/.env`.
 ### Connect
 
 - Workers set up payouts via **createConnectOnboardingLink** (returns Stripe Account Link URL). The app opens this in a browser; after onboarding, **getConnectAccountStatus** is used to show “Payment account connected” only when Stripe reports `details_submitted === true`.
-
-
-
