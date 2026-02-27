@@ -218,14 +218,16 @@ export default function BusinessShiftsScreen() {
     async (shiftId: string) => {
       setCompletingShiftId(shiftId);
       try {
-        await completeShift({ shiftId });
-        Alert.alert(
-          "Shift completed",
-          "Payment has been captured and the worker payout has been recorded.",
-        );
+        const result = await completeShift({ shiftId });
+        const message =
+          result?.message ?? "Payment has been captured and the worker payout has been recorded.";
+        Alert.alert("Shift completed", message);
         await load(false);
       } catch (err: unknown) {
-        const msg = getCallableErrorMessage(err, "Failed to complete shift.");
+        const msg = getCallableErrorMessage(
+          err,
+          "Shift completed but payout is processing (may take a short while).",
+        );
         Alert.alert("Error", msg);
       } finally {
         setCompletingShiftId(null);

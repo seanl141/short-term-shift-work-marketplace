@@ -219,8 +219,8 @@ Stripe keys and Connect URLs are loaded from `functions/.env`.
 
 ### In-app payment flow (accept → complete)
 
-1. **Accept**: When a business accepts a worker’s application, `acceptApplication` creates a Stripe PaymentIntent with `capture_method: manual` (amount = shift duration × hourly rate). The app presents the Payment Sheet; after the business confirms, the PaymentIntent is in `requires_capture`. The shift stores `paymentIntentId` and `paymentAmountCents`.
-2. **Complete**: When the business marks the shift as completed, `completeShift` captures the PaymentIntent, creates a payout document in `payouts`, and (if `STRIPE_PAYOUTS_ENABLED=true` and the worker has `stripeAccountId`) performs a Stripe Transfer to the worker’s Connect account. Workers must complete Connect onboarding (via `createConnectOnboardingLink`) and have `details_submitted === true` to receive real transfers.
+1. **Accept**: When a business accepts a worker’s application, `acceptApplication` creates a Stripe PaymentIntent with `capture_method: manual` (amount = shift duration × hourly rate). If `STRIPE_PAYOUTS_ENABLED=true` and the worker has completed Connect onboarding (`stripeAccountId`), the PaymentIntent is created with **destination charge** (`transfer_data.destination` = worker’s Connect account) so that on capture the funds go directly to the worker—no platform balance needed. The shift stores `paymentIntentId`, `paymentAmountCents`, and `payoutViaDestination` (true when destination was set).
+2. **Complete**: When the business marks the shift as completed, `completeShift` captures the PaymentIntent, creates a payout document in `payouts`, and (if `payoutViaDestination` was set) marks the payout as paid with mode `stripe_destination` (Stripe already moved funds at capture). Otherwise, if the worker has `stripeAccountId` but the PI had no destination, it performs a Stripe Transfer from the platform balance (requires available balance). Workers must complete Connect onboarding (via `createConnectOnboardingLink`) and have `details_submitted === true` to receive real payouts.
 
 ### Other Stripe-related callables
 

@@ -10,7 +10,6 @@ import {
 import { connectFirestoreEmulator, getFirestore } from "firebase/firestore";
 import { connectFunctionsEmulator, getFunctions } from "firebase/functions";
 
-
 const firebaseConfig = {
   apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY ?? "",
   authDomain: process.env.EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN ?? "",
@@ -27,7 +26,7 @@ const missingConfigKeys = Object.entries(firebaseConfig)
 if (missingConfigKeys.length > 0) {
   throw new Error(
     `Missing Firebase config keys: ${missingConfigKeys.join(", ")}. ` +
-      "Set EXPO_PUBLIC_FIREBASE_* variables in app/mobile/.env."
+      "Set EXPO_PUBLIC_FIREBASE_* variables in app/mobile/.env.",
   );
 }
 
@@ -62,17 +61,20 @@ const emulatorHost =
   process.env.EXPO_PUBLIC_EMULATOR_HOST ??
   (Platform.OS === "android" ? "10.0.2.2" : "127.0.0.1");
 
+console.log("USE_EMULATORS:", useEmulators);
+console.log("EMULATOR_HOST:", emulatorHost);
+console.log("PROJECT_ID:", firebaseConfig.projectId);
+console.log("FUNCTIONS_REGION:", "europe-west2");
+
 if (useEmulators) {
   const globalWithEmulators = globalThis as typeof globalThis & {
     __emulatorsConnected?: boolean;
   };
 
   if (!globalWithEmulators.__emulatorsConnected) {
-    connectAuthEmulator(
-      auth,
-      `http://${emulatorHost}:9099`,
-      { disableWarnings: true }
-    );
+    connectAuthEmulator(auth, `http://${emulatorHost}:9099`, {
+      disableWarnings: true,
+    });
     connectFirestoreEmulator(db, emulatorHost, 8080);
     connectFunctionsEmulator(functions, emulatorHost, 5001);
 

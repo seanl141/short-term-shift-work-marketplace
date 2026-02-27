@@ -3,6 +3,8 @@ import { getFirestore } from "firebase-admin/firestore";
 import Stripe from "stripe";
 import "dotenv/config";
 import type { ShiftApplication, Shift } from "@shiftmarketplace/shared";
+import { google } from "googleapis";
+import { oauth2Client } from "../google/oauth";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
   apiVersion: "2026-01-28.clover",
@@ -18,6 +20,11 @@ function amountCentsForShift(shift: Shift): number {
 }
 
 export const acceptApplication = onCall(async (request) => {
+  console.log("ENV CHECK", {
+    stripeKeyPresent: !!process.env.STRIPE_SECRET_KEY,
+    project: process.env.GCLOUD_PROJECT,
+  });
+
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "User must be logged in.");
   }
@@ -103,7 +110,16 @@ export const acceptApplication = onCall(async (request) => {
   const shift = shiftSnap.data() as Shift;
   const amountCents = amountCentsForShift(shift);
 
-  const pi = await stripe.paymentIntents.create({
+  const payoutsEnabled = (process.env.STRIPE_PAYOUTS_ENABLED ?? "").toLowerCase() === "true";
+  let workerStripeAccountId: string | undefined;
+  if (payoutsEnabled && shift.assignedWorkerId) {
+    const workerDoc = await db.collection("users").doc(shift.assignedWorkerId).get();
+    workerStripeAccountId = workerDoc.exists
+      ? (workerDoc.data()?.stripeAccountId as string | undefined)
+      : undefined;
+  }
+
+  const piParams: Stripe.PaymentIntentCreateParams = {
     amount: amountCents,
     currency: "eur",
     capture_method: "manual",
@@ -114,11 +130,55 @@ export const acceptApplication = onCall(async (request) => {
       businessId,
       workerId: shift.assignedWorkerId ?? "",
     },
-  });
+  };
+  if (workerStripeAccountId) {
+    piParams.transfer_data = { destination: workerStripeAccountId };
+  }
+  const pi = await stripe.paymentIntents.create(piParams);
+
+  // Create Google Calendar event
+  try {
+    const workerId = shift.assignedWorkerId;
+    if (workerId) {
+      const workerDoc = await db.collection("users").doc(workerId).get();
+      const refreshToken = workerDoc.data()?.googleCalendar?.refreshToken;
+
+      if (refreshToken) {
+        oauth2Client.setCredentials({ refresh_token: refreshToken });
+
+        const calendar = google.calendar({
+          version: "v3",
+          auth: oauth2Client,
+        });
+
+        const event = await calendar.events.insert({
+          calendarId: "primary",
+          requestBody: {
+            summary: shift.title,
+            description: shift.description,
+            location: shift.location,
+            start: {
+              dateTime: shift.startTime,
+            },
+            end: {
+              dateTime: shift.endTime,
+            },
+          },
+        });
+
+        await db.collection("shifts").doc(shiftId).update({
+          googleEventId: event.data.id,
+        });
+      }
+    }
+  } catch (err) {
+    console.error("Calendar event creation failed:", err);
+  }
 
   await db.collection("shifts").doc(shiftId).update({
     paymentIntentId: pi.id,
     paymentAmountCents: amountCents,
+    payoutViaDestination: !!workerStripeAccountId,
   });
 
   return {
