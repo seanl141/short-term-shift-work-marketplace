@@ -78,4 +78,4 @@ emulator-data/
 functions/.env
 !functions/.env.example
 
-.cursor/
+.cursor/.idea/
