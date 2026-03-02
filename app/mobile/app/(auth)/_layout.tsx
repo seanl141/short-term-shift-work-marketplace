@@ -22,7 +22,7 @@ export default function AuthLayout() {
   if (checking) {
     return (
       <View style={styles.container}>
-        <ActivityIndicator size="large" />
+        <ActivityIndicator size="large" color="#1D4ED8" />
       </View>
     );
   }

@@ -12,6 +12,8 @@ import { Link, useRouter } from "expo-router";
 import { signInWithEmailAndPassword } from "firebase/auth";
 import { auth } from "../../lib/firebase";
 
+const BLUE = "#1D4ED8";
+
 const errorMessageFor = (error: unknown) => {
   if (!error || typeof error !== "object") {
     return "Unable to sign in. Please try again.";
@@ -71,17 +73,24 @@ export default function LoginScreen() {
         <TextInput
           style={styles.input}
           placeholder="Email"
+          placeholderTextColor="#94A3B8"
           autoCapitalize="none"
           keyboardType="email-address"
           value={email}
           onChangeText={setEmail}
+          cursorColor="#1D4ED8"
+          selectionColor="#1D4ED8"
         />
+
         <TextInput
           style={styles.input}
           placeholder="Password"
+          placeholderTextColor="#94A3B8"
           secureTextEntry
           value={password}
           onChangeText={setPassword}
+          cursorColor="#1D4ED8"
+          selectionColor="#1D4ED8"
         />
 
         {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -89,8 +98,8 @@ export default function LoginScreen() {
         <Pressable
           style={({ pressed }) => [
             styles.button,
-            pressed && styles.buttonPressed,
-            loading && styles.buttonDisabled,
+            pressed && { opacity: 0.95 },
+            loading && { opacity: 0.6 },
           ]}
           onPress={handleLogin}
           disabled={loading}
@@ -116,57 +125,54 @@ const styles = StyleSheet.create({
     flex: 1,
     padding: 24,
     justifyContent: "center",
-    backgroundColor: "#f7f4f1",
+    backgroundColor: "#F6F8FC",
   },
   card: {
-    backgroundColor: "#fff",
-    borderRadius: 16,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 20,
     padding: 24,
     shadowColor: "#000",
-    shadowOpacity: 0.1,
-    shadowRadius: 10,
+    shadowOpacity: 0.08,
+    shadowRadius: 18,
     elevation: 4,
   },
   title: {
-    fontSize: 24,
-    fontWeight: "600",
-    color: "#1d1c1a",
+    fontSize: 28,
+    fontWeight: "800",
+    color: "#0F172A",
   },
   subtitle: {
     marginTop: 6,
-    marginBottom: 20,
-    color: "#5b554f",
+    marginBottom: 18,
+    color: "#475569",
+    fontSize: 14,
   },
   input: {
     borderWidth: 1,
-    borderColor: "#e1dad3",
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    borderColor: "#E2E8F0",
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     marginBottom: 12,
-    backgroundColor: "#faf9f7",
+    backgroundColor: "#F8FAFC",
+    color: "#0F172A",
   },
   button: {
-    backgroundColor: "#0f766e",
-    borderRadius: 12,
-    paddingVertical: 12,
+    backgroundColor: BLUE,
+    borderRadius: 14,
+    paddingVertical: 14,
     alignItems: "center",
-    marginTop: 4,
-  },
-  buttonPressed: {
-    opacity: 0.9,
-  },
-  buttonDisabled: {
-    opacity: 0.6,
+    marginTop: 6,
   },
   buttonText: {
-    color: "#fff",
-    fontWeight: "600",
+    color: "#FFFFFF",
+    fontWeight: "800",
     fontSize: 16,
   },
   error: {
-    color: "#b91c1c",
+    color: "#DC2626",
     marginBottom: 8,
+    fontWeight: "600",
   },
   footer: {
     marginTop: 16,
@@ -174,10 +180,10 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   footerText: {
-    color: "#5b554f",
+    color: "#475569",
   },
   link: {
-    color: "#0f766e",
-    fontWeight: "600",
+    color: BLUE,
+    fontWeight: "800",
   },
 });

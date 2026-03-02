@@ -45,7 +45,7 @@ export default function AppLayout() {
   if (checking) {
     return (
       <View style={styles.container}>
-        <ActivityIndicator size="large" />
+        <ActivityIndicator size="large" color="#1D4ED8" />
       </View>
     );
   }

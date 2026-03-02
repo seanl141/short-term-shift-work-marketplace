@@ -4,6 +4,7 @@ import {
   Alert,
   FlatList,
   Pressable,
+  RefreshControl,
   StyleSheet,
   Text,
   TextInput,
@@ -14,20 +15,19 @@ import { useFocusEffect } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { doc, getDoc } from "firebase/firestore";
 import type { Shift, UserProfile } from "@shiftmarketplace/shared";
-import {
-  createApplication,
-  getMyApplications,
-} from "../../../api/applications";
+import { createApplication, getMyApplications } from "../../../api/applications";
 import { getShifts } from "../../../api/shifts";
 import { auth, db } from "../../../lib/firebase";
 import { getUserProfile } from "../../../lib/profile";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 
+const BLUE = "#1D4ED8";
 const SORT_OPTIONS = ["Newest", "Rate Low", "Rate High"] as const;
+
 const statusLabel: Record<string, string> = {
-  posted: "Posted",
-  accepted: "Accepted",
+  posted: "Open",
+  accepted: "Filled",
   in_progress: "In progress",
   completed: "Completed",
   cancelled: "Cancelled",
@@ -35,21 +35,16 @@ const statusLabel: Record<string, string> = {
 
 const isUnknownBusinessName = (value?: string) => {
   const text = (value ?? "").trim();
-  if (!text) {
-    return true;
-  }
+  if (!text) return true;
   return text.toLowerCase() === "unknown business";
 };
 
 const formatTime = (iso: string) => {
-  if (!iso) {
-    return "";
-  }
+  if (!iso) return "";
   const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) {
-    return "";
-  }
+  if (Number.isNaN(date.getTime())) return "";
   return date.toLocaleString("en-IE", {
+    weekday: "short",
     day: "2-digit",
     month: "short",
     hour: "2-digit",
@@ -70,6 +65,7 @@ export default function ShiftsScreen() {
   const [search, setSearch] = useState("");
   const [activeSort, setActiveSort] =
     useState<(typeof SORT_OPTIONS)[number]>("Newest");
+
   const [businessNameById, setBusinessNameById] = useState<
     Record<string, string>
   >({});
@@ -78,14 +74,16 @@ export default function ShiftsScreen() {
   );
 
   const isBusiness = profile?.role === "business";
-
   const router = useRouter();
+
+  const goBack = () => {
+    if (router.canGoBack()) router.back();
+    else router.replace("/(app)/home");
+  };
 
   const resolveBusinessName = useCallback(
     (shift: Shift) => {
-      if (!isUnknownBusinessName(shift.businessName)) {
-        return shift.businessName;
-      }
+      if (!isUnknownBusinessName(shift.businessName)) return shift.businessName;
       return businessNameById[shift.businessId] ?? "Unknown business";
     },
     [businessNameById],
@@ -94,13 +92,9 @@ export default function ShiftsScreen() {
   const resolveWorkerNameFromShift = useCallback(
     (shift: Shift) => {
       const explicitName = shift.assignedWorkerName?.trim();
-      if (explicitName) {
-        return explicitName;
-      }
+      if (explicitName) return explicitName;
 
-      if (!shift.assignedWorkerId) {
-        return "Not accepted yet";
-      }
+      if (!shift.assignedWorkerId) return "Not accepted yet";
 
       return (
         workerNameById[shift.assignedWorkerId] ??
@@ -113,18 +107,12 @@ export default function ShiftsScreen() {
   const getWorkerNameForDetails = useCallback(
     async (shift: Shift) => {
       const explicitName = shift.assignedWorkerName?.trim();
-      if (explicitName) {
-        return explicitName;
-      }
+      if (explicitName) return explicitName;
 
       const workerId = shift.assignedWorkerId;
-      if (!workerId) {
-        return "Not accepted yet";
-      }
+      if (!workerId) return "Not accepted yet";
 
-      if (workerNameById[workerId]) {
-        return workerNameById[workerId];
-      }
+      if (workerNameById[workerId]) return workerNameById[workerId];
 
       try {
         const snapshot = await getDoc(doc(db, "users", workerId));
@@ -140,7 +128,7 @@ export default function ShiftsScreen() {
           }
         }
       } catch {
-        // Fallback to worker id when profile lookup fails.
+        // ignore
       }
 
       return `Worker ${workerId.slice(0, 6)}`;
@@ -156,9 +144,7 @@ export default function ShiftsScreen() {
         return;
       }
 
-      if (showSpinner) {
-        setLoading(true);
-      }
+      if (showSpinner) setLoading(true);
 
       try {
         const userProfile = await getUserProfile(userId);
@@ -199,23 +185,23 @@ export default function ShiftsScreen() {
       ),
     );
 
-    if (unresolvedIds.length === 0) {
-      return;
-    }
+    if (unresolvedIds.length === 0) return;
 
     const updates: Record<string, string> = {};
     await Promise.all(
       unresolvedIds.map(async (businessId) => {
-        const snapshot = await getDoc(doc(db, "users", businessId));
-        if (!snapshot.exists()) {
-          return;
+        try {
+          const snapshot = await getDoc(doc(db, "users", businessId));
+          if (!snapshot.exists()) return;
+          const data = snapshot.data() as Partial<UserProfile>;
+          const name =
+            data.businessName?.trim() ||
+            data.fullName?.trim() ||
+            "Unknown business";
+          updates[businessId] = name;
+        } catch {
+          // ignore
         }
-        const data = snapshot.data() as Partial<UserProfile>;
-        const name =
-          data.businessName?.trim() ||
-          data.fullName?.trim() ||
-          "Unknown business";
-        updates[businessId] = name;
       }),
     );
 
@@ -225,9 +211,7 @@ export default function ShiftsScreen() {
   }, [businessNameById, shifts]);
 
   const hydrateWorkerNames = useCallback(async () => {
-    if (!isBusiness) {
-      return;
-    }
+    if (!isBusiness) return;
 
     const unresolvedIds = Array.from(
       new Set(
@@ -242,21 +226,19 @@ export default function ShiftsScreen() {
       ),
     );
 
-    if (unresolvedIds.length === 0) {
-      return;
-    }
+    if (unresolvedIds.length === 0) return;
 
     const updates: Record<string, string> = {};
     await Promise.all(
       unresolvedIds.map(async (workerId) => {
-        const snapshot = await getDoc(doc(db, "users", workerId));
-        if (!snapshot.exists()) {
-          return;
-        }
-        const data = snapshot.data() as Partial<UserProfile>;
-        const name = data.fullName?.trim();
-        if (name) {
-          updates[workerId] = name;
+        try {
+          const snapshot = await getDoc(doc(db, "users", workerId));
+          if (!snapshot.exists()) return;
+          const data = snapshot.data() as Partial<UserProfile>;
+          const name = data.fullName?.trim();
+          if (name) updates[workerId] = name;
+        } catch {
+          // ignore
         }
       }),
     );
@@ -325,7 +307,7 @@ export default function ShiftsScreen() {
     } catch (error: unknown) {
       const message =
         error && typeof error === "object" && "message" in error
-          ? String(error.message)
+          ? String((error as { message: string }).message)
           : "Unable to apply for this shift.";
       Alert.alert("Error", message);
     } finally {
@@ -339,7 +321,11 @@ export default function ShiftsScreen() {
 
     Alert.alert(
       shift.title,
-      `Business: ${businessName}\nStatus: ${statusLabel[shift.status] ?? shift.status}\nLocation: ${shift.location}\nStart: ${formatTime(shift.startTime)}\nEnd: ${formatTime(shift.endTime)}\nAccepted by: ${acceptedBy}`,
+      `Business: ${businessName}\nStatus: ${
+        statusLabel[shift.status] ?? shift.status
+      }\nLocation: ${shift.location}\nStart: ${formatTime(
+        shift.startTime,
+      )}\nEnd: ${formatTime(shift.endTime)}\nAccepted by: ${acceptedBy}`,
     );
   };
 
@@ -348,47 +334,52 @@ export default function ShiftsScreen() {
 
     return (
       <TouchableOpacity
-        style={styles.card}
+        style={styles.itemCard}
         activeOpacity={isBusiness ? 0.85 : 1}
         onPress={isBusiness ? () => void onBusinessShiftPress(item) : undefined}
       >
-        <View style={styles.cardHeader}>
-          <Text style={styles.title} numberOfLines={1}>
+        <View style={styles.itemTopRow}>
+          <Text style={styles.itemTitle} numberOfLines={1}>
             {item.title}
           </Text>
-          <View style={styles.badge}>
-            <Text style={styles.badgeText}>
-              {statusLabel[item.status] ?? item.status}
-            </Text>
-          </View>
+
+          <Text style={styles.chip}>
+            {statusLabel[item.status] ?? item.status}
+          </Text>
         </View>
 
-        <Text style={styles.metaText}>{businessName}</Text>
-        <Text style={styles.metaText}>{item.location}</Text>
-        <Text style={styles.metaText}>
-          {formatTime(item.startTime)} – {formatTime(item.endTime)}
+        <Text style={styles.meta} numberOfLines={1}>
+          {businessName}
         </Text>
-        <Text style={styles.rateText}>EUR {item.hourlyRate}/hr</Text>
+        <Text style={styles.meta} numberOfLines={1}>
+          {item.location}
+        </Text>
+        <Text style={styles.meta}>
+          {formatTime(item.startTime)}{" "}
+          {item.endTime ? `• ${formatTime(item.endTime)}` : ""}
+        </Text>
+
+        <Text style={styles.rate}>{`€${item.hourlyRate}/hr`}</Text>
 
         {isBusiness ? (
-          <Text style={styles.acceptedByText}>
+          <Text style={styles.tapHint}>
             Accepted by: {resolveWorkerNameFromShift(item)}
           </Text>
-        ) : null}
-
-        {!isBusiness ? (
+        ) : (
           <Pressable
-            style={[
-              styles.takeButton,
-              (applyingShiftId === item.id || appliedShiftIds.has(item.id)) &&
-                styles.takeButtonDisabled,
-            ]}
+            style={({ pressed }) => {
+              const disabled =
+                applyingShiftId === item.id || appliedShiftIds.has(item.id);
+              return [
+                styles.applyButton,
+                pressed && !disabled && { opacity: 0.95 },
+                disabled && { opacity: 0.6 },
+              ];
+            }}
             onPress={() => onApplyForShift(item.id)}
-            disabled={
-              applyingShiftId === item.id || appliedShiftIds.has(item.id)
-            }
+            disabled={applyingShiftId === item.id || appliedShiftIds.has(item.id)}
           >
-            <Text style={styles.takeButtonText}>
+            <Text style={styles.applyButtonText}>
               {applyingShiftId === item.id
                 ? "Applying..."
                 : appliedShiftIds.has(item.id)
@@ -396,8 +387,6 @@ export default function ShiftsScreen() {
                   : "Apply for shift"}
             </Text>
           </Pressable>
-        ) : (
-          <Text style={styles.tapHint}>Tap to view details</Text>
         )}
       </TouchableOpacity>
     );
@@ -406,84 +395,88 @@ export default function ShiftsScreen() {
   if (loading) {
     return (
       <SafeAreaView style={styles.safe}>
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color="#0f766e" />
+        <View style={styles.centered}>
+          <ActivityIndicator size="large" color={BLUE} />
         </View>
       </SafeAreaView>
     );
   }
 
-  const goBack = () => {
-    if (router.canGoBack()) router.back();
-    else router.replace("/(app)/home");
-  };
-
   return (
-    <SafeAreaView style={styles.safe}>
+    <SafeAreaView style={styles.safe} edges={["top"]}>
       <View style={styles.header}>
         <View style={styles.headerTopRow}>
           <View style={styles.headerTextBlock}>
             <Text style={styles.headerTitle}>
               {isBusiness ? "Your Shifts" : "Browse Shifts"}
             </Text>
-
             <Text style={styles.headerSub}>
               {filteredShifts.length} result
               {filteredShifts.length === 1 ? "" : "s"}
             </Text>
           </View>
 
+          {/* NEW: uniform back button (matches the nicer business style) */}
           <Pressable
             onPress={goBack}
             hitSlop={10}
-            style={styles.backButton}
+            style={({ pressed }) => [
+              styles.backIcon,
+              pressed && { opacity: 0.9 },
+            ]}
             accessibilityRole="button"
             accessibilityLabel="Go back"
           >
-            <Ionicons name="chevron-back" size={26} color="#fff" />
-            <Text style={styles.backButtonText}>Back</Text>
+            <Ionicons name="chevron-back" size={22} color="#FFFFFF" />
           </Pressable>
-        </View>
-
-        <View style={styles.searchRow}>
-          <TextInput
-            style={styles.searchInput}
-            placeholder="Search title, location, business"
-            placeholderTextColor="#6b7280"
-            value={search}
-            onChangeText={setSearch}
-          />
         </View>
       </View>
 
-      <View style={styles.sortRow}>
-        {SORT_OPTIONS.map((option) => (
-          <Pressable
-            key={option}
-            style={[
-              styles.sortChip,
-              activeSort === option && styles.sortChipActive,
-            ]}
-            onPress={() => setActiveSort(option)}
-          >
-            <Text
+      <View style={styles.controls}>
+        <TextInput
+          style={styles.searchInput}
+          placeholder="Search title, location, business"
+          placeholderTextColor="#94A3B8"
+          value={search}
+          onChangeText={setSearch}
+          cursorColor={BLUE}
+          selectionColor={BLUE}
+        />
+
+        <View style={styles.sortRow}>
+          {SORT_OPTIONS.map((option) => (
+            <Pressable
+              key={option}
               style={[
-                styles.sortChipText,
-                activeSort === option && styles.sortChipTextActive,
+                styles.sortChip,
+                activeSort === option && styles.sortChipActive,
               ]}
+              onPress={() => setActiveSort(option)}
             >
-              {option}
-            </Text>
-          </Pressable>
-        ))}
+              <Text
+                style={[
+                  styles.sortChipText,
+                  activeSort === option && styles.sortChipTextActive,
+                ]}
+              >
+                {option}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
       </View>
 
       {filteredShifts.length === 0 ? (
-        <View style={styles.emptyContainer}>
+        <View style={styles.empty}>
           <Text style={styles.emptyTitle}>
             {isBusiness
               ? "No shifts posted yet."
               : "No available shifts right now."}
+          </Text>
+          <Text style={styles.emptySub}>
+            {isBusiness
+              ? "Post a shift from the dashboard to receive applications."
+              : "Check back later or widen your search."}
           </Text>
         </View>
       ) : (
@@ -492,8 +485,9 @@ export default function ShiftsScreen() {
           keyExtractor={(item) => item.id}
           renderItem={renderShift}
           contentContainerStyle={styles.list}
-          refreshing={refreshing}
-          onRefresh={onRefresh}
+          refreshControl={
+            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+          }
         />
       )}
     </SafeAreaView>
@@ -501,162 +495,119 @@ export default function ShiftsScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: {
-    flex: 1,
-    backgroundColor: "#f0f2f5",
-  },
+  safe: { flex: 1, backgroundColor: "#F6F8FC" },
+  centered: { flex: 1, alignItems: "center", justifyContent: "center" },
+
   header: {
-    backgroundColor: "#0f766e",
+    backgroundColor: BLUE,
     paddingHorizontal: 16,
-    paddingTop: 10,
+    paddingTop: 12,
     paddingBottom: 14,
   },
   headerTopRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "flex-start",
-    marginBottom: 10,
   },
-  headerTextBlock: {
-    flexShrink: 1,
-  },
-  backButton: {
-    width: 40,
-    height: 40,
+  headerTextBlock: { flexShrink: 1, paddingRight: 12 },
+  headerTitle: { color: "#fff", fontSize: 24, fontWeight: "900" },
+  headerSub: { color: "#DBEAFE", marginTop: 4, fontWeight: "700" },
+
+  // NEW back button style (matches the “nice” look)
+  backIcon: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    backgroundColor: "rgba(255,255,255,0.18)",
+    borderWidth: 1,
+    borderColor: "rgba(255,255,255,0.28)",
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 20,
   },
-  backButtonText: {
-    color: "#ffffff",
-    fontSize: 12,
-    marginTop: -2,
-  },
-  headerTitle: {
-    color: "#ffffff",
-    fontSize: 24,
-    fontWeight: "700",
-  },
-  headerSub: {
-    color: "#d0efe9",
-    marginTop: 2,
-    marginBottom: 10,
-  },
-  searchRow: {
-    backgroundColor: "#ffffff",
-    borderRadius: 10,
+
+  controls: {
+    padding: 16,
+    paddingTop: 12,
   },
   searchInput: {
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    backgroundColor: "#FFFFFF",
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    color: "#0F172A",
+    fontWeight: "700",
   },
   sortRow: {
     flexDirection: "row",
     gap: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 10,
+    marginTop: 10,
+    flexWrap: "wrap",
   },
   sortChip: {
-    backgroundColor: "#ffffff",
-    borderColor: "#d1d5db",
     borderWidth: 1,
-    borderRadius: 20,
-    paddingVertical: 6,
+    borderColor: "#E2E8F0",
+    backgroundColor: "#FFFFFF",
+    borderRadius: 999,
     paddingHorizontal: 12,
+    paddingVertical: 8,
   },
   sortChipActive: {
-    backgroundColor: "#0f766e",
-    borderColor: "#0f766e",
+    backgroundColor: "#EEF2FF",
+    borderColor: BLUE,
   },
-  sortChipText: {
-    color: "#374151",
-    fontWeight: "500",
-  },
-  sortChipTextActive: {
-    color: "#ffffff",
-  },
-  list: {
-    paddingHorizontal: 16,
-    paddingBottom: 24,
-  },
-  card: {
-    backgroundColor: "#ffffff",
-    borderRadius: 12,
-    padding: 14,
-    marginBottom: 10,
+  sortChipText: { color: "#475569", fontWeight: "900" },
+  sortChipTextActive: { color: "#0F172A" },
+
+  list: { paddingHorizontal: 16, paddingBottom: 24 },
+
+  itemCard: {
     borderWidth: 1,
-    borderColor: "#e5e7eb",
+    borderColor: "#E2E8F0",
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 12,
   },
-  cardHeader: {
+  itemTopRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    marginBottom: 8,
-    gap: 8,
+    gap: 10,
   },
-  title: {
-    flex: 1,
-    fontSize: 16,
-    fontWeight: "700",
-    color: "#111827",
-  },
-  badge: {
-    backgroundColor: "#e5f6f3",
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 12,
-  },
-  badgeText: {
-    color: "#0f766e",
+  itemTitle: { flex: 1, fontSize: 16, fontWeight: "900", color: "#0F172A" },
+
+  chip: {
     fontSize: 12,
-    fontWeight: "700",
+    fontWeight: "900",
+    color: BLUE,
+    backgroundColor: "#E0E7FF",
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
   },
-  metaText: {
-    color: "#4b5563",
-    marginBottom: 3,
-  },
-  rateText: {
-    marginTop: 6,
-    color: "#111827",
-    fontWeight: "700",
-  },
-  acceptedByText: {
-    marginTop: 8,
-    color: "#111827",
-  },
-  tapHint: {
-    marginTop: 8,
-    color: "#0f766e",
-    fontWeight: "600",
-  },
-  takeButton: {
-    marginTop: 10,
-    backgroundColor: "#0f766e",
-    borderRadius: 10,
-    paddingVertical: 10,
+
+  meta: { marginTop: 4, color: "#475569", fontWeight: "700" },
+  rate: { marginTop: 10, color: "#0F172A", fontWeight: "900" },
+
+  applyButton: {
+    marginTop: 12,
+    backgroundColor: BLUE,
+    borderRadius: 14,
+    paddingVertical: 12,
     alignItems: "center",
   },
-  takeButtonDisabled: {
-    opacity: 0.6,
-  },
-  takeButtonText: {
-    color: "#ffffff",
-    fontWeight: "700",
-  },
-  loadingContainer: {
+  applyButtonText: { color: "#FFFFFF", fontWeight: "900" },
+
+  tapHint: { marginTop: 10, color: "#475569", fontWeight: "800" },
+
+  empty: {
     flex: 1,
-    justifyContent: "center",
     alignItems: "center",
-  },
-  emptyContainer: {
-    flex: 1,
     justifyContent: "center",
-    alignItems: "center",
-    paddingHorizontal: 20,
+    paddingHorizontal: 22,
   },
-  emptyTitle: {
-    color: "#4b5563",
-    fontSize: 16,
-    textAlign: "center",
-  },
+  emptyTitle: { fontSize: 16, fontWeight: "900", color: "#0F172A" },
+  emptySub: { marginTop: 6, color: "#64748B", textAlign: "center" },
 });

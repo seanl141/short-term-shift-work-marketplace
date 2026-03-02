@@ -12,11 +12,7 @@ import {
 import { useFocusEffect } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useStripe } from "@stripe/stripe-react-native";
-import type {
-  Shift,
-  ShiftApplication,
-  UserProfile,
-} from "@shiftmarketplace/shared";
+import type { Shift, ShiftApplication, UserProfile } from "@shiftmarketplace/shared";
 import {
   acceptApplication,
   getApplicationsForBusiness,
@@ -28,9 +24,11 @@ import { getUserProfile } from "../../../lib/profile";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 
+const BLUE = "#1D4ED8";
+
 const statusLabel: Record<string, string> = {
-  posted: "Posted",
-  accepted: "Accepted",
+  posted: "Open",
+  accepted: "Filled",
   in_progress: "In progress",
   completed: "Completed",
   cancelled: "Cancelled",
@@ -60,8 +58,7 @@ function getCallableErrorMessage(err: unknown, fallback: string): string {
   ) {
     return String((e.details as { message: string }).message);
   }
-  if (e.message && e.message !== "INTERNAL" && e.message !== "internal")
-    return e.message;
+  if (e.message && e.message !== "INTERNAL" && e.message !== "internal") return e.message;
   return fallback;
 }
 
@@ -70,27 +67,26 @@ type FilterTab = "all" | "open" | "in_progress" | "completed";
 const FILTER_TABS: { key: FilterTab; label: string }[] = [
   { key: "all", label: "All" },
   { key: "open", label: "Open" },
-  { key: "in_progress", label: "In-Progress" },
+  { key: "in_progress", label: "In progress" },
   { key: "completed", label: "Completed" },
 ];
 
 export default function BusinessShiftsScreen() {
+  const router = useRouter();
   const uid = auth.currentUser?.uid ?? "";
+
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [shifts, setShifts] = useState<Shift[]>([]);
   const [applications, setApplications] = useState<ShiftApplication[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [actionApplicationId, setActionApplicationId] = useState<string | null>(
-    null,
-  );
-  const [completingShiftId, setCompletingShiftId] = useState<string | null>(
-    null,
-  );
-  const [activeFilter, setActiveFilter] = useState<FilterTab>("all");
-  const { initPaymentSheet, presentPaymentSheet } = useStripe();
 
-  const router = useRouter();
+  const [activeFilter, setActiveFilter] = useState<FilterTab>("all");
+
+  const [actionApplicationId, setActionApplicationId] = useState<string | null>(null);
+  const [completingShiftId, setCompletingShiftId] = useState<string | null>(null);
+
+  const { initPaymentSheet, presentPaymentSheet } = useStripe();
 
   const goBack = () => {
     if (router.canGoBack()) router.back();
@@ -105,13 +101,14 @@ export default function BusinessShiftsScreen() {
         return;
       }
       if (showSpinner) setLoading(true);
-      setRefreshing(!!refreshing);
+
       try {
         const [profileData, allShifts, apps] = await Promise.all([
           getUserProfile(uid),
           getShifts({ limit: 200 }),
           getApplicationsForBusiness(),
         ]);
+
         setProfile(profileData);
         setShifts(allShifts.filter((s) => s.businessId === uid));
         setApplications(apps);
@@ -136,17 +133,22 @@ export default function BusinessShiftsScreen() {
     void load(false);
   };
 
-  const openShifts = useMemo(
-    () => shifts.filter((s) => s.status === "posted"),
-    [shifts],
-  );
+  const applicationsByShiftId = useMemo(() => {
+    const map: Record<string, ShiftApplication[]> = {};
+    for (const app of applications) {
+      if (!map[app.shiftId]) map[app.shiftId] = [];
+      map[app.shiftId].push(app);
+    }
+    return map;
+  }, [applications]);
+
+  const openShifts = useMemo(() => shifts.filter((s) => s.status === "posted"), [shifts]);
+
   const inProgressShifts = useMemo(
-    () =>
-      shifts.filter(
-        (s) => s.status === "accepted" || s.status === "in_progress",
-      ),
+    () => shifts.filter((s) => s.status === "accepted" || s.status === "in_progress"),
     [shifts],
   );
+
   const completedShifts = useMemo(
     () =>
       shifts
@@ -159,25 +161,30 @@ export default function BusinessShiftsScreen() {
     [shifts],
   );
 
-  const applicationsByShiftId = useMemo(() => {
-    const map: Record<string, ShiftApplication[]> = {};
-    for (const app of applications) {
-      if (!map[app.shiftId]) map[app.shiftId] = [];
-      map[app.shiftId].push(app);
-    }
-    return map;
-  }, [applications]);
+  const filteredOpen = useMemo(() => openShifts, [openShifts]);
+  const filteredInProgress = useMemo(() => inProgressShifts, [inProgressShifts]);
+  const filteredCompleted = useMemo(() => completedShifts, [completedShifts]);
+
+  const kpiActive = useMemo(() => openShifts.length, [openShifts]);
+  const kpiInProgress = useMemo(() => inProgressShifts.length, [inProgressShifts]);
+  const kpiCompleted = useMemo(() => completedShifts.length, [completedShifts]);
+
+  const showOpen = activeFilter === "all" || activeFilter === "open";
+  const showInProgress = activeFilter === "all" || activeFilter === "in_progress";
+  const showCompleted = activeFilter === "all" || activeFilter === "completed";
 
   const handleAccept = useCallback(
     async (applicationId: string) => {
       setActionApplicationId(applicationId);
       try {
         const data = await acceptApplication({ applicationId });
+
         if (data.clientSecret) {
           const init = await initPaymentSheet({
             paymentIntentClientSecret: data.clientSecret,
             merchantDisplayName: "Shift Marketplace",
           });
+
           if (init.error) {
             Alert.alert(
               "Payment setup failed",
@@ -185,6 +192,7 @@ export default function BusinessShiftsScreen() {
             );
             return;
           }
+
           const present = await presentPaymentSheet();
           if (present.error) {
             Alert.alert(
@@ -193,25 +201,41 @@ export default function BusinessShiftsScreen() {
             );
             return;
           }
+
           Alert.alert(
             "Payment authorized",
-            `€${(data.amountCents / 100).toFixed(2)} will be captured when you mark the shift as completed.`,
+            `€${(data.amountCents / 100).toFixed(
+              2,
+            )} will be captured when you mark the shift as completed.`,
           );
         } else {
-          Alert.alert(
-            "Accepted",
-            "You have accepted this worker for the shift.",
-          );
+          Alert.alert("Accepted", "You have accepted this worker for the shift.");
         }
+
         await load(false);
       } catch (err: unknown) {
-        const msg = getCallableErrorMessage(err, "Failed to accept.");
-        Alert.alert("Error", msg);
+        Alert.alert("Error", getCallableErrorMessage(err, "Failed to accept."));
       } finally {
         setActionApplicationId(null);
       }
     },
-    [load, initPaymentSheet, presentPaymentSheet],
+    [initPaymentSheet, presentPaymentSheet, load],
+  );
+
+  const handleReject = useCallback(
+    async (applicationId: string) => {
+      setActionApplicationId(applicationId);
+      try {
+        await rejectApplication({ applicationId });
+        Alert.alert("Rejected", "Application rejected.");
+        await load(false);
+      } catch (err: unknown) {
+        Alert.alert("Error", getCallableErrorMessage(err, "Failed to reject."));
+      } finally {
+        setActionApplicationId(null);
+      }
+    },
+    [load],
   );
 
   const handleCompleteShift = useCallback(
@@ -225,8 +249,7 @@ export default function BusinessShiftsScreen() {
         );
         await load(false);
       } catch (err: unknown) {
-        const msg = getCallableErrorMessage(err, "Failed to complete shift.");
-        Alert.alert("Error", msg);
+        Alert.alert("Error", getCallableErrorMessage(err, "Failed to complete shift."));
       } finally {
         setCompletingShiftId(null);
       }
@@ -234,30 +257,15 @@ export default function BusinessShiftsScreen() {
     [load],
   );
 
-  const handleReject = useCallback(
-    async (applicationId: string) => {
-      setActionApplicationId(applicationId);
-      try {
-        await rejectApplication({ applicationId });
-        Alert.alert("Rejected", "Application rejected.");
-        await load(false);
-      } catch (err: unknown) {
-        const msg = getCallableErrorMessage(err, "Failed to reject.");
-        Alert.alert("Error", msg);
-      } finally {
-        setActionApplicationId(null);
-      }
-    },
-    [load],
-  );
-
-  if (profile?.role !== "business") {
+  // Guard: only business users
+  if (profile?.role && profile.role !== "business") {
     return (
       <SafeAreaView style={styles.safe}>
-        <View style={styles.centered}>
-          <Text style={styles.errorText}>
-            Only business accounts can view this page.
-          </Text>
+        <View style={styles.center}>
+          <Text style={styles.errorText}>Only business accounts can view this page.</Text>
+          <Pressable style={styles.primaryButton} onPress={() => router.replace("/(app)/home")}>
+            <Text style={styles.primaryButtonText}>Back to dashboard</Text>
+          </Pressable>
         </View>
       </SafeAreaView>
     );
@@ -266,473 +274,515 @@ export default function BusinessShiftsScreen() {
   if (loading) {
     return (
       <SafeAreaView style={styles.safe}>
-        <View style={styles.centered}>
-          <ActivityIndicator size="large" color="#0f766e" />
+        <View style={styles.center}>
+          <ActivityIndicator size="large" color={BLUE} />
+          <Text style={styles.loadingText}>Loading shifts…</Text>
         </View>
       </SafeAreaView>
     );
   }
 
-  const showOpen = activeFilter === "all" || activeFilter === "open";
-  const showInProgress =
-    activeFilter === "all" || activeFilter === "in_progress";
-  const showCompleted = activeFilter === "all" || activeFilter === "completed";
+  const renderShiftMeta = (shift: Shift) => (
+    <>
+      <Text style={styles.meta} numberOfLines={1}>
+        {shift.location}
+      </Text>
+      <Text style={styles.meta}>
+        {formatDateTime(shift.startTime)}{" "}
+        {shift.endTime ? `• ${formatDateTime(shift.endTime)}` : ""}
+      </Text>
+      <Text style={styles.rate}>{`€${shift.hourlyRate}/hr`}</Text>
+    </>
+  );
+
+  const renderStatusChip = (status: string) => {
+    const label = statusLabel[status] ?? status;
+    const isCompleted = status === "completed";
+    const isOpen = status === "posted";
+    const isInProgress = status === "accepted" || status === "in_progress";
+
+    return (
+      <View
+        style={[
+          styles.chip,
+          isOpen && styles.chipOpen,
+          isInProgress && styles.chipProgress,
+          isCompleted && styles.chipCompleted,
+        ]}
+      >
+        <Text
+          style={[
+            styles.chipText,
+            isOpen && styles.chipTextOpen,
+            isInProgress && styles.chipTextProgress,
+            isCompleted && styles.chipTextCompleted,
+          ]}
+        >
+          {label}
+        </Text>
+      </View>
+    );
+  };
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
+      {/* Header */}
       <View style={styles.header}>
-        <View style={styles.headerTextBlock}>
-          <Text style={styles.headerTitle}>Your Shifts</Text>
-          <Text style={styles.headerSub}>
-            Review applications and manage shifts
-          </Text>
-        </View>
         <Pressable
           onPress={goBack}
-          hitSlop={10}
-          style={styles.backButton}
+          style={({ pressed }) => [styles.backBtn, pressed && { opacity: 0.9 }]}
           accessibilityRole="button"
           accessibilityLabel="Go back"
         >
-          <Ionicons name="chevron-back" size={26} color="#fff" />
-          <Text style={styles.backButtonText}>Back</Text>
+          <Ionicons name="chevron-back" size={22} color="#0F172A" />
+        </Pressable>
+
+        <View style={styles.headerText}>
+          <Text style={styles.title}>Your Shifts</Text>
+          <Text style={styles.subtitle}>Review applications and manage shifts</Text>
+        </View>
+
+        <Pressable
+          onPress={() => router.push("/(app)/post-shift")}
+          style={({ pressed }) => [styles.smallCta, pressed && { opacity: 0.9 }]}
+        >
+          <Ionicons name="add" size={18} color="#FFFFFF" />
+          <Text style={styles.smallCtaText}>Post</Text>
         </Pressable>
       </View>
-      <View style={styles.filterRow}>
-        {FILTER_TABS.map(({ key, label }) => (
-          <Pressable
-            key={key}
-            style={[
-              styles.filterChip,
-              activeFilter === key && styles.filterChipActive,
-            ]}
-            onPress={() => setActiveFilter(key)}
-          >
-            <Text
-              style={[
-                styles.filterChipText,
-                activeFilter === key && styles.filterChipTextActive,
+
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={styles.content}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+      >
+        {/* KPI cards */}
+        <View style={styles.kpiRow}>
+          <View style={styles.kpiCard}>
+            <Text style={styles.kpiLabel}>Open shifts</Text>
+            <Text style={styles.kpiValue}>{kpiActive}</Text>
+          </View>
+          <View style={styles.kpiCard}>
+            <Text style={styles.kpiLabel}>In progress</Text>
+            <Text style={styles.kpiValue}>{kpiInProgress}</Text>
+          </View>
+          <View style={styles.kpiCard}>
+            <Text style={styles.kpiLabel}>Completed</Text>
+            <Text style={styles.kpiValue}>{kpiCompleted}</Text>
+          </View>
+        </View>
+
+        {/* Filter tabs */}
+        <View style={styles.tabRow}>
+          {FILTER_TABS.map((t) => (
+            <Pressable
+              key={t.key}
+              onPress={() => setActiveFilter(t.key)}
+              style={({ pressed }) => [
+                styles.tab,
+                activeFilter === t.key && styles.tabActive,
+                pressed && { opacity: 0.95 },
               ]}
             >
-              {label}
-            </Text>
-          </Pressable>
-        ))}
-      </View>
-      <ScrollView
-        style={styles.scroll}
-        contentContainerStyle={styles.scrollContent}
-        refreshControl={
-          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
-        }
-      >
-        {showOpen && (
-          <>
-            <Text style={styles.sectionTitle}>Open Shifts</Text>
-            {openShifts.length === 0 ? (
-              <Text style={styles.empty}>
-                No open shifts. Post a new shift to receive applications.
+              <Text style={[styles.tabText, activeFilter === t.key && styles.tabTextActive]}>
+                {t.label}
               </Text>
+            </Pressable>
+          ))}
+        </View>
+
+        {/* OPEN */}
+        {showOpen ? (
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Open shifts</Text>
+              <Text style={styles.sectionCount}>{filteredOpen.length}</Text>
+            </View>
+
+            {filteredOpen.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <Text style={styles.emptyTitle}>No open shifts</Text>
+                <Text style={styles.emptyText}>
+                  Post a new shift to start receiving applications.
+                </Text>
+                <Pressable
+                  style={({ pressed }) => [styles.primaryButton, pressed && { opacity: 0.95 }]}
+                  onPress={() => router.push("/(app)/post-shift")}
+                >
+                  <Text style={styles.primaryButtonText}>Post new shift</Text>
+                </Pressable>
+              </View>
             ) : (
-              openShifts.map((shift) => {
-                const shiftApps = (
-                  applicationsByShiftId[shift.id] ?? []
-                ).filter((a) => a.status === "pending");
+              filteredOpen.map((shift) => {
+                const shiftApps = (applicationsByShiftId[shift.id] ?? []).filter(
+                  (a) => a.status === "pending",
+                );
+
                 return (
-                  <View key={shift.id} style={styles.shiftCard}>
-                    <View style={styles.shiftHeader}>
-                      <Text style={styles.shiftTitle}>{shift.title}</Text>
-                      <Text style={styles.shiftMeta}>{shift.location}</Text>
-                      <Text style={styles.shiftMeta}>
-                        Starts {formatDateTime(shift.startTime)} · Ends{" "}
-                        {formatDateTime(shift.endTime)}
-                      </Text>
-                      <Text style={styles.shiftRate}>
-                        EUR {shift.hourlyRate}/hr
-                      </Text>
+                  <View key={shift.id} style={styles.card}>
+                    <View style={styles.cardTop}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.cardTitle} numberOfLines={1}>
+                          {shift.title}
+                        </Text>
+                        {renderShiftMeta(shift)}
+                      </View>
+                      {renderStatusChip(shift.status)}
                     </View>
-                    <Text style={styles.appsLabel}>
-                      Applications ({shiftApps.length})
-                    </Text>
+
+                    <View style={styles.divider} />
+
+                    <View style={styles.appsHeader}>
+                      <Text style={styles.appsTitle}>Applications</Text>
+                      <Text style={styles.appsCount}>{shiftApps.length}</Text>
+                    </View>
+
                     {shiftApps.length === 0 ? (
-                      <Text style={styles.noApps}>No pending applications</Text>
+                      <Text style={styles.noApps}>No pending applications yet.</Text>
                     ) : (
-                      shiftApps.map((app) => (
-                        <View key={app.id} style={styles.applicationCard}>
-                          <Text style={styles.appWorkerName}>
-                            {app.workerName}
-                          </Text>
-                          {app.experienceSummary ? (
-                            <Text style={styles.appSummary}>
-                              Experience: {app.experienceSummary}
-                            </Text>
-                          ) : null}
-                          {app.skills.length > 0 ? (
-                            <Text style={styles.appSkills}>
-                              Skills: {app.skills.join(", ")}
-                            </Text>
-                          ) : null}
-                          <View style={styles.appActions}>
-                            <Pressable
-                              style={[
-                                styles.acceptBtn,
-                                actionApplicationId === app.id &&
-                                  styles.btnDisabled,
-                              ]}
-                              onPress={() => handleAccept(app.id)}
-                              disabled={actionApplicationId === app.id}
-                            >
-                              <Text style={styles.acceptBtnText}>
-                                {actionApplicationId === app.id
-                                  ? "..."
-                                  : "Accept"}
-                              </Text>
-                            </Pressable>
-                            <Pressable
-                              style={[
-                                styles.rejectBtn,
-                                actionApplicationId === app.id &&
-                                  styles.btnDisabled,
-                              ]}
-                              onPress={() => handleReject(app.id)}
-                              disabled={actionApplicationId === app.id}
-                            >
-                              <Text style={styles.rejectBtnText}>Reject</Text>
-                            </Pressable>
+                      shiftApps.map((app) => {
+                        const busy = actionApplicationId === app.id;
+                        return (
+                          <View key={app.id} style={styles.appCard}>
+                            <View style={styles.appTop}>
+                              <View style={{ flex: 1 }}>
+                                <Text style={styles.appName} numberOfLines={1}>
+                                  {app.workerName}
+                                </Text>
+                                {app.experienceSummary ? (
+                                  <Text style={styles.appLine} numberOfLines={2}>
+                                    {app.experienceSummary}
+                                  </Text>
+                                ) : null}
+                                {app.skills?.length ? (
+                                  <Text style={styles.appSkills} numberOfLines={2}>
+                                    {app.skills.join(", ")}
+                                  </Text>
+                                ) : null}
+                              </View>
+                            </View>
+
+                            <View style={styles.appActions}>
+                              <Pressable
+                                style={({ pressed }) => [
+                                  styles.acceptBtn,
+                                  pressed && !busy && { opacity: 0.95 },
+                                  busy && { opacity: 0.6 },
+                                ]}
+                                onPress={() => handleAccept(app.id)}
+                                disabled={busy}
+                              >
+                                <Text style={styles.acceptBtnText}>
+                                  {busy ? "Working…" : "Accept"}
+                                </Text>
+                              </Pressable>
+
+                              <Pressable
+                                style={({ pressed }) => [
+                                  styles.rejectBtn,
+                                  pressed && !busy && { opacity: 0.95 },
+                                  busy && { opacity: 0.6 },
+                                ]}
+                                onPress={() => handleReject(app.id)}
+                                disabled={busy}
+                              >
+                                <Text style={styles.rejectBtnText}>Reject</Text>
+                              </Pressable>
+                            </View>
                           </View>
-                        </View>
-                      ))
+                        );
+                      })
                     )}
                   </View>
                 );
               })
             )}
-          </>
-        )}
+          </View>
+        ) : null}
 
-        {showInProgress && (
-          <>
-            <Text
-              style={[
-                styles.sectionTitle,
-                (showOpen || showCompleted) && styles.sectionTitleSecond,
-              ]}
-            >
-              Shifts In-Progress
-            </Text>
-            {inProgressShifts.length === 0 ? (
-              <Text style={styles.empty}>
-                No shifts in progress. Accept a worker from an open shift above.
-              </Text>
+        {/* IN PROGRESS */}
+        {showInProgress ? (
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>In progress</Text>
+              <Text style={styles.sectionCount}>{filteredInProgress.length}</Text>
+            </View>
+
+            {filteredInProgress.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <Text style={styles.emptyTitle}>Nothing in progress</Text>
+                <Text style={styles.emptyText}>Accept a worker from an open shift to begin.</Text>
+              </View>
             ) : (
-              inProgressShifts.map((shift) => (
-                <View key={shift.id} style={styles.shiftCard}>
-                  <View style={styles.shiftHeader}>
-                    <Text style={styles.shiftTitle}>{shift.title}</Text>
-                    <View style={styles.badge}>
-                      <Text style={styles.badgeText}>
-                        {statusLabel[shift.status] ?? shift.status}
+              filteredInProgress.map((shift) => (
+                <View key={shift.id} style={styles.card}>
+                  <View style={styles.cardTop}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.cardTitle} numberOfLines={1}>
+                        {shift.title}
                       </Text>
+                      {renderShiftMeta(shift)}
+                      {shift.assignedWorkerName ? (
+                        <Text style={styles.workerLine} numberOfLines={1}>
+                          Worker: {shift.assignedWorkerName}
+                        </Text>
+                      ) : null}
                     </View>
+                    {renderStatusChip(shift.status)}
                   </View>
-                  <Text style={styles.shiftMeta}>{shift.location}</Text>
-                  <Text style={styles.shiftMeta}>
-                    Starts {formatDateTime(shift.startTime)} · Ends{" "}
-                    {formatDateTime(shift.endTime)}
-                  </Text>
-                  <Text style={styles.shiftRate}>
-                    EUR {shift.hourlyRate}/hr
-                  </Text>
-                  {shift.assignedWorkerName ? (
-                    <Text style={styles.assignedWorker}>
-                      Worker: {shift.assignedWorkerName}
-                    </Text>
-                  ) : null}
+
                   {shift.paymentIntentId ? (
                     <Pressable
-                      style={[
+                      style={({ pressed }) => [
                         styles.completeBtn,
-                        completingShiftId === shift.id && styles.btnDisabled,
+                        pressed && completingShiftId !== shift.id && { opacity: 0.95 },
+                        completingShiftId === shift.id && { opacity: 0.6 },
                       ]}
                       onPress={() => handleCompleteShift(shift.id)}
                       disabled={completingShiftId === shift.id}
                     >
                       <Text style={styles.completeBtnText}>
-                        {completingShiftId === shift.id
-                          ? "Completing..."
-                          : "Mark as completed"}
+                        {completingShiftId === shift.id ? "Completing…" : "Mark as completed"}
                       </Text>
                     </Pressable>
                   ) : null}
                 </View>
               ))
             )}
-          </>
-        )}
+          </View>
+        ) : null}
 
-        {showCompleted && (
-          <>
-            <Text
-              style={[
-                styles.sectionTitle,
-                (showOpen || showInProgress) && styles.sectionTitleSecond,
-              ]}
-            >
-              Completed Shifts
-            </Text>
-            {completedShifts.length === 0 ? (
-              <Text style={styles.empty}>No completed shifts yet.</Text>
+        {/* COMPLETED */}
+        {showCompleted ? (
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Completed</Text>
+              <Text style={styles.sectionCount}>{filteredCompleted.length}</Text>
+            </View>
+
+            {filteredCompleted.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <Text style={styles.emptyTitle}>No completed shifts</Text>
+                <Text style={styles.emptyText}>
+                  Completed shifts will appear here once you mark them as done.
+                </Text>
+              </View>
             ) : (
-              completedShifts.map((shift) => (
-                <View key={shift.id} style={styles.shiftCard}>
-                  <View style={styles.shiftHeader}>
-                    <Text style={styles.shiftTitle}>{shift.title}</Text>
-                    <View style={[styles.badge, styles.badgeCompleted]}>
-                      <Text style={styles.badgeText}>
-                        {statusLabel[shift.status] ?? shift.status}
+              filteredCompleted.map((shift) => (
+                <View key={shift.id} style={styles.card}>
+                  <View style={styles.cardTop}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.cardTitle} numberOfLines={1}>
+                        {shift.title}
+                      </Text>
+                      {renderShiftMeta(shift)}
+                      <Text style={styles.workerLine} numberOfLines={1}>
+                        Worker: {shift.assignedWorkerName ?? "—"}
                       </Text>
                     </View>
+                    {renderStatusChip(shift.status)}
                   </View>
-                  <Text style={styles.shiftMeta}>{shift.location}</Text>
-                  <Text style={styles.shiftMeta}>
-                    Start – End: {formatDateTime(shift.startTime)} –{" "}
-                    {formatDateTime(shift.endTime)}
-                  </Text>
-                  <Text style={styles.shiftMeta}>
-                    Completed · Worker: {shift.assignedWorkerName ?? "—"}
-                  </Text>
-                  <Text style={styles.shiftRate}>
-                    EUR {shift.hourlyRate}/hr
-                  </Text>
                 </View>
               ))
             )}
-          </>
-        )}
+          </View>
+        ) : null}
+
+        <View style={{ height: 20 }} />
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safe: {
-    flex: 1,
-    backgroundColor: "#f7f4f1",
-  },
-  centered: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-  },
+  safe: { flex: 1, backgroundColor: "#F6F8FC" },
+  container: { flex: 1, backgroundColor: "#F6F8FC" },
+  content: { padding: 20, paddingBottom: 40 },
+
+  center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 20 },
+  loadingText: { marginTop: 10, color: "#475569", fontWeight: "700" },
+  errorText: { color: "#DC2626", fontWeight: "900", fontSize: 16, marginBottom: 14 },
+
   header: {
-    backgroundColor: "#0f766e",
     paddingHorizontal: 16,
     paddingTop: 12,
-    paddingBottom: 16,
+    paddingBottom: 10,
+    backgroundColor: "#F6F8FC",
     flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
-    marginBottom: 10,
+    alignItems: "center",
+    gap: 12,
   },
-  headerTextBlock: {
-    flexShrink: 1,
-  },
-  backButton: {
-    width: 40,
-    height: 40,
+  backBtn: {
+    width: 42,
+    height: 42,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    backgroundColor: "#FFFFFF",
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 20,
   },
-  backButtonText: {
-    color: "#ffffff",
-    fontSize: 12,
-    marginTop: -2,
-  },
-  headerTitle: {
-    color: "#fff",
-    fontSize: 24,
-    fontWeight: "700",
-  },
-  headerSub: {
-    color: "#d0efe9",
-    marginTop: 4,
-  },
-  filterRow: {
+  headerText: { flex: 1 },
+  title: { fontSize: 22, fontWeight: "900", color: "#0F172A" },
+  subtitle: { marginTop: 4, color: "#475569", fontWeight: "700" },
+
+  smallCta: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    backgroundColor: "#fff",
-    borderBottomWidth: 1,
-    borderBottomColor: "#e5e7eb",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: BLUE,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 14,
   },
-  filterChip: {
-    paddingVertical: 8,
-    paddingHorizontal: 14,
-    borderRadius: 20,
-    backgroundColor: "#f3f4f6",
-    borderWidth: 1,
-    borderColor: "#e5e7eb",
-  },
-  filterChipActive: {
-    backgroundColor: "#0f766e",
-    borderColor: "#0f766e",
-  },
-  filterChipText: {
-    fontSize: 14,
-    fontWeight: "600",
-    color: "#374151",
-  },
-  filterChipTextActive: {
-    color: "#fff",
-  },
-  scroll: {
-    flex: 1,
-  },
-  scrollContent: {
-    padding: 16,
-    paddingBottom: 32,
-  },
-  sectionTitle: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: "#1d1c1a",
-    marginBottom: 12,
-  },
-  sectionTitleSecond: {
-    marginTop: 24,
-  },
-  empty: {
-    color: "#5b554f",
-    marginBottom: 8,
-  },
-  shiftCard: {
-    backgroundColor: "#fff",
-    borderRadius: 12,
-    padding: 14,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: "#e5e7eb",
-  },
-  shiftHeader: {
-    marginBottom: 6,
-  },
-  shiftTitle: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: "#111827",
-  },
-  shiftMeta: {
-    color: "#4b5563",
-    marginTop: 4,
-  },
-  shiftRate: {
-    marginTop: 8,
-    fontWeight: "700",
-    color: "#111827",
-  },
-  badge: {
-    alignSelf: "flex-start",
-    backgroundColor: "#e5f6f3",
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: 8,
-    marginTop: 8,
-  },
-  badgeText: {
-    color: "#0f766e",
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  badgeCompleted: {
-    backgroundColor: "#e5e7eb",
-  },
-  assignedWorker: {
-    marginTop: 8,
-    color: "#0f766e",
-    fontWeight: "600",
-  },
-  appsLabel: {
-    marginTop: 12,
-    marginBottom: 8,
-    fontSize: 14,
-    fontWeight: "600",
-    color: "#374151",
-  },
-  noApps: {
-    color: "#9ca3af",
-    fontSize: 13,
-  },
-  applicationCard: {
-    backgroundColor: "#faf9f7",
-    borderRadius: 10,
-    padding: 12,
-    marginTop: 8,
-    borderLeftWidth: 4,
-    borderLeftColor: "#0f766e",
-  },
-  appWorkerName: {
-    fontSize: 15,
-    fontWeight: "700",
-    color: "#1d1c1a",
-  },
-  appSummary: {
+  smallCtaText: { color: "#FFFFFF", fontWeight: "900" },
+
+  kpiRow: {
+    flexDirection: "row",
+    gap: 12,
     marginTop: 6,
-    fontSize: 13,
-    color: "#5b554f",
-    lineHeight: 18,
+    marginBottom: 14,
   },
-  appSkills: {
-    marginTop: 4,
-    fontSize: 13,
-    color: "#0f766e",
-    fontWeight: "500",
+  kpiCard: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    padding: 12,
   },
-  appActions: {
+  kpiLabel: { color: "#64748B", fontWeight: "900", fontSize: 12 },
+  kpiValue: { marginTop: 6, fontSize: 20, fontWeight: "900", color: "#0F172A" },
+
+  tabRow: {
     flexDirection: "row",
     gap: 10,
-    marginTop: 12,
+    marginBottom: 14,
   },
-  acceptBtn: {
-    backgroundColor: "#0f766e",
-    paddingVertical: 8,
-    paddingHorizontal: 14,
-    borderRadius: 8,
-  },
-  acceptBtnText: {
-    color: "#fff",
-    fontWeight: "600",
-  },
-  rejectBtn: {
+  tab: {
+    flex: 1,
     borderWidth: 1,
-    borderColor: "#b91c1c",
-    paddingVertical: 8,
-    paddingHorizontal: 14,
-    borderRadius: 8,
-  },
-  rejectBtnText: {
-    color: "#b91c1c",
-    fontWeight: "600",
-  },
-  btnDisabled: {
-    opacity: 0.6,
-  },
-  completeBtn: {
-    marginTop: 12,
-    backgroundColor: "#0f766e",
+    borderColor: "#E2E8F0",
+    backgroundColor: "#FFFFFF",
     paddingVertical: 10,
-    paddingHorizontal: 16,
-    borderRadius: 8,
+    borderRadius: 14,
     alignItems: "center",
   },
-  completeBtnText: {
-    color: "#fff",
-    fontWeight: "600",
+  tabActive: {
+    borderColor: "#DBEAFE",
+    backgroundColor: "#EFF6FF",
   },
-  errorText: {
-    color: "#b91c1c",
-    fontSize: 16,
+  tabText: { color: "#475569", fontWeight: "900" },
+  tabTextActive: { color: BLUE },
+
+  section: { marginTop: 6, marginBottom: 8 },
+  sectionHeader: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    justifyContent: "space-between",
+    marginBottom: 10,
   },
+  sectionTitle: { fontSize: 18, fontWeight: "900", color: "#0F172A" },
+  sectionCount: { color: "#64748B", fontWeight: "900" },
+
+  emptyCard: {
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    padding: 14,
+  },
+  emptyTitle: { fontWeight: "900", color: "#0F172A", fontSize: 16 },
+  emptyText: { marginTop: 6, color: "#475569", lineHeight: 20, fontWeight: "700" },
+
+  card: {
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 12,
+  },
+  cardTop: { flexDirection: "row", gap: 10, alignItems: "flex-start" },
+  cardTitle: { fontSize: 16, fontWeight: "900", color: "#0F172A" },
+
+  meta: { marginTop: 4, color: "#475569", fontWeight: "700" },
+  rate: { marginTop: 8, color: "#0F172A", fontWeight: "900" },
+  workerLine: { marginTop: 8, color: "#0F172A", fontWeight: "900" },
+
+  divider: { height: 1, backgroundColor: "#E2E8F0", marginVertical: 12 },
+
+  chip: {
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderWidth: 1,
+    alignSelf: "flex-start",
+  },
+  chipText: { fontSize: 12, fontWeight: "900" },
+
+  chipOpen: { backgroundColor: "#EFF6FF", borderColor: "#DBEAFE" },
+  chipTextOpen: { color: BLUE },
+
+  chipProgress: { backgroundColor: "#F0FDF4", borderColor: "#BBF7D0" },
+  chipTextProgress: { color: "#16A34A" },
+
+  chipCompleted: { backgroundColor: "#F1F5F9", borderColor: "#E2E8F0" },
+  chipTextCompleted: { color: "#334155" },
+
+  appsHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  appsTitle: { fontWeight: "900", color: "#0F172A" },
+  appsCount: { fontWeight: "900", color: "#64748B" },
+  noApps: { marginTop: 8, color: "#64748B", fontWeight: "700" },
+
+  appCard: {
+    marginTop: 12,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    backgroundColor: "#F8FAFC",
+    borderRadius: 16,
+    padding: 12,
+  },
+  appTop: { flexDirection: "row", gap: 10, alignItems: "flex-start" },
+  appName: { fontWeight: "900", color: "#0F172A", fontSize: 15 },
+  appLine: { marginTop: 6, color: "#475569", fontWeight: "700", lineHeight: 18 },
+  appSkills: { marginTop: 6, color: "#334155", fontWeight: "900" },
+
+  appActions: { flexDirection: "row", gap: 10, marginTop: 12 },
+  acceptBtn: {
+    flex: 1,
+    backgroundColor: BLUE,
+    borderRadius: 14,
+    paddingVertical: 12,
+    alignItems: "center",
+  },
+  acceptBtnText: { color: "#FFFFFF", fontWeight: "900" },
+  rejectBtn: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: "#FCA5A5",
+    backgroundColor: "#FFF1F2",
+    borderRadius: 14,
+    paddingVertical: 12,
+    alignItems: "center",
+  },
+  rejectBtnText: { color: "#DC2626", fontWeight: "900" },
+
+  completeBtn: {
+    marginTop: 12,
+    backgroundColor: "#0F172A",
+    borderRadius: 14,
+    paddingVertical: 12,
+    alignItems: "center",
+  },
+  completeBtnText: { color: "#FFFFFF", fontWeight: "900" },
+
+  primaryButton: {
+    marginTop: 12,
+    backgroundColor: BLUE,
+    borderRadius: 14,
+    paddingVertical: 14,
+    alignItems: "center",
+  },
+  primaryButtonText: { color: "#FFFFFF", fontWeight: "900", fontSize: 16 },
 });

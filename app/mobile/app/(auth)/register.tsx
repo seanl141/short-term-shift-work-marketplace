@@ -21,6 +21,7 @@ import {
 import type { RegisterInput, UserProfile } from "@shiftmarketplace/shared";
 import { auth, db } from "../../lib/firebase";
 
+const BLUE = "#1D4ED8";
 const FIRESTORE_TIMEOUT_MS = 10000;
 
 const withTimeout = async <T,>(promise: Promise<T>, ms: number) => {
@@ -127,12 +128,9 @@ export default function RegisterScreen() {
         setDoc(doc(db, "users", credential.user.uid), profile),
         FIRESTORE_TIMEOUT_MS,
       );
-      router.replace("/(app)/home");
-    } catch (err: any) {
-      console.log("REGISTER ERROR raw:", err);
-      console.log("REGISTER ERROR code:", err?.code);
-      console.log("REGISTER ERROR message:", err?.message);
 
+      router.replace("/(onboarding)/role");
+    } catch (err: any) {
       setError(errorMessageFor(err));
     } finally {
       setLoading(false);
@@ -153,12 +151,18 @@ export default function RegisterScreen() {
         <TextInput
           style={styles.input}
           placeholder="Full name"
+          placeholderTextColor="#94A3B8"
+          cursorColor={BLUE}
+          selectionColor={BLUE}
           value={form.fullName}
           onChangeText={(value) => updateField("fullName", value)}
         />
         <TextInput
           style={styles.input}
           placeholder="Email"
+          placeholderTextColor="#94A3B8"
+          cursorColor={BLUE}
+          selectionColor={BLUE}
           autoCapitalize="none"
           keyboardType="email-address"
           value={form.email}
@@ -167,6 +171,9 @@ export default function RegisterScreen() {
         <TextInput
           style={styles.input}
           placeholder="Phone number"
+          placeholderTextColor="#94A3B8"
+          cursorColor={BLUE}
+          selectionColor={BLUE}
           keyboardType="phone-pad"
           value={form.phone}
           onChangeText={(value) => updateField("phone", value)}
@@ -174,6 +181,9 @@ export default function RegisterScreen() {
         <TextInput
           style={styles.input}
           placeholder="Password"
+          placeholderTextColor="#94A3B8"
+          cursorColor={BLUE}
+          selectionColor={BLUE}
           secureTextEntry
           value={form.password}
           onChangeText={(value) => updateField("password", value)}
@@ -184,8 +194,8 @@ export default function RegisterScreen() {
         <Pressable
           style={({ pressed }) => [
             styles.button,
-            pressed && styles.buttonPressed,
-            loading && styles.buttonDisabled,
+            pressed && { opacity: 0.95 },
+            loading && { opacity: 0.6 },
           ]}
           onPress={handleRegister}
           disabled={loading}
@@ -211,57 +221,54 @@ const styles = StyleSheet.create({
     flex: 1,
     padding: 24,
     justifyContent: "center",
-    backgroundColor: "#f7f4f1",
+    backgroundColor: "#F6F8FC",
   },
   card: {
-    backgroundColor: "#fff",
-    borderRadius: 16,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 20,
     padding: 24,
     shadowColor: "#000",
-    shadowOpacity: 0.1,
-    shadowRadius: 10,
+    shadowOpacity: 0.08,
+    shadowRadius: 18,
     elevation: 4,
   },
   title: {
-    fontSize: 24,
-    fontWeight: "600",
-    color: "#1d1c1a",
+    fontSize: 28,
+    fontWeight: "800",
+    color: "#0F172A",
   },
   subtitle: {
     marginTop: 6,
-    marginBottom: 20,
-    color: "#5b554f",
+    marginBottom: 18,
+    color: "#475569",
+    fontSize: 14,
   },
   input: {
     borderWidth: 1,
-    borderColor: "#e1dad3",
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    borderColor: "#E2E8F0",
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     marginBottom: 12,
-    backgroundColor: "#faf9f7",
+    backgroundColor: "#F8FAFC",
+    color: "#0F172A",
   },
   button: {
-    backgroundColor: "#0f766e",
-    borderRadius: 12,
-    paddingVertical: 12,
+    backgroundColor: BLUE,
+    borderRadius: 14,
+    paddingVertical: 14,
     alignItems: "center",
-    marginTop: 4,
-  },
-  buttonPressed: {
-    opacity: 0.9,
-  },
-  buttonDisabled: {
-    opacity: 0.6,
+    marginTop: 6,
   },
   buttonText: {
-    color: "#fff",
-    fontWeight: "600",
+    color: "#FFFFFF",
+    fontWeight: "800",
     fontSize: 16,
   },
   error: {
-    color: "#b91c1c",
+    color: "#DC2626",
     marginBottom: 8,
+    fontWeight: "600",
   },
   footer: {
     marginTop: 16,
@@ -269,10 +276,10 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   footerText: {
-    color: "#5b554f",
+    color: "#475569",
   },
   link: {
-    color: "#0f766e",
-    fontWeight: "600",
+    color: BLUE,
+    fontWeight: "800",
   },
 });

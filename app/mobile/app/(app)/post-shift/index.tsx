@@ -1,24 +1,369 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  ScrollView,
   Alert,
+  Modal,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
+  Text,
+  TextInput,
+  View,
+  KeyboardAvoidingView,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import DateTimePicker from "@react-native-community/datetimepicker";
-import { createShift } from "../../../api/shifts";
-import { CreateShiftInput } from "@shiftmarketplace/shared";
-import { router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { router } from "expo-router";
+import type { CreateShiftInput } from "@shiftmarketplace/shared";
+import { createShift } from "../../../api/shifts";
+
+const BLUE = "#1D4ED8";
+
+type PickerValue = Date;
+
+function pad2(n: number) {
+  return String(n).padStart(2, "0");
+}
+
+function formatDisplay(date: Date) {
+  return date.toLocaleString("en-IE", {
+    weekday: "short",
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function clampInt(n: number, min: number, max: number) {
+  if (Number.isNaN(n)) return min;
+  return Math.max(min, Math.min(max, n));
+}
+
+function daysInMonth(year: number, monthIndex0: number) {
+  return new Date(year, monthIndex0 + 1, 0).getDate();
+}
+
+function startWeekday(year: number, monthIndex0: number) {
+  // 0 = Sunday ... 6 = Saturday
+  return new Date(year, monthIndex0, 1).getDay();
+}
+
+function sameDay(a: Date, b: Date) {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
+function setTimeParts(base: Date, hour24: number, minute: number) {
+  const next = new Date(base);
+  next.setHours(hour24);
+  next.setMinutes(minute);
+  next.setSeconds(0);
+  next.setMilliseconds(0);
+  return next;
+}
+
+function setDateParts(base: Date, year: number, monthIndex0: number, day: number) {
+  const next = new Date(base);
+  next.setFullYear(year);
+  next.setMonth(monthIndex0);
+  next.setDate(day);
+  return next;
+}
+
+function to12Hour(hour24: number) {
+  const isPM = hour24 >= 12;
+  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
+  return { hour12, isPM };
+}
+
+function to24Hour(hour12: number, isPM: boolean) {
+  const h = clampInt(hour12, 1, 12);
+  if (isPM) return h === 12 ? 12 : h + 12;
+  return h === 12 ? 0 : h;
+}
+
+function DateTimeModal({
+  visible,
+  title,
+  value,
+  onCancel,
+  onConfirm,
+}: {
+  visible: boolean;
+  title: string;
+  value: PickerValue;
+  onCancel: () => void;
+  onConfirm: (next: PickerValue) => void;
+}) {
+  // Month being viewed in the calendar
+  const [viewYear, setViewYear] = useState(value.getFullYear());
+  const [viewMonth, setViewMonth] = useState(value.getMonth()); // 0-index
+
+  // Selected date (day) inside the modal
+  const [selected, setSelected] = useState<Date>(value);
+
+  // Time inputs (12-hr + AM/PM)
+  const initial12 = to12Hour(value.getHours());
+  const [hourText, setHourText] = useState(String(initial12.hour12));
+  const [minText, setMinText] = useState(pad2(value.getMinutes()));
+  const [isPM, setIsPM] = useState(initial12.isPM);
+
+  // When opening for a different value, refresh internal state
+  // (Modal stays mounted on iOS sometimes, so this prevents stale state.)
+  useMemo(() => {
+    if (!visible) return null;
+    setViewYear(value.getFullYear());
+    setViewMonth(value.getMonth());
+    setSelected(value);
+
+    const t12 = to12Hour(value.getHours());
+    setHourText(String(t12.hour12));
+    setMinText(pad2(value.getMinutes()));
+    setIsPM(t12.isPM);
+    return null;
+  }, [visible, value]);
+
+  const monthLabel = useMemo(() => {
+    const d = new Date(viewYear, viewMonth, 1);
+    return d.toLocaleString("en-IE", { month: "long", year: "numeric" });
+  }, [viewYear, viewMonth]);
+
+  const calendarCells = useMemo(() => {
+    const firstWeekday = startWeekday(viewYear, viewMonth);
+    const totalDays = daysInMonth(viewYear, viewMonth);
+
+    const cells: Array<{ key: string; day: number | null }> = [];
+    for (let i = 0; i < firstWeekday; i++) {
+      cells.push({ key: `e-${i}`, day: null });
+    }
+    for (let day = 1; day <= totalDays; day++) {
+      cells.push({ key: `d-${day}`, day });
+    }
+    // pad to full weeks (optional)
+    while (cells.length % 7 !== 0) {
+      cells.push({ key: `t-${cells.length}`, day: null });
+    }
+    return cells;
+  }, [viewYear, viewMonth]);
+
+  const selectedDateLabel = useMemo(() => {
+    return selected.toLocaleDateString("en-IE", {
+      weekday: "short",
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+    });
+  }, [selected]);
+
+  const timePreview = useMemo(() => {
+    const h12 = clampInt(parseInt(hourText, 10), 1, 12);
+    const m = clampInt(parseInt(minText, 10), 0, 59);
+    return `${h12}:${pad2(m)} ${isPM ? "PM" : "AM"}`;
+  }, [hourText, minText, isPM]);
+
+  const goPrevMonth = () => {
+    const d = new Date(viewYear, viewMonth, 1);
+    d.setMonth(d.getMonth() - 1);
+    setViewYear(d.getFullYear());
+    setViewMonth(d.getMonth());
+  };
+
+  const goNextMonth = () => {
+    const d = new Date(viewYear, viewMonth, 1);
+    d.setMonth(d.getMonth() + 1);
+    setViewYear(d.getFullYear());
+    setViewMonth(d.getMonth());
+  };
+
+  const selectDay = (day: number) => {
+    // keep time from `selected`, only change date
+    const next = setDateParts(selected, viewYear, viewMonth, day);
+    setSelected(next);
+  };
+
+  const confirm = () => {
+    const h12 = clampInt(parseInt(hourText, 10), 1, 12);
+    const m = clampInt(parseInt(minText, 10), 0, 59);
+    const hour24 = to24Hour(h12, isPM);
+    const next = setTimeParts(selected, hour24, m);
+    onConfirm(next);
+  };
+
+  return (
+    <Modal visible={visible} animationType="fade" transparent>
+      <View style={modalStyles.backdrop}>
+        <View style={modalStyles.sheet}>
+          <View style={modalStyles.header}>
+            <Text style={modalStyles.headerTitle}>{title}</Text>
+            <Pressable onPress={onCancel} hitSlop={10} style={modalStyles.iconBtn}>
+              <Ionicons name="close" size={22} color="#0F172A" />
+            </Pressable>
+          </View>
+
+          <View style={modalStyles.section}>
+            <Text style={modalStyles.sectionLabel}>Selected date</Text>
+            <View style={modalStyles.selectedRow}>
+              <Ionicons name="calendar-outline" size={18} color={BLUE} />
+              <Text style={modalStyles.selectedText}>{selectedDateLabel}</Text>
+            </View>
+
+            <View style={modalStyles.calendarCard}>
+              <View style={modalStyles.monthRow}>
+                <Pressable onPress={goPrevMonth} style={modalStyles.monthBtn} hitSlop={10}>
+                  <Ionicons name="chevron-back" size={18} color="#0F172A" />
+                </Pressable>
+                <Text style={modalStyles.monthLabel}>{monthLabel}</Text>
+                <Pressable onPress={goNextMonth} style={modalStyles.monthBtn} hitSlop={10}>
+                  <Ionicons name="chevron-forward" size={18} color="#0F172A" />
+                </Pressable>
+              </View>
+
+              <View style={modalStyles.weekRow}>
+              {["S", "M", "T", "W", "T", "F", "S"].map((w, i) => (
+                 <Text key={`${w}-${i}`} style={modalStyles.weekLabel}>
+                  {w}
+                 </Text>
+              ))}
+              </View>
+
+              <View style={modalStyles.grid}>
+                {calendarCells.map((cell) => {
+                  if (!cell.day) {
+                    return <View key={cell.key} style={modalStyles.dayCell} />;
+                  }
+                  const candidate = new Date(viewYear, viewMonth, cell.day);
+                  const isSelected = sameDay(candidate, selected);
+                  return (
+                    <Pressable
+                      key={cell.key}
+                      style={[
+                        modalStyles.dayCell,
+                        modalStyles.dayBtn,
+                        isSelected && modalStyles.daySelected,
+                      ]}
+                      onPress={() => selectDay(cell.day!)}
+                    >
+                      <Text
+                        style={[
+                          modalStyles.dayText,
+                          isSelected && modalStyles.dayTextSelected,
+                        ]}
+                      >
+                        {cell.day}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          </View>
+
+          <View style={modalStyles.section}>
+            <Text style={modalStyles.sectionLabel}>Time</Text>
+
+            <View style={modalStyles.timeRow}>
+              <View style={modalStyles.timeBox}>
+                <Text style={modalStyles.timeBoxLabel}>hour</Text>
+                <TextInput
+                  value={hourText}
+                  onChangeText={(t) => {
+                    // allow typing like "3" or "12"
+                    const cleaned = t.replace(/[^0-9]/g, "");
+                    setHourText(cleaned);
+                  }}
+                  keyboardType={Platform.OS === "ios" ? "number-pad" : "numeric"}
+                  style={modalStyles.timeInput}
+                  maxLength={2}
+                  placeholder="1"
+                  placeholderTextColor="#94A3B8"
+                />
+              </View>
+
+              <View style={modalStyles.timeBox}>
+                <Text style={modalStyles.timeBoxLabel}>min</Text>
+                <TextInput
+                  value={minText}
+                  onChangeText={(t) => {
+                    const cleaned = t.replace(/[^0-9]/g, "");
+                    setMinText(cleaned);
+                  }}
+                  keyboardType={Platform.OS === "ios" ? "number-pad" : "numeric"}
+                  style={modalStyles.timeInput}
+                  maxLength={2}
+                  placeholder="00"
+                  placeholderTextColor="#94A3B8"
+                />
+              </View>
+
+              <View style={modalStyles.ampmBox}>
+                <Text style={modalStyles.timeBoxLabel}>AM/PM</Text>
+                <View style={modalStyles.ampmToggle}>
+                  <Pressable
+                    onPress={() => setIsPM(false)}
+                    style={[
+                      modalStyles.ampmBtn,
+                      !isPM && modalStyles.ampmBtnActive,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        modalStyles.ampmText,
+                        !isPM && modalStyles.ampmTextActive,
+                      ]}
+                    >
+                      AM
+                    </Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => setIsPM(true)}
+                    style={[
+                      modalStyles.ampmBtn,
+                      isPM && modalStyles.ampmBtnActive,
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        modalStyles.ampmText,
+                        isPM && modalStyles.ampmTextActive,
+                      ]}
+                    >
+                      PM
+                    </Text>
+                  </Pressable>
+                </View>
+
+                <Text style={modalStyles.preview}>{timePreview}</Text>
+              </View>
+            </View>
+
+            <Text style={modalStyles.helper}>
+              Tip: tap the hour/minute and type. Minutes are 00–59.
+            </Text>
+          </View>
+
+          <View style={modalStyles.footer}>
+            <Pressable style={modalStyles.cancelBtn} onPress={onCancel}>
+              <Text style={modalStyles.cancelText}>Cancel</Text>
+            </Pressable>
+
+            <Pressable style={modalStyles.okBtn} onPress={confirm}>
+              <Text style={modalStyles.okText}>OK</Text>
+            </Pressable>
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
 
 export default function PostShiftScreen() {
   const [loading, setLoading] = useState(false);
+
   const [form, setForm] = useState({
     title: "",
     description: "",
@@ -28,26 +373,24 @@ export default function PostShiftScreen() {
   });
 
   const [startTime, setStartTime] = useState<Date>(new Date());
-  const [endTime, setEndTime] = useState<Date>(new Date());
-  const [showStartPicker, setShowStartPicker] = useState(false);
-  const [showEndPicker, setShowEndPicker] = useState(false);
-  const [startPickerMode, setStartPickerMode] = useState<"date" | "time">(
-    "date",
-  );
-  const [endPickerMode, setEndPickerMode] = useState<"date" | "time">("date");
+  const [endTime, setEndTime] = useState<Date>(() => {
+    const d = new Date();
+    d.setHours(d.getHours() + 2);
+    return d;
+  });
 
-  const formatDisplay = (date: Date) =>
-    date.toLocaleString("en-IE", {
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
+  const [startOpen, setStartOpen] = useState(false);
+  const [endOpen, setEndOpen] = useState(false);
 
-  const handleSubmit = async () => {
-    if (!form.title || !form.location || !form.hourlyRate) {
-      Alert.alert("Missing Fields", "Please fill in all required fields.");
+  const submit = async () => {
+    if (!form.title.trim() || !form.location.trim() || !form.hourlyRate.trim()) {
+      Alert.alert("Missing Fields", "Please fill in Job title, Location, and Hourly rate.");
+      return;
+    }
+
+    const rate = Number(form.hourlyRate);
+    if (!Number.isFinite(rate) || rate <= 0) {
+      Alert.alert("Invalid rate", "Please enter a valid hourly rate (e.g. 14.50).");
       return;
     }
 
@@ -59,20 +402,25 @@ export default function PostShiftScreen() {
     setLoading(true);
     try {
       const payload: CreateShiftInput = {
-        ...form,
-        hourlyRate: parseFloat(form.hourlyRate),
+        title: form.title.trim(),
+        description: form.description.trim(),
+        location: form.location.trim(),
+        hourlyRate: rate,
         startTime: startTime.toISOString(),
         endTime: endTime.toISOString(),
         requiredSkills: form.requiredSkills
-          ? form.requiredSkills.split(",").map((s) => s.trim())
+          ? form.requiredSkills
+              .split(",")
+              .map((s) => s.trim())
+              .filter(Boolean)
           : [],
       };
 
       await createShift(payload);
       Alert.alert("Success", "Shift posted successfully!");
       router.back();
-    } catch (error: any) {
-      Alert.alert("Error", error.message || "Failed to post shift.");
+    } catch (err: any) {
+      Alert.alert("Error", err?.message || "Failed to post shift.");
     } finally {
       setLoading(false);
     }
@@ -84,168 +432,383 @@ export default function PostShiftScreen() {
   };
 
   return (
-    <SafeAreaView style={{ flex: 1 }}>
-      <ScrollView contentContainerStyle={{ padding: 24, gap: 16 }}>
-        <View style={styles.headerTextBlock}>
-          <Text style={{ fontSize: 24, fontWeight: "bold" }}>Post a Shift</Text>
-          <Pressable
-            onPress={goBack}
-            hitSlop={10}
-            style={styles.backButton}
-            accessibilityRole="button"
-            accessibilityLabel="Go back"
-          >
-            <Ionicons name="chevron-back" size={26} color="#000000" />
-            <Text style={styles.backButtonText}>Back</Text>
-          </Pressable>
-        </View>
-        <TextInput
-          placeholder="Job Title *"
-          value={form.title}
-          onChangeText={(v) => setForm({ ...form, title: v })}
-          style={inputStyle}
-        />
-        <TextInput
-          placeholder="Location *"
-          value={form.location}
-          onChangeText={(v) => setForm({ ...form, location: v })}
-          style={inputStyle}
-        />
-        <TextInput
-          placeholder="Hourly Rate (€) *"
-          value={form.hourlyRate}
-          onChangeText={(v) => setForm({ ...form, hourlyRate: v })}
-          keyboardType="numeric"
-          style={inputStyle}
-        />
+    <SafeAreaView style={styles.safe}>
+      <KeyboardAvoidingView
+        style={{ flex: 1 }}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
+      >
+        <ScrollView contentContainerStyle={styles.content}>
+          <View style={styles.card}>
+            <View style={styles.topRow}>
+              <Pressable
+                onPress={goBack}
+                style={({ pressed }) => [styles.backIcon, pressed && { opacity: 0.85 }]}
+                hitSlop={10}
+              >
+                <Ionicons name="chevron-back" size={22} color="#0F172A" />
+              </Pressable>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.title}>Post a Shift</Text>
+                <Text style={styles.subTitle}>
+                  Fill urgent work fast — add the details below.
+                </Text>
+              </View>
+            </View>
 
-        {/* Start Time */}
-        <Text style={{ fontWeight: "600" }}>Start Time *</Text>
-        <TouchableOpacity
-          onPress={() => {
-            setShowStartPicker(true);
-            setStartPickerMode("date");
+            <Text style={styles.label}>Job title *</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="e.g. Barista (Morning shift)"
+              placeholderTextColor="#94A3B8"
+              value={form.title}
+              onChangeText={(v) => setForm((p) => ({ ...p, title: v }))}
+            />
+
+            <Text style={styles.label}>Location *</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="e.g. Dublin 2"
+              placeholderTextColor="#94A3B8"
+              value={form.location}
+              onChangeText={(v) => setForm((p) => ({ ...p, location: v }))}
+            />
+
+            <Text style={styles.label}>Hourly rate (€) *</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="e.g. 14.50"
+              placeholderTextColor="#94A3B8"
+              value={form.hourlyRate}
+              onChangeText={(v) => setForm((p) => ({ ...p, hourlyRate: v }))}
+              keyboardType={Platform.OS === "ios" ? "decimal-pad" : "numeric"}
+            />
+
+            <Text style={[styles.label, { marginTop: 6 }]}>Schedule</Text>
+
+            <Pressable
+              style={({ pressed }) => [styles.pickerRow, pressed && { opacity: 0.92 }]}
+              onPress={() => setStartOpen(true)}
+            >
+              <View style={styles.pickerLeft}>
+                <Ionicons name="calendar-outline" size={18} color={BLUE} />
+                <View>
+                  <Text style={styles.pickerLabel}>Start *</Text>
+                  <Text style={styles.pickerValue}>{formatDisplay(startTime)}</Text>
+                </View>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color="#64748B" />
+            </Pressable>
+
+            <Pressable
+              style={({ pressed }) => [styles.pickerRow, pressed && { opacity: 0.92 }]}
+              onPress={() => setEndOpen(true)}
+            >
+              <View style={styles.pickerLeft}>
+                <Ionicons name="time-outline" size={18} color={BLUE} />
+                <View>
+                  <Text style={styles.pickerLabel}>End *</Text>
+                  <Text style={styles.pickerValue}>{formatDisplay(endTime)}</Text>
+                </View>
+              </View>
+              <Ionicons name="chevron-forward" size={18} color="#64748B" />
+            </Pressable>
+
+            <Text style={styles.label}>Description</Text>
+            <TextInput
+              style={[styles.input, styles.textArea]}
+              placeholder="What will the worker do? Any dress code?"
+              placeholderTextColor="#94A3B8"
+              value={form.description}
+              onChangeText={(v) => setForm((p) => ({ ...p, description: v }))}
+              multiline
+              numberOfLines={4}
+            />
+
+            <Text style={styles.label}>Required skills</Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Comma-separated (e.g. Barista, Customer service)"
+              placeholderTextColor="#94A3B8"
+              value={form.requiredSkills}
+              onChangeText={(v) => setForm((p) => ({ ...p, requiredSkills: v }))}
+            />
+
+            <Pressable
+              onPress={submit}
+              disabled={loading}
+              style={({ pressed }) => [
+                styles.submit,
+                pressed && !loading && { opacity: 0.95 },
+                loading && { opacity: 0.6 },
+              ]}
+            >
+              <Text style={styles.submitText}>{loading ? "Posting..." : "Post shift"}</Text>
+            </Pressable>
+          </View>
+        </ScrollView>
+
+        <DateTimeModal
+          visible={startOpen}
+          title="Start time"
+          value={startTime}
+          onCancel={() => setStartOpen(false)}
+          onConfirm={(next) => {
+            setStartOpen(false);
+            setStartTime(next);
+            // If end is now before start, nudge end to +2 hours to keep backend valid
+            if (endTime <= next) {
+              const bumped = new Date(next);
+              bumped.setHours(bumped.getHours() + 2);
+              setEndTime(bumped);
+            }
           }}
-          style={inputStyle}
-        >
-          <Text>{formatDisplay(startTime)}</Text>
-        </TouchableOpacity>
-        {showStartPicker && (
-          <DateTimePicker
-            value={startTime}
-            mode={startPickerMode}
-            display={Platform.OS === "ios" ? "spinner" : "default"}
-            onChange={(event, date) => {
-              if (event.type === "dismissed") {
-                setShowStartPicker(false);
-                return;
-              }
-              if (date) {
-                if (startPickerMode === "date") {
-                  setStartTime(date);
-                  setStartPickerMode("time"); // move to time after date selected
-                } else {
-                  setStartTime(date);
-                  setShowStartPicker(false);
-                }
-              }
-            }}
-          />
-        )}
-
-        {/* End Time */}
-        <Text style={{ fontWeight: "600" }}>End Time *</Text>
-        <TouchableOpacity
-          onPress={() => {
-            setShowEndPicker(true);
-            setEndPickerMode("date");
-          }}
-          style={inputStyle}
-        >
-          <Text>{formatDisplay(endTime)}</Text>
-        </TouchableOpacity>
-        {showEndPicker && (
-          <DateTimePicker
-            value={endTime}
-            mode={endPickerMode}
-            display={Platform.OS === "ios" ? "spinner" : "default"}
-            onChange={(event, date) => {
-              if (event.type === "dismissed") {
-                setShowEndPicker(false);
-                return;
-              }
-              if (date) {
-                if (endPickerMode === "date") {
-                  setEndTime(date);
-                  setEndPickerMode("time");
-                } else {
-                  setEndTime(date);
-                  setShowEndPicker(false);
-                }
-              }
-            }}
-          />
-        )}
-
-        <TextInput
-          placeholder="Description"
-          value={form.description}
-          onChangeText={(v) => setForm({ ...form, description: v })}
-          multiline
-          numberOfLines={3}
-          style={[inputStyle, { height: 80 }]}
-        />
-        <TextInput
-          placeholder="Required Skills (comma separated)"
-          value={form.requiredSkills}
-          onChangeText={(v) => setForm({ ...form, requiredSkills: v })}
-          style={inputStyle}
         />
 
-        <TouchableOpacity
-          onPress={handleSubmit}
-          disabled={loading}
-          style={{
-            backgroundColor: loading ? "#aaa" : "#0f766e",
-            padding: 16,
-            borderRadius: 8,
-            alignItems: "center",
-            marginBottom: 40,
+        <DateTimeModal
+          visible={endOpen}
+          title="End time"
+          value={endTime}
+          onCancel={() => setEndOpen(false)}
+          onConfirm={(next) => {
+            setEndOpen(false);
+            // keep constraint: end must be after start (don’t silently break backend)
+            if (next <= startTime) {
+              Alert.alert("Invalid Times", "End time must be after start time.");
+              return;
+            }
+            setEndTime(next);
           }}
-        >
-          <Text style={{ color: "white", fontWeight: "bold" }}>
-            {loading ? "Posting..." : "Post Shift"}
-          </Text>
-        </TouchableOpacity>
-      </ScrollView>
+        />
+      </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
-const inputStyle = {
-  borderWidth: 1,
-  borderColor: "#ddd",
-  borderRadius: 8,
-  padding: 12,
-  fontSize: 16,
-};
-
 const styles = StyleSheet.create({
-  backButton: {
+  safe: { flex: 1, backgroundColor: "#F6F8FC" },
+  content: { padding: 20, paddingBottom: 40 },
+  card: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 20,
+    padding: 18,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    shadowColor: "#000",
+    shadowOpacity: 0.06,
+    shadowRadius: 18,
+    elevation: 2,
+  },
+  topRow: { flexDirection: "row", gap: 10, alignItems: "flex-start" },
+  backIcon: {
     width: 40,
     height: 40,
+    borderRadius: 14,
+    backgroundColor: "#F8FAFC",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 20,
   },
-  backButtonText: {
-    color: "#000000",
-    fontSize: 12,
-    marginTop: -2,
+  title: { fontSize: 26, fontWeight: "900", color: "#0F172A" },
+  subTitle: { marginTop: 6, color: "#475569", fontWeight: "700" },
+
+  label: {
+    marginTop: 16,
+    marginBottom: 8,
+    color: "#0F172A",
+    fontWeight: "900",
   },
-  headerTextBlock: {
+  input: {
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    backgroundColor: "#F8FAFC",
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
+    color: "#0F172A",
+    fontWeight: "700",
+  },
+  textArea: {
+    minHeight: 110,
+    textAlignVertical: "top",
+  },
+
+  pickerRow: {
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    backgroundColor: "#F8FAFC",
+    borderRadius: 16,
+    paddingHorizontal: 14,
+    paddingVertical: 14,
     flexDirection: "row",
     justifyContent: "space-between",
-    alignItems: "flex-start",
+    alignItems: "center",
+    marginBottom: 10,
   },
+  pickerLeft: { flexDirection: "row", gap: 12, alignItems: "center" },
+  pickerLabel: { color: "#64748B", fontWeight: "900", fontSize: 12 },
+  pickerValue: { color: "#0F172A", fontWeight: "900", marginTop: 2 },
+
+  submit: {
+    marginTop: 18,
+    backgroundColor: BLUE,
+    borderRadius: 16,
+    paddingVertical: 16,
+    alignItems: "center",
+  },
+  submitText: { color: "#FFFFFF", fontWeight: "900", fontSize: 16 },
+});
+
+const modalStyles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    backgroundColor: "rgba(15, 23, 42, 0.45)",
+    justifyContent: "center",
+    padding: 18,
+  },
+  sheet: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    overflow: "hidden",
+  },
+  header: {
+    paddingHorizontal: 16,
+    paddingVertical: 14,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderBottomWidth: 1,
+    borderBottomColor: "#E2E8F0",
+  },
+  headerTitle: { fontSize: 18, fontWeight: "900", color: "#0F172A" },
+  iconBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    backgroundColor: "#F8FAFC",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  section: { paddingHorizontal: 16, paddingTop: 14 },
+  sectionLabel: { color: "#64748B", fontWeight: "900", fontSize: 12 },
+  selectedRow: {
+    marginTop: 10,
+    flexDirection: "row",
+    gap: 10,
+    alignItems: "center",
+    padding: 12,
+    borderRadius: 16,
+    backgroundColor: "#F8FAFC",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  selectedText: { color: "#0F172A", fontWeight: "900" },
+
+  calendarCard: {
+    marginTop: 12,
+    borderRadius: 16,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    padding: 12,
+  },
+  monthRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 8,
+  },
+  monthBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    backgroundColor: "#F8FAFC",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  monthLabel: { fontWeight: "900", color: "#0F172A" },
+  weekRow: { flexDirection: "row", justifyContent: "space-between", marginTop: 6 },
+  weekLabel: { width: `${100 / 7}%` as any, textAlign: "center", color: "#94A3B8", fontWeight: "900" },
+
+  grid: { flexDirection: "row", flexWrap: "wrap", marginTop: 8 },
+  dayCell: { width: `${100 / 7}%` as any, padding: 6, alignItems: "center", justifyContent: "center" },
+  dayBtn: { borderRadius: 12 },
+  daySelected: { backgroundColor: BLUE },
+  dayText: { color: "#0F172A", fontWeight: "900" },
+  dayTextSelected: { color: "#FFFFFF" },
+
+  timeRow: {
+    flexDirection: "row",
+    gap: 10,
+    marginTop: 10,
+    alignItems: "flex-end",
+  },
+  timeBox: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    backgroundColor: "#F8FAFC",
+    borderRadius: 16,
+    padding: 12,
+  },
+  timeBoxLabel: { color: "#64748B", fontWeight: "900", fontSize: 12 },
+  timeInput: {
+    marginTop: 8,
+    fontSize: 26,
+    fontWeight: "900",
+    color: "#0F172A",
+    paddingVertical: 6,
+  },
+  ampmBox: {
+    flex: 1.2,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    backgroundColor: "#F8FAFC",
+    borderRadius: 16,
+    padding: 12,
+  },
+  ampmToggle: {
+    marginTop: 8,
+    flexDirection: "row",
+    backgroundColor: "#E2E8F0",
+    borderRadius: 14,
+    padding: 3,
+  },
+  ampmBtn: { flex: 1, paddingVertical: 10, borderRadius: 12, alignItems: "center" },
+  ampmBtnActive: { backgroundColor: "#FFFFFF" },
+  ampmText: { fontWeight: "900", color: "#64748B" },
+  ampmTextActive: { color: BLUE },
+  preview: { marginTop: 10, fontWeight: "900", color: "#0F172A" },
+  helper: { marginTop: 10, color: "#64748B", fontWeight: "700" },
+
+  footer: {
+    flexDirection: "row",
+    gap: 12,
+    padding: 16,
+    paddingTop: 14,
+  },
+  cancelBtn: {
+    flex: 1,
+    paddingVertical: 14,
+    borderRadius: 16,
+    alignItems: "center",
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  cancelText: { fontWeight: "900", color: "#0F172A" },
+  okBtn: {
+    flex: 1,
+    paddingVertical: 14,
+    borderRadius: 16,
+    alignItems: "center",
+    backgroundColor: BLUE,
+  },
+  okText: { fontWeight: "900", color: "#FFFFFF" },
 });

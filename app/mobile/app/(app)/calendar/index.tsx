@@ -17,6 +17,8 @@ import { auth } from "@/lib/firebase";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 
+const BLUE = "#1D4ED8";
+
 const formatDate = (iso: string) => {
   if (!iso) return "—";
   const d = new Date(iso);
@@ -65,6 +67,7 @@ export default function CalendarScreen() {
       }
       if (!silent) setLoading(true);
       else setRefreshing(true);
+
       try {
         const data = await getShifts({ status: "accepted", limit: 100 });
         const myShifts = data.filter((s) => s.assignedWorkerId === uid);
@@ -74,7 +77,7 @@ export default function CalendarScreen() {
           {};
         myShifts.forEach((shift) => {
           const date = shift.startTime.split("T")[0];
-          markings[date] = { marked: true, dotColor: "#0f766e" };
+          markings[date] = { marked: true, dotColor: BLUE };
         });
         setMarkedDates(markings);
       } catch {
@@ -103,56 +106,70 @@ export default function CalendarScreen() {
     ? shifts.filter((s) => s.startTime.startsWith(selectedDate))
     : [];
 
-  if (loading) {
-    return (
-      <SafeAreaView style={styles.safe} edges={["top"]}>
-        <View style={styles.centered}>
-          <ActivityIndicator size="large" color="#0f766e" />
-        </View>
-      </SafeAreaView>
-    );
-  }
-
   const goBack = () => {
     if (router.canGoBack()) router.back();
     else router.replace("/(app)/home");
   };
 
+  if (loading) {
+    return (
+      <SafeAreaView style={styles.safe} edges={["top"]}>
+        <View style={styles.centered}>
+          <ActivityIndicator size="large" color={BLUE} />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  const calendarTheme = {
+    backgroundColor: "#FFFFFF",
+    calendarBackground: "#FFFFFF",
+    todayTextColor: BLUE,
+    selectedDayBackgroundColor: BLUE,
+    selectedDayTextColor: "#FFFFFF",
+    arrowColor: BLUE,
+    monthTextColor: "#0F172A",
+    dayTextColor: "#0F172A",
+    textDayFontWeight: "600" as const,
+    textMonthFontWeight: "900" as const,
+    textDayHeaderFontWeight: "700" as const,
+    textDayHeaderFontSize: 12,
+    textMonthFontSize: 16,
+  };
+
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
+      {/* Header (matches worker/business pages) */}
       <View style={styles.header}>
+        <Pressable
+          onPress={goBack}
+          hitSlop={10}
+          style={({ pressed }) => [
+            styles.iconBackButton,
+            pressed && { opacity: 0.92 },
+          ]}
+          accessibilityRole="button"
+          accessibilityLabel="Go back"
+        >
+          <Ionicons name="chevron-back" size={22} color="#0F172A" />
+        </Pressable>
+
         <View style={styles.headerTextBlock}>
-          <Text style={styles.headerTitle}>My shifts</Text>
+          <Text style={styles.headerTitle}>My Shifts</Text>
           <Text style={styles.headerSub}>
             Tap a date to see your accepted shifts
           </Text>
         </View>
-        <Pressable
-          onPress={goBack}
-          hitSlop={10}
-          style={styles.backButton}
-          accessibilityRole="button"
-          accessibilityLabel="Go back"
-        >
-          <Ionicons name="chevron-back" size={26} color="#fff" />
-          <Text style={styles.backButtonText}>Back</Text>
-        </Pressable>
       </View>
+
       <View style={styles.calendarWrap}>
         <Calendar
           markedDates={markedDates}
           onDayPress={(day) => setSelectedDate(day.dateString)}
-          theme={{
-            todayTextColor: "#0f766e",
-            selectedDayBackgroundColor: "#0f766e",
-            selectedDayTextColor: "#fff",
-            arrowColor: "#0f766e",
-            monthTextColor: "#1d1c1a",
-            textDayFontWeight: "500",
-            textMonthFontWeight: "700",
-          }}
+          theme={calendarTheme}
         />
       </View>
+
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
@@ -182,23 +199,26 @@ export default function CalendarScreen() {
               {shiftsForSelectedDate.length} shift
               {shiftsForSelectedDate.length !== 1 ? "s" : ""}
             </Text>
+
             {shiftsForSelectedDate.map((shift) => (
               <View key={shift.id} style={styles.card}>
-                <Text style={styles.cardTitle}>{shift.title}</Text>
+                <View style={styles.cardHeaderRow}>
+                  <Text style={styles.cardTitle} numberOfLines={1}>
+                    {shift.title}
+                  </Text>
+                  <Text style={styles.rateValue}>€{shift.hourlyRate}/hr</Text>
+                </View>
+
                 <Text style={styles.cardLabel}>Business</Text>
-                <Text style={styles.cardValue}>
-                  {shift.businessName || "—"}
-                </Text>
+                <Text style={styles.cardValue}>{shift.businessName || "—"}</Text>
+
                 <Text style={styles.cardLabel}>Location</Text>
                 <Text style={styles.cardValue}>{shift.location || "—"}</Text>
+
                 <Text style={styles.cardLabel}>Time</Text>
                 <Text style={styles.cardValue}>
                   {formatDateTime(shift.startTime, shift.endTime)}
                 </Text>
-                <View style={styles.rateRow}>
-                  <Text style={styles.rateLabel}>Rate</Text>
-                  <Text style={styles.rateValue}>€{shift.hourlyRate}/hr</Text>
-                </View>
               </View>
             ))}
           </>
@@ -211,56 +231,65 @@ export default function CalendarScreen() {
 const styles = StyleSheet.create({
   safe: {
     flex: 1,
-    backgroundColor: "#f7f4f1",
+    backgroundColor: "#F6F8FC",
   },
   centered: {
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
   },
+
   header: {
-    backgroundColor: "#0f766e",
     paddingHorizontal: 16,
-    paddingTop: 12,
-    paddingBottom: 16,
+    paddingTop: 14,
+    paddingBottom: 10,
     flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
-    marginBottom: 10,
+    alignItems: "center",
+    gap: 12,
   },
-  headerTextBlock: {
-    flexShrink: 1,
-  },
-  backButton: {
-    width: 40,
-    height: 40,
+  iconBackButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
     alignItems: "center",
     justifyContent: "center",
-    borderRadius: 20,
+    shadowColor: "#000",
+    shadowOpacity: 0.06,
+    shadowRadius: 10,
+    elevation: 2,
   },
-  backButtonText: {
-    color: "#ffffff",
-    fontSize: 12,
-    marginTop: -2,
+  headerTextBlock: {
+    flex: 1,
   },
   headerTitle: {
-    color: "#fff",
-    fontSize: 24,
-    fontWeight: "700",
+    color: "#0F172A",
+    fontSize: 26,
+    fontWeight: "900",
   },
   headerSub: {
-    color: "rgba(255,255,255,0.85)",
+    color: "#475569",
     marginTop: 4,
     fontSize: 14,
+    fontWeight: "600",
   },
+
   calendarWrap: {
-    backgroundColor: "#fff",
+    backgroundColor: "#FFFFFF",
     marginHorizontal: 16,
-    marginTop: 16,
-    borderRadius: 12,
+    marginTop: 10,
+    borderRadius: 20,
     overflow: "hidden",
-    paddingVertical: 8,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    shadowColor: "#000",
+    shadowOpacity: 0.06,
+    shadowRadius: 18,
+    elevation: 3,
   },
+
   scroll: {
     flex: 1,
   },
@@ -268,78 +297,73 @@ const styles = StyleSheet.create({
     padding: 16,
     paddingBottom: 32,
   },
+
   sectionTitle: {
     fontSize: 16,
-    fontWeight: "700",
-    color: "#1d1c1a",
+    fontWeight: "900",
+    color: "#0F172A",
     marginBottom: 12,
   },
+
   emptyState: {
     paddingVertical: 32,
     paddingHorizontal: 16,
   },
   emptyTitle: {
     fontSize: 18,
-    fontWeight: "700",
-    color: "#1d1c1a",
+    fontWeight: "900",
+    color: "#0F172A",
   },
   emptySub: {
     marginTop: 8,
     fontSize: 15,
-    color: "#5b554f",
+    color: "#475569",
     lineHeight: 22,
+    fontWeight: "600",
   },
+
   card: {
-    backgroundColor: "#fff",
-    borderRadius: 12,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 20,
     padding: 16,
     marginBottom: 12,
     borderWidth: 1,
-    borderColor: "#e5e7eb",
+    borderColor: "#E2E8F0",
     shadowColor: "#000",
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-    elevation: 2,
+    shadowOpacity: 0.06,
+    shadowRadius: 18,
+    elevation: 3,
   },
-  cardTitle: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: "#1d1c1a",
-    marginBottom: 12,
-  },
-  cardLabel: {
-    fontSize: 12,
-    fontWeight: "600",
-    color: "#5b554f",
-    marginTop: 10,
-    marginBottom: 2,
-    textTransform: "uppercase",
-    letterSpacing: 0.5,
-  },
-  cardValue: {
-    fontSize: 15,
-    color: "#1d1c1a",
-  },
-  rateRow: {
+  cardHeaderRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "center",
-    marginTop: 14,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: "#ece6df",
+    gap: 10,
+    marginBottom: 10,
   },
-  rateLabel: {
+  cardTitle: {
+    flex: 1,
+    fontSize: 18,
+    fontWeight: "900",
+    color: "#0F172A",
+  },
+  cardLabel: {
     fontSize: 12,
-    fontWeight: "600",
-    color: "#5b554f",
+    fontWeight: "800",
+    color: "#64748B",
+    marginTop: 10,
+    marginBottom: 2,
     textTransform: "uppercase",
-    letterSpacing: 0.5,
+    letterSpacing: 0.4,
+  },
+  cardValue: {
+    fontSize: 15,
+    color: "#0F172A",
+    fontWeight: "700",
   },
   rateValue: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: "#0f766e",
+    fontSize: 14,
+    fontWeight: "900",
+    color: BLUE,
   },
 });

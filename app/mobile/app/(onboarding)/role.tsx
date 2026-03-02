@@ -16,6 +16,8 @@ import * as Location from "expo-location";
 import type { UserProfile, UserRole } from "@shiftmarketplace/shared";
 import { auth, db } from "../../lib/firebase";
 
+const BLUE = "#1D4ED8";
+
 const buildErrorMessage = (
   role: UserRole | null,
   fields: Record<string, string> & { experienceSummary?: string },
@@ -103,9 +105,7 @@ export default function RoleSelectionScreen() {
     setError(null);
 
     try {
-      const payload: Partial<UserProfile> = {
-        role,
-      };
+      const payload: Partial<UserProfile> = { role };
 
       if (role === "business") {
         payload.businessName = businessName.trim();
@@ -147,9 +147,10 @@ export default function RoleSelectionScreen() {
           </Text>
 
           <Pressable
-            style={[
+            style={({ pressed }) => [
               styles.optionCard,
               role === "worker" && styles.optionCardSelected,
+              pressed && { opacity: 0.96 },
             ]}
             onPress={() => setRole("worker")}
           >
@@ -160,9 +161,10 @@ export default function RoleSelectionScreen() {
           </Pressable>
 
           <Pressable
-            style={[
+            style={({ pressed }) => [
               styles.optionCard,
               role === "business" && styles.optionCardSelected,
+              pressed && { opacity: 0.96 },
             ]}
             onPress={() => setRole("business")}
           >
@@ -172,57 +174,72 @@ export default function RoleSelectionScreen() {
             </Text>
           </Pressable>
 
-          {role === "worker" && (
+          {role === "worker" ? (
             <View style={styles.section}>
               <TextInput
                 style={[styles.input, styles.textArea]}
                 placeholder="Experience summary (e.g. 2 years hospitality, barista)"
+                placeholderTextColor="#94A3B8"
                 value={experienceSummary}
                 onChangeText={setExperienceSummary}
                 multiline
                 numberOfLines={3}
+                cursorColor={BLUE}
+                selectionColor={BLUE}   
               />
               <TextInput
                 style={styles.input}
                 placeholder="Skills (comma-separated, e.g. Barista, Customer service)"
+                placeholderTextColor="#94A3B8"
                 value={skills}
                 onChangeText={setSkills}
+                cursorColor={BLUE}
+                selectionColor={BLUE}                  
               />
             </View>
-          )}
+          ) : null}
 
-          {role === "business" && (
+          {role === "business" ? (
             <View style={styles.section}>
               <TextInput
                 style={styles.input}
                 placeholder="Business name"
+                placeholderTextColor="#94A3B8"
                 value={businessName}
                 onChangeText={setBusinessName}
+                cursorColor={BLUE}
+                selectionColor={BLUE}                  
               />
               <TextInput
                 style={[styles.input, styles.textArea]}
                 placeholder="Business description"
+                placeholderTextColor="#94A3B8"
                 value={businessDescription}
                 onChangeText={setBusinessDescription}
                 multiline
                 numberOfLines={3}
+                cursorColor={BLUE}
+                selectionColor={BLUE}                  
               />
               <TextInput
                 style={styles.input}
                 placeholder="Address or postcode"
+                placeholderTextColor="#94A3B8"
                 value={businessAddress}
                 onChangeText={setBusinessAddress}
+                cursorColor={BLUE}
+                selectionColor={BLUE}                  
               />
             </View>
-          )}
+          ) : null}
 
           {error ? <Text style={styles.error}>{error}</Text> : null}
 
           <Pressable
             style={({ pressed }) => [
               styles.button,
-              pressed && styles.buttonPressed,
-              saving && styles.buttonDisabled,
+              pressed && { opacity: 0.95 },
+              saving && { opacity: 0.6 },
             ]}
             onPress={handleContinue}
             disabled={saving}
@@ -240,7 +257,7 @@ export default function RoleSelectionScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: "#f7f4f1",
+    backgroundColor: "#F6F8FC",
   },
   scrollContent: {
     flexGrow: 1,
@@ -248,80 +265,81 @@ const styles = StyleSheet.create({
     padding: 24,
   },
   card: {
-    backgroundColor: "#fff",
-    borderRadius: 16,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 20,
     padding: 24,
     shadowColor: "#000",
-    shadowOpacity: 0.1,
-    shadowRadius: 10,
+    shadowOpacity: 0.08,
+    shadowRadius: 18,
     elevation: 4,
   },
   title: {
-    fontSize: 24,
-    fontWeight: "600",
-    color: "#1d1c1a",
+    fontSize: 28,
+    fontWeight: "800",
+    color: "#0F172A",
   },
   subtitle: {
     marginTop: 6,
-    marginBottom: 16,
-    color: "#5b554f",
+    marginBottom: 18,
+    color: "#475569",
+    fontSize: 14,
   },
   optionCard: {
     borderWidth: 1,
-    borderColor: "#e1dad3",
-    borderRadius: 12,
+    borderColor: "#E2E8F0",
+    backgroundColor: "#F8FAFC",
+    borderRadius: 16,
     padding: 16,
     marginBottom: 12,
-    backgroundColor: "#faf9f7",
   },
   optionCardSelected: {
-    borderColor: "#0f766e",
-    backgroundColor: "#eaf4f3",
+    borderColor: BLUE,
+    backgroundColor: "#EEF2FF",
   },
   optionTitle: {
-    fontWeight: "600",
-    color: "#1d1c1a",
+    fontSize: 16,
+    fontWeight: "800",
+    color: "#0F172A",
+    marginBottom: 6,
   },
   optionText: {
-    marginTop: 6,
-    color: "#5b554f",
+    color: "#475569",
+    lineHeight: 20,
   },
   section: {
     marginTop: 8,
+    marginBottom: 4,
   },
   input: {
     borderWidth: 1,
-    borderColor: "#e1dad3",
-    borderRadius: 10,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
+    borderColor: "#E2E8F0",
+    borderRadius: 14,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
     marginBottom: 12,
-    backgroundColor: "#faf9f7",
+    backgroundColor: "#F8FAFC",
+    color: "#0F172A",
   },
   textArea: {
-    height: 90,
+    minHeight: 92,
     textAlignVertical: "top",
   },
-  button: {
-    backgroundColor: "#0f766e",
-    borderRadius: 12,
-    paddingVertical: 12,
-    alignItems: "center",
+  error: {
+    color: "#DC2626",
     marginTop: 4,
+    marginBottom: 10,
+    fontWeight: "700",
   },
-  buttonPressed: {
-    opacity: 0.9,
-  },
-  buttonDisabled: {
-    opacity: 0.6,
+  button: {
+    backgroundColor: BLUE,
+    borderRadius: 14,
+    paddingVertical: 14,
+    alignItems: "center",
+    marginTop: 6,
   },
   buttonText: {
-    color: "#fff",
-    fontWeight: "600",
+    color: "#FFFFFF",
+    fontWeight: "800",
     fontSize: 16,
-  },
-  error: {
-    color: "#b91c1c",
-    marginBottom: 8,
   },
 });

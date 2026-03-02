@@ -26,24 +26,20 @@ import { auth } from "../../lib/firebase";
 import { getUserProfile } from "../../lib/profile";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+const BLUE = "#1D4ED8";
+
 const statusLabel: Record<string, string> = {
-  posted: "Posted",
-  accepted: "Accepted",
+  posted: "Open",
+  accepted: "Filled",
   in_progress: "In progress",
   completed: "Completed",
   cancelled: "Cancelled",
 };
 
 const formatDateTime = (iso: string) => {
-  if (!iso) {
-    return "Unknown date";
-  }
-
+  if (!iso) return "";
   const value = new Date(iso);
-  if (Number.isNaN(value.getTime())) {
-    return "Unknown date";
-  }
-
+  if (Number.isNaN(value.getTime())) return "";
   return value.toLocaleString("en-IE", {
     day: "2-digit",
     month: "short",
@@ -61,15 +57,21 @@ export default function HomeScreen() {
   const [shifts, setShifts] = useState<Shift[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+
   const [actionShiftId, setActionShiftId] = useState<string | null>(null);
   const [appliedShiftIds, setAppliedShiftIds] = useState<Set<string>>(
     new Set(),
   );
+
   const [payouts, setPayouts] = useState<PayoutItem[]>([]);
   const [error, setError] = useState<string | null>(null);
+
   const [connectLoading, setConnectLoading] = useState(false);
   const [connectStatus, setConnectStatus] =
     useState<ConnectAccountStatus | null>(null);
+
+  const isWorker = profile?.role === "worker";
+  const isBusiness = profile?.role === "business";
 
   const loadDashboard = useCallback(
     async (silent: boolean) => {
@@ -79,9 +81,7 @@ export default function HomeScreen() {
         return;
       }
 
-      if (!silent) {
-        setLoading(true);
-      }
+      if (!silent) setLoading(true);
 
       setError(null);
       try {
@@ -91,6 +91,8 @@ export default function HomeScreen() {
         const role = profileData?.role;
         if (!role) {
           setShifts([]);
+          setPayouts([]);
+          setConnectStatus(null);
           return;
         }
 
@@ -101,6 +103,7 @@ export default function HomeScreen() {
             getPayoutsForWorker(),
             getConnectAccountStatus(),
           ]);
+
           setShifts(openShifts);
           setAppliedShiftIds(new Set(myApps.map((a) => a.shiftId)));
           setPayouts(myPayouts);
@@ -118,6 +121,7 @@ export default function HomeScreen() {
                 new Date(a.createdAt).getTime(),
             ),
         );
+
         setPayouts([]);
         setConnectStatus(null);
       } catch {
@@ -177,7 +181,7 @@ export default function HomeScreen() {
     } catch (err: unknown) {
       const message =
         err && typeof err === "object" && "message" in err
-          ? String(err.message)
+          ? String((err as { message: string }).message)
           : "Unable to apply for this shift right now.";
       Alert.alert("Unable to apply", message);
     } finally {
@@ -185,30 +189,29 @@ export default function HomeScreen() {
     }
   };
 
-  const isWorker = profile?.role === "worker";
-  const isBusiness = profile?.role === "business";
+  const headerTitle = isBusiness ? "Business Dashboard" : "Worker Dashboard";
+  const headerSubtitle = `Welcome, ${user?.displayName ?? "there"}!`;
 
-  const summary = useMemo(() => {
-    if (isWorker) {
-      return `${shifts.length} open shifts available`;
-    }
-    if (isBusiness) {
-      const posted = shifts.filter((shift) => shift.status === "posted").length;
-      return `${posted} active postings`;
-    }
-    return "Complete onboarding to continue";
-  }, [isBusiness, isWorker, shifts]);
+  const activePostingCount = useMemo(() => {
+    if (!isBusiness) return 0;
+    return shifts.filter((s) => s.status === "posted").length;
+  }, [isBusiness, shifts]);
+
+  const openShiftCount = useMemo(() => {
+    if (!isWorker) return 0;
+    return shifts.length;
+  }, [isWorker, shifts]);
 
   if (loading) {
     return (
       <View style={styles.loading}>
-        <ActivityIndicator size="large" color="#0f766e" />
+        <ActivityIndicator size="large" color={BLUE} />
       </View>
     );
   }
 
   return (
-    <SafeAreaView style={{ flex: 1 }}>
+    <SafeAreaView style={styles.safe}>
       <ScrollView
         style={styles.container}
         contentContainerStyle={styles.content}
@@ -217,23 +220,43 @@ export default function HomeScreen() {
         }
       >
         <View style={styles.card}>
-          <Text style={styles.title}>
-            {isBusiness ? "Business Dashboard" : "Worker Dashboard"}
-          </Text>
-          <Text style={styles.subtitle}>
-            Welcome, {user?.displayName ?? "there"}!
-          </Text>
-          <Text style={styles.summary}>{summary}</Text>
+          <Text style={styles.title}>{headerTitle}</Text>
+          <Text style={styles.subtitle}>{headerSubtitle}</Text>
+
+          <View style={styles.kpiRow}>
+            <View style={styles.kpiCard}>
+              <Text style={styles.kpiLabel}>
+                {isBusiness ? "Active postings" : "Open shifts available"}
+              </Text>
+              <Text style={styles.kpiValue}>
+                {isBusiness ? activePostingCount : openShiftCount}
+              </Text>
+            </View>
+
+            <View style={styles.kpiCard}>
+              <Text style={styles.kpiLabel}>
+                {isBusiness ? "Recent shifts" : "Recent payouts"}
+              </Text>
+              <Text style={styles.kpiValue}>
+                {isBusiness
+                  ? String(Math.min(shifts.length, 12))
+                  : String(Math.min(payouts.length, 10))}
+              </Text>
+            </View>
+          </View>
 
           {error ? <Text style={styles.error}>{error}</Text> : null}
 
           {!profile?.role ? (
-            <View>
+            <View style={styles.section}>
               <Text style={styles.body}>
                 Your account type is not set yet. Finish setup to continue.
               </Text>
               <Pressable
-                style={styles.primaryButton}
+                style={({ pressed }) => [
+                  styles.primaryButton,
+                  pressed && { opacity: 0.95 },
+                ]}
                 onPress={() => router.replace("/(onboarding)/role")}
               >
                 <Text style={styles.primaryButtonText}>Complete setup</Text>
@@ -242,133 +265,126 @@ export default function HomeScreen() {
           ) : null}
 
           {isWorker ? (
-            <View>
-              <View style={styles.row}>
-                <Pressable
-                  style={styles.primaryButton}
-                  onPress={() => router.push("/(app)/shifts")}
-                >
-                  <Text style={styles.primaryButtonText}>
-                    Browse all shifts
-                  </Text>
-                </Pressable>
-                <Pressable
-                  style={styles.secondaryButton}
-                  onPress={() => router.push("/(app)/calendar")}
-                >
-                  <Text style={styles.secondaryButtonText}>Calendar</Text>
-                </Pressable>
-              </View>
+            <View style={styles.section}>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.primaryButton,
+                  pressed && { opacity: 0.95 },
+                ]}
+                onPress={() => router.push("/(app)/shifts")}
+              >
+                <Text style={styles.primaryButtonText}>Browse all shifts</Text>
+              </Pressable>
+
+              <Pressable
+                style={({ pressed }) => [
+                  styles.secondaryButton,
+                  pressed && { opacity: 0.95 },
+                ]}
+                onPress={() => router.push("/(app)/calendar")}
+              >
+                <Text style={styles.secondaryButtonText}>Calendar</Text>
+              </Pressable>
 
               {!connectStatus?.detailsSubmitted ? (
-                <View style={styles.paymentAccountCard}>
-                  {connectStatus?.hasAccount ? (
-                    <>
-                      <Text style={styles.paymentAccountTitle}>
-                        Complete your payment setup
-                      </Text>
-                      <Text style={styles.paymentAccountSub}>
-                        You started setup but did not finish. Complete it to
-                        receive payouts.
-                      </Text>
-                      <Pressable
-                        style={[
-                          styles.connectButton,
-                          connectLoading && styles.connectButtonDisabled,
-                        ]}
-                        onPress={handleSetUpPaymentAccount}
-                        disabled={connectLoading}
-                      >
-                        <Text style={styles.connectButtonText}>
-                          {connectLoading ? "Opening..." : "Complete setup"}
-                        </Text>
-                      </Pressable>
-                    </>
-                  ) : (
-                    <>
-                      <Text style={styles.paymentAccountTitle}>
-                        Receive payouts
-                      </Text>
-                      <Text style={styles.paymentAccountSub}>
-                        Set up your payment account to get paid for completed
-                        shifts.
-                      </Text>
-                      <Pressable
-                        style={[
-                          styles.connectButton,
-                          connectLoading && styles.connectButtonDisabled,
-                        ]}
-                        onPress={handleSetUpPaymentAccount}
-                        disabled={connectLoading}
-                      >
-                        <Text style={styles.connectButtonText}>
-                          {connectLoading
-                            ? "Opening..."
-                            : "Set up payment account"}
-                        </Text>
-                      </Pressable>
-                    </>
-                  )}
+                <View style={styles.softCard}>
+                  <Text style={styles.softTitle}>
+                    {connectStatus?.hasAccount
+                      ? "Complete your payment setup"
+                      : "Receive payouts"}
+                  </Text>
+                  <Text style={styles.softText}>
+                    {connectStatus?.hasAccount
+                      ? "You started setup but did not finish. Complete it to receive payouts."
+                      : "Set up your payment account to get paid for completed shifts."}
+                  </Text>
+                  <Pressable
+                    style={({ pressed }) => [
+                      styles.softButton,
+                      pressed && { opacity: 0.95 },
+                      connectLoading && { opacity: 0.6 },
+                    ]}
+                    onPress={handleSetUpPaymentAccount}
+                    disabled={connectLoading}
+                  >
+                    <Text style={styles.softButtonText}>
+                      {connectLoading
+                        ? "Opening..."
+                        : connectStatus?.hasAccount
+                          ? "Complete setup"
+                          : "Set up payment account"}
+                    </Text>
+                  </Pressable>
                 </View>
               ) : null}
 
               <Text style={styles.sectionTitle}>Jobs available to take</Text>
+
               {shifts.length === 0 ? (
                 <Text style={styles.empty}>No open shifts right now.</Text>
               ) : (
-                shifts.slice(0, 12).map((shift) => (
-                  <View key={shift.id} style={styles.shiftCard}>
-                    <Text style={styles.shiftTitle}>{shift.title}</Text>
-                    <Text style={styles.shiftMeta}>{shift.businessName}</Text>
-                    <Text style={styles.shiftMeta}>{shift.location}</Text>
-                    <Text style={styles.shiftMeta}>
-                      {formatDateTime(shift.startTime)}
-                    </Text>
-                    <Text style={styles.shiftRate}>
-                      EUR {shift.hourlyRate}/hr
-                    </Text>
-                    <Pressable
-                      style={[
-                        styles.acceptButton,
-                        (actionShiftId === shift.id ||
-                          appliedShiftIds.has(shift.id)) &&
-                          styles.acceptButtonDisabled,
-                      ]}
-                      onPress={() => handleApplyForShift(shift.id)}
-                      disabled={
-                        actionShiftId === shift.id ||
-                        appliedShiftIds.has(shift.id)
-                      }
-                    >
-                      <Text style={styles.acceptButtonText}>
-                        {actionShiftId === shift.id
-                          ? "Applying..."
-                          : appliedShiftIds.has(shift.id)
-                            ? "Applied"
-                            : "Apply for shift"}
+                shifts.slice(0, 12).map((shift) => {
+                  const disabled =
+                    actionShiftId === shift.id || appliedShiftIds.has(shift.id);
+
+                  return (
+                    <View key={shift.id} style={styles.itemCard}>
+                      <View style={styles.itemTopRow}>
+                        <Text style={styles.itemTitle} numberOfLines={1}>
+                          {shift.title}
+                        </Text>
+                        <Text
+                          style={styles.rate}
+                        >{`€${shift.hourlyRate}/hr`}</Text>
+                      </View>
+
+                      <Text style={styles.meta} numberOfLines={1}>
+                        {shift.businessName}
                       </Text>
-                    </Pressable>
-                  </View>
-                ))
+                      <Text style={styles.meta} numberOfLines={1}>
+                        {shift.location}
+                      </Text>
+                      <Text style={styles.meta}>
+                        {formatDateTime(shift.startTime)}
+                      </Text>
+
+                      <Pressable
+                        style={({ pressed }) => [
+                          styles.applyButton,
+                          pressed && !disabled && { opacity: 0.95 },
+                          disabled && { opacity: 0.6 },
+                        ]}
+                        onPress={() => handleApplyForShift(shift.id)}
+                        disabled={disabled}
+                      >
+                        <Text style={styles.applyButtonText}>
+                          {actionShiftId === shift.id
+                            ? "Applying..."
+                            : appliedShiftIds.has(shift.id)
+                              ? "Applied"
+                              : "Apply for shift"}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  );
+                })
               )}
 
               {payouts.length > 0 ? (
                 <>
                   <Text style={styles.sectionTitle}>Recent earnings</Text>
                   {payouts.slice(0, 10).map((p) => (
-                    <View key={p.id} style={styles.earningsCard}>
-                      <Text style={styles.earningsTitle}>
+                    <View key={p.id} style={styles.earnCard}>
+                      <Text style={styles.earnTitle} numberOfLines={1}>
                         {p.shiftTitle || "Shift"}
                       </Text>
-                      <View style={styles.earningsRow}>
-                        <Text style={styles.earningsAmount}>
+                      <View style={styles.earnRow}>
+                        <Text style={styles.earnAmount}>
                           €{(p.amount / 100).toFixed(2)}
                         </Text>
                         <Text
                           style={
-                            p.status === "paid"
-                              ? styles.earningsPaid
-                              : styles.earningsPending
+                            p.status === "paid" ? styles.paid : styles.pending
                           }
                         >
                           {p.status === "paid" ? "Paid" : "Pending"}
@@ -382,51 +398,66 @@ export default function HomeScreen() {
           ) : null}
 
           {isBusiness ? (
-            <View>
-              <View style={styles.row}>
-                <Pressable
-                  style={styles.primaryButton}
-                  onPress={() => router.push("/(app)/post-shift")}
-                >
-                  <Text style={styles.primaryButtonText}>Post new shift</Text>
-                </Pressable>
-                <Pressable
-                  style={styles.secondaryButton}
-                  onPress={() => router.push("/(app)/business-shifts")}
-                >
-                  <Text style={styles.secondaryButtonText}>Your Shifts</Text>
-                </Pressable>
-              </View>
+            <View style={styles.section}>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.primaryButton,
+                  pressed && { opacity: 0.95 },
+                ]}
+                onPress={() => router.push("/(app)/post-shift")}
+              >
+                <Text style={styles.primaryButtonText}>Post new shift</Text>
+              </Pressable>
+
+              <Pressable
+                style={({ pressed }) => [
+                  styles.secondaryButton,
+                  pressed && { opacity: 0.95 },
+                ]}
+                onPress={() => router.push("/(app)/business-shifts")}
+              >
+                <Text style={styles.secondaryButtonText}>Your Shifts</Text>
+              </Pressable>
 
               <Text style={styles.sectionTitle}>Your recent shifts</Text>
+
               {shifts.length === 0 ? (
-                <Text style={styles.empty}>
-                  You have not posted shifts yet.
-                </Text>
+                <Text style={styles.empty}>You have not posted shifts yet.</Text>
               ) : (
                 shifts.slice(0, 12).map((shift) => (
-                  <View key={shift.id} style={styles.shiftCard}>
-                    <View style={styles.shiftHeader}>
-                      <Text style={styles.shiftTitle}>{shift.title}</Text>
-                      <Text style={styles.statusChip}>
+                  <View key={shift.id} style={styles.itemCard}>
+                    <View style={styles.itemTopRow}>
+                      <Text style={styles.itemTitle} numberOfLines={1}>
+                        {shift.title}
+                      </Text>
+                      <Text style={styles.chip}>
                         {statusLabel[shift.status] ?? shift.status}
                       </Text>
                     </View>
-                    <Text style={styles.shiftMeta}>{shift.location}</Text>
-                    <Text style={styles.shiftMeta}>
-                      Start – End: {formatDateTime(shift.startTime)} –{" "}
-                      {formatDateTime(shift.endTime)}
+
+                    <Text style={styles.meta} numberOfLines={1}>
+                      {shift.location}
                     </Text>
-                    <Text style={styles.shiftRate}>
-                      EUR {shift.hourlyRate}/hr
+                    <Text style={styles.meta}>
+                      {formatDateTime(shift.startTime)}
+                      {shift.endTime
+                        ? ` • ${formatDateTime(shift.endTime)}`
+                        : ""}
                     </Text>
+                    <Text style={styles.rate}>{`€${shift.hourlyRate}/hr`}</Text>
                   </View>
                 ))
               )}
             </View>
           ) : null}
 
-          <Pressable style={styles.logoutButton} onPress={handleLogout}>
+          <Pressable
+            style={({ pressed }) => [
+              styles.logoutButton,
+              pressed && { opacity: 0.95 },
+            ]}
+            onPress={handleLogout}
+          >
             <Text style={styles.logoutText}>Log out</Text>
           </Pressable>
         </View>
@@ -436,214 +467,181 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: "#f7f4f1",
-  },
-  content: {
-    padding: 20,
-  },
+  safe: { flex: 1, backgroundColor: "#F6F8FC" },
+  container: { flex: 1, backgroundColor: "#F6F8FC" },
+  content: { padding: 20 },
+
   loading: {
     flex: 1,
     justifyContent: "center",
     alignItems: "center",
-    backgroundColor: "#f7f4f1",
+    backgroundColor: "#F6F8FC",
   },
+
   card: {
-    backgroundColor: "#ffffff",
-    borderRadius: 16,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 20,
     padding: 20,
     shadowColor: "#000",
-    shadowOpacity: 0.1,
-    shadowRadius: 10,
+    shadowOpacity: 0.08,
+    shadowRadius: 18,
     elevation: 4,
   },
+
   title: {
-    fontSize: 24,
-    fontWeight: "700",
-    color: "#1d1c1a",
+    fontSize: 26,
+    fontWeight: "900",
+    color: "#0F172A",
   },
   subtitle: {
     marginTop: 6,
-    color: "#5b554f",
-  },
-  summary: {
-    marginTop: 8,
-    color: "#0f766e",
-    fontWeight: "600",
-  },
-  body: {
-    marginTop: 14,
-    marginBottom: 12,
-    color: "#5b554f",
-    lineHeight: 20,
-  },
-  error: {
-    marginTop: 12,
-    color: "#b91c1c",
-  },
-  row: {
-    marginTop: 16,
-  },
-  primaryButton: {
-    backgroundColor: "#0f766e",
-    borderRadius: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    alignItems: "center",
-    marginBottom: 10,
-  },
-  primaryButtonText: {
-    color: "#ffffff",
-    fontWeight: "600",
-  },
-  secondaryButton: {
-    borderWidth: 1,
-    borderColor: "#0f766e",
-    borderRadius: 12,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    alignItems: "center",
-  },
-  secondaryButtonText: {
-    color: "#0f766e",
-    fontWeight: "600",
-  },
-  paymentAccountCard: {
-    marginTop: 16,
-    padding: 14,
-    borderRadius: 12,
-    backgroundColor: "#f0fdf4",
-    borderWidth: 1,
-    borderColor: "#bbf7d0",
-  },
-  paymentAccountTitle: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: "#1d1c1a",
-  },
-  paymentAccountSub: {
-    marginTop: 6,
+    color: "#475569",
     fontSize: 14,
-    color: "#5b554f",
-    lineHeight: 20,
   },
-  connectButton: {
-    marginTop: 12,
-    backgroundColor: "#0f766e",
-    borderRadius: 10,
-    paddingVertical: 10,
-    alignItems: "center",
-  },
-  connectButtonDisabled: {
-    opacity: 0.6,
-  },
-  connectButtonText: {
-    color: "#fff",
-    fontWeight: "600",
-  },
-  sectionTitle: {
-    marginTop: 20,
-    marginBottom: 10,
-    fontSize: 18,
-    fontWeight: "700",
-    color: "#1d1c1a",
-  },
-  empty: {
-    color: "#5b554f",
-    marginBottom: 8,
-  },
-  shiftCard: {
-    borderWidth: 1,
-    borderColor: "#ece6df",
-    borderRadius: 12,
-    padding: 12,
-    marginBottom: 10,
-    backgroundColor: "#faf9f7",
-  },
-  shiftHeader: {
+
+  kpiRow: {
+    marginTop: 14,
     flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
+    gap: 12,
   },
-  shiftTitle: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: "#1d1c1a",
+  kpiCard: {
     flex: 1,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    backgroundColor: "#F8FAFC",
+    borderRadius: 16,
+    padding: 14,
   },
-  statusChip: {
-    marginLeft: 8,
-    color: "#0f766e",
-    fontWeight: "600",
+  kpiLabel: {
+    color: "#64748B",
+    fontWeight: "800",
     fontSize: 12,
   },
-  shiftMeta: {
-    marginTop: 4,
-    color: "#5b554f",
-  },
-  shiftRate: {
-    marginTop: 8,
-    fontWeight: "700",
-    color: "#1d1c1a",
-  },
-  acceptButton: {
-    marginTop: 10,
-    backgroundColor: "#0f766e",
-    borderRadius: 10,
-    paddingVertical: 10,
-    alignItems: "center",
-  },
-  acceptButtonDisabled: {
-    opacity: 0.6,
-  },
-  acceptButtonText: {
-    color: "#ffffff",
-    fontWeight: "600",
-  },
-  earningsCard: {
-    borderWidth: 1,
-    borderColor: "#ece6df",
-    borderRadius: 12,
-    padding: 12,
-    marginBottom: 10,
-    backgroundColor: "#f0fdf4",
-  },
-  earningsTitle: {
-    fontSize: 15,
-    fontWeight: "600",
-    color: "#1d1c1a",
-  },
-  earningsRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
+  kpiValue: {
     marginTop: 6,
+    fontSize: 20,
+    fontWeight: "900",
+    color: "#0F172A",
   },
-  earningsAmount: {
-    fontSize: 17,
-    fontWeight: "700",
-    color: "#0f766e",
+
+  section: { marginTop: 16 },
+  body: { color: "#475569", lineHeight: 20, marginBottom: 12 },
+  error: { marginTop: 10, color: "#DC2626", fontWeight: "800" },
+
+  primaryButton: {
+    backgroundColor: BLUE,
+    borderRadius: 14,
+    paddingVertical: 14,
+    alignItems: "center",
+    marginBottom: 10,
   },
-  earningsPaid: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: "#15803d",
+  primaryButtonText: { color: "#FFFFFF", fontWeight: "900", fontSize: 16 },
+
+  secondaryButton: {
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+    backgroundColor: "#FFFFFF",
+    borderRadius: 14,
+    paddingVertical: 14,
+    alignItems: "center",
   },
-  earningsPending: {
-    fontSize: 13,
-    fontWeight: "600",
-    color: "#b45309",
+  secondaryButtonText: { color: "#0F172A", fontWeight: "900", fontSize: 16 },
+
+  softCard: {
+    marginTop: 16,
+    borderWidth: 1,
+    borderColor: "#DBEAFE",
+    backgroundColor: "#EFF6FF",
+    borderRadius: 16,
+    padding: 14,
   },
-  logoutButton: {
-    marginTop: 18,
-    backgroundColor: "#ef4444",
+  softTitle: { fontSize: 16, fontWeight: "900", color: "#0F172A" },
+  softText: { marginTop: 6, color: "#475569", lineHeight: 20 },
+  softButton: {
+    marginTop: 12,
+    backgroundColor: "#0F172A",
     borderRadius: 12,
     paddingVertical: 12,
     alignItems: "center",
   },
-  logoutText: {
-    color: "#ffffff",
-    fontWeight: "600",
+  softButtonText: { color: "#FFFFFF", fontWeight: "900" },
+
+  sectionTitle: {
+    marginTop: 18,
+    marginBottom: 10,
+    fontSize: 18,
+    fontWeight: "900",
+    color: "#0F172A",
   },
+  empty: { color: "#64748B", fontWeight: "700" },
+
+  itemCard: {
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    backgroundColor: "#F8FAFC",
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 10,
+  },
+  itemTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  itemTitle: {
+    flex: 1,
+    fontSize: 16,
+    fontWeight: "900",
+    color: "#0F172A",
+  },
+  meta: { marginTop: 4, color: "#475569", fontWeight: "700" },
+  rate: { marginTop: 8, color: "#0F172A", fontWeight: "900" },
+
+  chip: {
+    fontSize: 12,
+    fontWeight: "900",
+    color: BLUE,
+    backgroundColor: "#E0E7FF",
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 999,
+  },
+
+  applyButton: {
+    marginTop: 12,
+    backgroundColor: BLUE,
+    borderRadius: 14,
+    paddingVertical: 12,
+    alignItems: "center",
+  },
+  applyButtonText: { color: "#FFFFFF", fontWeight: "900" },
+
+  earnCard: {
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 10,
+  },
+  earnTitle: { fontWeight: "900", color: "#0F172A" },
+  earnRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    marginTop: 8,
+  },
+  earnAmount: { fontSize: 16, fontWeight: "900", color: "#0F172A" },
+  paid: { fontWeight: "900", color: "#16A34A" },
+  pending: { fontWeight: "900", color: "#F59E0B" },
+
+  logoutButton: {
+    marginTop: 18,
+    backgroundColor: "#EF4444",
+    borderRadius: 14,
+    paddingVertical: 14,
+    alignItems: "center",
+  },
+  logoutText: { color: "#FFFFFF", fontWeight: "900", fontSize: 16 },
 });

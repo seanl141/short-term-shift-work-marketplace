@@ -5,6 +5,8 @@ import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "../../lib/firebase";
 import { getUserRole } from "../../lib/profile";
 
+const BLUE = "#1D4ED8";
+
 export default function OnboardingLayout() {
   const router = useRouter();
   const [checking, setChecking] = useState(true);
@@ -43,7 +45,7 @@ export default function OnboardingLayout() {
   if (checking) {
     return (
       <View style={styles.container}>
-        <ActivityIndicator size="large" />
+        <ActivityIndicator size="large" color={BLUE} />
       </View>
     );
   }
