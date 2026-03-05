@@ -47,6 +47,7 @@ Callables (region `europe-west2`) used by the app:
 - **Shifts**: `createShift`, `getShifts`, `getCalendarShifts`
 - **Applications** (worker applies, business accepts/rejects): `createApplication`, `getApplicationsForBusiness`, `getMyApplications`, `acceptApplication`, `rejectApplication`
 - **Completion & payment**: `completeShift` (captures PaymentIntent, creates payout, optionally transfers to worker)
+- **Ratings**: `rateWorkerForShift` (business rates worker for completed shift), `getRatingsForShifts` (business gets ratings for shift IDs)
 - **Connect & payouts**: `createConnectOnboardingLink`, `getConnectAccountStatus`, `getPayoutsForWorker`
 - **Legacy**: `acceptShift` (direct worker accept without application flow)
 - **Other**: `geocode`, `createPaymentIntent`
@@ -113,6 +114,11 @@ Workers **apply** for shifts; businesses **accept** or **reject** applications. 
 - **acceptApplication** – Business accepts one application: assigns worker to shift, rejects other pending applications for that shift, creates PaymentIntent (`capture_method: manual`, amount = duration × hourly rate), stores `paymentIntentId` and `paymentAmountCents` on the shift, returns `clientSecret` (and `paymentIntentId`, `amountCents`). App then presents Stripe Payment Sheet to confirm.
 - **rejectApplication** – Business rejects an application. Input: `{ applicationId }`.
 - **completeShift** – Business marks shift completed: captures the PaymentIntent, sets shift status to `completed`, creates a payout record, and (if `STRIPE_PAYOUTS_ENABLED=true` and worker has `stripeAccountId`) transfers to the worker’s Connect account. Input: `{ shiftId }`.
+
+### Rating System
+
+- **rateWorkerForShift** – Business rates the worker for a completed shift. Caller must be the shift owner; shift must be `completed` with an `assignedWorkerId`. One rating per shift (returns `already-exists` if the shift was already rated). Input: `{ shiftId, rating, comment? }` where `rating` is 1–5; `comment` is optional (trimmed, max 500 chars). Writes to Firestore collection `ratings`.
+- **getRatingsForShifts** – Returns ratings for the given `shiftIds` that belong to the current user’s business. Used by the Business Dashboard to show “Rated X/5” or “Rate worker” per completed shift. Input: `{ shiftIds: string[] }`. Batches queries (Firestore `in` limit 10) when many IDs are passed.
 
 ### Connect & Payouts
 
