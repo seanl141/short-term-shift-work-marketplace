@@ -1,5 +1,7 @@
 import { initializeApp } from "firebase-admin/app";
 import { setGlobalOptions } from "firebase-functions/v2";
+import * as dotenv from "dotenv";
+dotenv.config();
 
 initializeApp();
 setGlobalOptions({ region: "europe-west2" });
@@ -22,3 +24,7 @@ export { markPayoutPaid } from "./payments/markPayoutPaid";
 export { issuePayoutToWorker } from "./payments/issuePayoutToWorker";
 export { getPayoutsForWorker } from "./payments/getPayoutsForWorker";
 export { getCalendarShifts } from "./shifts/getCalendarShifts"
+export { googleAuthStart } from "./google/googleAuthStart";
+export { googleOAuthCallback } from "./google/googleOAuthCallback";
+export { rateWorkerForShift } from "./ratings/rateWorkerForShift";
+export { getRatingsForShifts } from "./ratings/getRatingsForShifts";

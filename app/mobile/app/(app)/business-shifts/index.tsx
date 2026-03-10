@@ -2,22 +2,30 @@ import { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useStripe } from "@stripe/stripe-react-native";
-import type { Shift, ShiftApplication, UserProfile } from "@shiftmarketplace/shared";
+import type {
+  Shift,
+  ShiftApplication,
+  ShiftRating,
+  UserProfile,
+} from "@shiftmarketplace/shared";
 import {
   acceptApplication,
   getApplicationsForBusiness,
   rejectApplication,
 } from "../../../api/applications";
+import { rateWorkerForShift, getRatingsForShifts } from "../../../api/ratings";
 import { completeShift, getShifts } from "../../../api/shifts";
 import { auth } from "../../../lib/firebase";
 import { getUserProfile } from "../../../lib/profile";
@@ -80,7 +88,19 @@ export default function BusinessShiftsScreen() {
   const [applications, setApplications] = useState<ShiftApplication[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-
+  const [actionApplicationId, setActionApplicationId] = useState<string | null>(
+    null,
+  );
+  const [completingShiftId, setCompletingShiftId] = useState<string | null>(
+    null,
+  );
+  const [ratingsByShiftId, setRatingsByShiftId] = useState<
+    Record<string, ShiftRating>
+  >({});
+  const [ratingModalShift, setRatingModalShift] = useState<Shift | null>(null);
+  const [ratingStars, setRatingStars] = useState(5);
+  const [ratingComment, setRatingComment] = useState("");
+  const [submittingRating, setSubmittingRating] = useState(false);
   const [activeFilter, setActiveFilter] = useState<FilterTab>("all");
 
   const [actionApplicationId, setActionApplicationId] = useState<string | null>(null);
@@ -108,10 +128,25 @@ export default function BusinessShiftsScreen() {
           getShifts({ limit: 200 }),
           getApplicationsForBusiness(),
         ]);
-
+        const myShifts = allShifts.filter((s) => s.businessId === uid);
         setProfile(profileData);
-        setShifts(allShifts.filter((s) => s.businessId === uid));
+        setShifts(myShifts);
         setApplications(apps);
+        const completedIds = myShifts
+          .filter((s) => s.status === "completed")
+          .map((s) => s.id);
+        if (completedIds.length > 0) {
+          try {
+            const ratings = await getRatingsForShifts(completedIds);
+            const byShift: Record<string, ShiftRating> = {};
+            for (const r of ratings) byShift[r.shiftId] = r;
+            setRatingsByShiftId(byShift);
+          } catch {
+            setRatingsByShiftId((prev) => prev);
+          }
+        } else {
+          setRatingsByShiftId({});
+        }
       } catch {
         Alert.alert("Error", "Unable to load shifts and applications.");
       } finally {
@@ -242,14 +277,17 @@ export default function BusinessShiftsScreen() {
     async (shiftId: string) => {
       setCompletingShiftId(shiftId);
       try {
-        await completeShift({ shiftId });
-        Alert.alert(
-          "Shift completed",
-          "Payment has been captured and the worker payout has been recorded.",
-        );
+        const result = await completeShift({ shiftId });
+        const message =
+          result?.message ?? "Payment has been captured and the worker payout has been recorded.";
+        Alert.alert("Shift completed", message);
         await load(false);
       } catch (err: unknown) {
-        Alert.alert("Error", getCallableErrorMessage(err, "Failed to complete shift."));
+        const msg = getCallableErrorMessage(
+          err,
+          "Shift completed but payout is processing (may take a short while).",
+        );
+        Alert.alert("Error", msg);
       } finally {
         setCompletingShiftId(null);
       }
@@ -257,8 +295,58 @@ export default function BusinessShiftsScreen() {
     [load],
   );
 
-  // Guard: only business users
-  if (profile?.role && profile.role !== "business") {
+  const handleReject = useCallback(
+    async (applicationId: string) => {
+      setActionApplicationId(applicationId);
+      try {
+        await rejectApplication({ applicationId });
+        Alert.alert("Rejected", "Application rejected.");
+        await load(false);
+      } catch (err: unknown) {
+        const msg = getCallableErrorMessage(err, "Failed to reject.");
+        Alert.alert("Error", msg);
+      } finally {
+        setActionApplicationId(null);
+      }
+    },
+    [load],
+  );
+
+  const openRateModal = useCallback((shift: Shift) => {
+    setRatingModalShift(shift);
+    setRatingStars(5);
+    setRatingComment("");
+  }, []);
+
+  const closeRateModal = useCallback(() => {
+    setRatingModalShift(null);
+    setRatingComment("");
+  }, []);
+
+  const handleSubmitRating = useCallback(
+    async () => {
+      if (!ratingModalShift) return;
+      setSubmittingRating(true);
+      try {
+        await rateWorkerForShift({
+          shiftId: ratingModalShift.id,
+          rating: ratingStars,
+          comment: ratingComment.trim() || undefined,
+        });
+        Alert.alert("Thanks", "Your rating has been submitted.");
+        closeRateModal();
+        await load(false);
+      } catch (err: unknown) {
+        const msg = getCallableErrorMessage(err, "Failed to submit rating.");
+        Alert.alert("Error", msg);
+      } finally {
+        setSubmittingRating(false);
+      }
+    },
+    [ratingModalShift, ratingStars, ratingComment, closeRateModal, load],
+  );
+
+  if (profile?.role !== "business") {
     return (
       <SafeAreaView style={styles.safe}>
         <View style={styles.center}>
@@ -568,28 +656,122 @@ export default function BusinessShiftsScreen() {
                 </Text>
               </View>
             ) : (
-              filteredCompleted.map((shift) => (
-                <View key={shift.id} style={styles.card}>
-                  <View style={styles.cardTop}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.cardTitle} numberOfLines={1}>
-                        {shift.title}
-                      </Text>
-                      {renderShiftMeta(shift)}
-                      <Text style={styles.workerLine} numberOfLines={1}>
-                        Worker: {shift.assignedWorkerName ?? "—"}
-                      </Text>
+              completedShifts.map((shift) => {
+                const existingRating = ratingsByShiftId[shift.id];
+                return (
+                  <View key={shift.id} style={styles.shiftCard}>
+                    <View style={styles.shiftHeader}>
+                      <Text style={styles.shiftTitle}>{shift.title}</Text>
+                      <View style={[styles.badge, styles.badgeCompleted]}>
+                        <Text style={styles.badgeText}>
+                          {statusLabel[shift.status] ?? shift.status}
+                        </Text>
+                      </View>
                     </View>
-                    {renderStatusChip(shift.status)}
+                    <Text style={styles.shiftMeta}>{shift.location}</Text>
+                    <Text style={styles.shiftMeta}>
+                      Start – End: {formatDateTime(shift.startTime)} –{" "}
+                      {formatDateTime(shift.endTime)}
+                    </Text>
+                    <Text style={styles.shiftMeta}>
+                      Completed · Worker: {shift.assignedWorkerName ?? "—"}
+                    </Text>
+                    <Text style={styles.shiftRate}>
+                      EUR {shift.hourlyRate}/hr
+                    </Text>
+                    {existingRating ? (
+                      <View style={styles.ratedRow}>
+                        <Ionicons name="star" size={16} color="#0f766e" />
+                        <Text style={styles.ratedText}>
+                          Rated {existingRating.rating}/5
+                          {existingRating.comment
+                            ? ` · "${existingRating.comment}"`
+                            : ""}
+                        </Text>
+                      </View>
+                    ) : (
+                      <Pressable
+                        style={styles.rateBtn}
+                        onPress={() => openRateModal(shift)}
+                      >
+                        <Ionicons name="star-outline" size={18} color="#fff" />
+                        <Text style={styles.rateBtnText}>Rate worker</Text>
+                      </Pressable>
+                    )}
                   </View>
-                </View>
-              ))
+                );
+              })
             )}
           </View>
         ) : null}
 
         <View style={{ height: 20 }} />
       </ScrollView>
+
+      <Modal
+        visible={ratingModalShift !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={closeRateModal}
+      >
+        <Pressable
+          style={styles.modalOverlay}
+          onPress={closeRateModal}
+          accessibilityLabel="Close"
+        >
+          <Pressable
+            style={styles.ratingModal}
+            onPress={(e) => e.stopPropagation()}
+          >
+            <Text style={styles.ratingModalTitle}>Rate worker</Text>
+            {ratingModalShift ? (
+              <Text style={styles.ratingModalSub}>
+                {ratingModalShift.assignedWorkerName ?? "Worker"} ·{" "}
+                {ratingModalShift.title}
+              </Text>
+            ) : null}
+            <View style={styles.starsRow}>
+              {[1, 2, 3, 4, 5].map((n) => (
+                <Pressable
+                  key={n}
+                  onPress={() => setRatingStars(n)}
+                  style={styles.starBtn}
+                  accessibilityLabel={`${n} star${n > 1 ? "s" : ""}`}
+                >
+                  <Ionicons
+                    name={ratingStars >= n ? "star" : "star-outline"}
+                    size={36}
+                    color={ratingStars >= n ? "#0f766e" : "#9ca3af"}
+                  />
+                </Pressable>
+              ))}
+            </View>
+            <TextInput
+              style={styles.ratingCommentInput}
+              placeholder="Optional comment (e.g. punctual, great work)"
+              placeholderTextColor="#9ca3af"
+              value={ratingComment}
+              onChangeText={setRatingComment}
+              multiline
+              maxLength={500}
+            />
+            <View style={styles.ratingModalActions}>
+              <Pressable
+                style={[styles.rateSubmitBtn, submittingRating && styles.btnDisabled]}
+                onPress={handleSubmitRating}
+                disabled={submittingRating}
+              >
+                <Text style={styles.rateSubmitBtnText}>
+                  {submittingRating ? "Submitting..." : "Submit rating"}
+                </Text>
+              </Pressable>
+              <Pressable style={styles.rateCancelBtn} onPress={closeRateModal}>
+                <Text style={styles.rateCancelBtnText}>Cancel</Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -784,5 +966,109 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     alignItems: "center",
   },
-  primaryButtonText: { color: "#FFFFFF", fontWeight: "900", fontSize: 16 },
+  errorText: {
+    color: "#b91c1c",
+    fontSize: 16,
+  },
+  ratedRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginTop: 10,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: "#e5e7eb",
+  },
+  ratedText: {
+    fontSize: 14,
+    color: "#0f766e",
+    fontWeight: "600",
+  },
+  rateBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginTop: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    backgroundColor: "#0f766e",
+    borderRadius: 8,
+    alignSelf: "flex-start",
+  },
+  rateBtnText: {
+    color: "#fff",
+    fontWeight: "600",
+    fontSize: 14,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 24,
+  },
+  ratingModal: {
+    backgroundColor: "#fff",
+    borderRadius: 16,
+    padding: 20,
+    width: "100%",
+    maxWidth: 360,
+  },
+  ratingModalTitle: {
+    fontSize: 18,
+    fontWeight: "700",
+    color: "#111827",
+  },
+  ratingModalSub: {
+    fontSize: 14,
+    color: "#6b7280",
+    marginTop: 4,
+  },
+  starsRow: {
+    flexDirection: "row",
+    justifyContent: "center",
+    gap: 8,
+    marginTop: 20,
+  },
+  starBtn: {
+    padding: 4,
+  },
+  ratingCommentInput: {
+    borderWidth: 1,
+    borderColor: "#e5e7eb",
+    borderRadius: 8,
+    padding: 12,
+    marginTop: 16,
+    fontSize: 14,
+    color: "#111827",
+    minHeight: 80,
+    textAlignVertical: "top",
+  },
+  ratingModalActions: {
+    flexDirection: "row",
+    gap: 12,
+    marginTop: 20,
+  },
+  rateSubmitBtn: {
+    flex: 1,
+    backgroundColor: "#0f766e",
+    paddingVertical: 12,
+    borderRadius: 8,
+    alignItems: "center",
+  },
+  rateSubmitBtnText: {
+    color: "#fff",
+    fontWeight: "600",
+  },
+  rateCancelBtn: {
+    paddingVertical: 12,
+    paddingHorizontal: 16,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "#d1d5db",
+  },
+  rateCancelBtnText: {
+    color: "#6b7280",
+    fontWeight: "600",
+  },
 });

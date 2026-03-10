@@ -1,40 +1,69 @@
 # Short-Term Shift Work Marketplace
 
-A mobile app (React Native + Expo) for short-term shift work: **workers** browse and apply for shifts; **businesses** post shifts, review applications, accept or reject workers, and pay on completion via Stripe (manual capture + Connect transfers).
+A Mobile App for Short-Term Shift Work:
+
+- Workers browse and apply for shifts
+- Businesses post shifts, review applications, accept or reject workers, and pay on job completion via Stripe Connect
+- **Rating system**: Businesses can rate workers (1–5 stars, optional comment) after a shift is completed; ratings are stored in Firestore and shown in the Business Dashboard
+
+## Use of Scrum Framework
+
+- Our use of the scrum framework can be seen by viewing our [Team Kanban Board](https://gitlab.scss.tcd.ie/jzhao5/short-term-shift-work-marketplace/-/boards) created within this GitLab project.
+- We start with user stories, which are then transformed into product backlog items, which are split into tasks and further moved across the board depending on their status of completion.
+- We have split the duration of the project into 4 sprints which are tagged as [Milestones](https://gitlab.scss.tcd.ie/jzhao5/short-term-shift-work-marketplace/-/milestones).
+- Additionally, we have been taking notes including our meeting outcomes for each standup that we've had. This can be found at [/meeting-outcomes.md](https://gitlab.scss.tcd.ie/jzhao5/short-term-shift-work-marketplace/-/blob/main/meeting-outcomes.md?ref_type=heads).
 
 ## Project Structure
 
-- `app/mobile`: React Native + Expo App
-- `functions`: Firebase Cloud Functions (callables + Express for webhooks)
+- `app/mobile`: React Native + Expo App (Frontend)
+- `functions`: Firebase Cloud Functions (Backend - Deployed to Firebase)
 - `shared`: Shared TypeScript types
 - `firebase`: Firestore rules and indexes
+
+## Demo of Live Mobile App (Video)
+
+[YouTube Video](https://youtu.be/UamyJbFtAfk?si=nfhupIkN9Cn9uMx7) demonstrating the main features of our mobile app.
 
 ## Prerequisites
 
 Make sure you have:
 
-- Node.js (LTS recommended)
-- Android Studio installed (Android 15 & Android SDK 35)
-- Android Emulator created & running (Pixel 9 recommended)
-- Expo account
-- Access to the Expo organisation (group10-tcd-gdp)
+- [Node.js](https://nodejs.org/en) (LTS recommended)
+- [Java 17+](https://www.java.com/en/download/manual.jsp)
+- Gradle (comes with Android)
+- [Android Studio](https://developer.android.com/studio) installed (Android 15 & Android SDK 35)
+- [Android Emulator](https://docs.expo.dev/get-started/set-up-your-environment/?platform=android&device=simulated&mode=development-build&buildEnv=local) created & running (Pixel 9 recommended)
 
 ## Setup & Installation
 
-1. Install required CLIs (run from anywhere)
+Our cloud functions are all deployed to Firebase, so no extra setup has to be completed for backend to work.
 
-   These are **global tools**, so you can install them from **any directory**.
+### Using provided APK
 
-   Install Firebase CLI
+The standalone Android build can be found here: `app/mobile/apk/app-debug.apk`.
+
+1. Download `app-debug.apk`
+2. Start an Android emulator
+3. Run `adb install app-release.apk` or drag and drop the APK file onto the emulator
+
+App should now open and load successfully.
+
+### Building frontend client from source
+
+1. Populate `app/mobile/.env` with the following:
 
    ```
-   npm install -g firebase-tools
-   ```
+   EXPO_PUBLIC_FIREBASE_API_KEY=REMOVED_FIREBASE_KEY
+   EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=shiftmarketplace-7a085.firebaseapp.com
+   EXPO_PUBLIC_FIREBASE_PROJECT_ID=shiftmarketplace-7a085
+   EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET=shiftmarketplace-7a085.firebasestorage.app
+   EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=1099072336156
+   EXPO_PUBLIC_FIREBASE_APP_ID=1:1099072336156:web:545a5a58874a0c61860ad9
 
-   Install EAS CLI
+   EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY=REMOVED_STRIPE_PUBLISHABLE_KEY
 
-   ```
-   npm install -g eas-cli
+   EXPO_PUBLIC_USE_EMULATORS=false
+   EXPO_PUBLIC_EMULATOR_HOST=10.0.2.2
    ```
 
 2. Install dependencies
@@ -56,32 +85,20 @@ Make sure you have:
    npm run functions:build
    ```
 
-4. Start Firebase emulators (required for backend)
-
-   ```
-   npm run emulators:start
-   ```
-
-5. Login to Expo
+4. Build local development client
 
    ```
    cd app/mobile
-   eas login
+   npx expo run:android
    ```
 
-6. Build development client
-
-   ```
-   eas build --platform android --profile development
-   ```
-
-7. Install APK on emulator/device
+5. Install APK on emulator/device (should occur automatically if Emulator is running before executing npx expo run:android)
 
    ```
    adb install <downloaded-apk>
    ```
 
-8. Start Metro bundler
+6. Start Metro bundler
    ```
    npx expo start --dev-client
    ```
@@ -93,15 +110,16 @@ App should now load successfully.
 ### `app/mobile/.env`
 
 ```env
-EXPO_PUBLIC_FIREBASE_API_KEY=
-EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=
-EXPO_PUBLIC_FIREBASE_PROJECT_ID=
-EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET=
-EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=
-EXPO_PUBLIC_FIREBASE_APP_ID=
-EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY=
+EXPO_PUBLIC_FIREBASE_API_KEY=REMOVED_FIREBASE_KEY
+EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=shiftmarketplace-7a085.firebaseapp.com
+EXPO_PUBLIC_FIREBASE_PROJECT_ID=shiftmarketplace-7a085
+EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET=shiftmarketplace-7a085.firebasestorage.app
+EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=1099072336156
+EXPO_PUBLIC_FIREBASE_APP_ID=1:1099072336156:web:545a5a58874a0c61860ad9
 
-EXPO_PUBLIC_USE_EMULATORS=true
+EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY=REMOVED_STRIPE_PUBLISHABLE_KEY
+
+EXPO_PUBLIC_USE_EMULATORS=false
 EXPO_PUBLIC_EMULATOR_HOST=10.0.2.2
 ```
 
@@ -123,7 +141,9 @@ NOMINATIM_USER_AGENT=short-term-shift-work-marketplace (you@example.com)
 NOMINATIM_EMAIL=you@example.com
 ```
 
-Notes:
+**Note:** You are not required to create a `functions/.env file` as the backend is fully deployed on Firebase.
+
+Legacy Notes:
 
 - `STRIPE_SECRET_KEY` is required for Stripe callables.
 - `STRIPE_PAYOUTS_ENABLED=true` enables real Stripe Connect transfers to workers when a shift is completed; workers must complete Connect onboarding in the app first.
@@ -137,7 +157,7 @@ Notes:
 
 - **Onboarding**: Choose role “worker”, optionally add **experience summary** and **skills** (comma-separated). Used when applying for shifts.
 - **Browse shifts**: Open shifts list; **Apply for shift** creates an application (no direct “take”); already-applied shifts show “Applied”.
-- **Calendar**: Shows only *your* accepted shifts per day; card shows title, business, location, start–end time, rate.
+- **Calendar**: Shows only _your_ accepted shifts per day; card shows title, business, location, start–end time, rate.
 - **Receive payouts**: **Set up payment account** opens Stripe Connect onboarding. Status is only “Payment account connected” after Stripe reports `details_submitted`; the setup card is hidden once verified.
 - **Recent earnings**: Home shows payouts (shift title, amount, Paid/Pending) from completed shifts.
 
@@ -146,20 +166,20 @@ Notes:
 - **Onboarding**: Choose role “business”, enter business name, description, address.
 - **Your Shifts** (filter tabs: **All** | **Open** | **In-Progress** | **Completed**):
   - **Open Shifts**: Posted shifts with a list of **applications** per shift (worker name, experience, skills). **Accept** or **Reject** each application.
-  - **Accept**: Accepts the application, assigns the worker to the shift, rejects other pending applications for that shift, creates a Stripe **PaymentIntent** (`capture_method: manual`), returns `clientSecret`; app shows Payment Sheet for the business to confirm. Amount = duration × hourly rate. After confirm, payment is in `requires_capture`.
-  - **Shifts In-Progress**: Accepted shifts with start and end time; **Mark as completed** captures the PaymentIntent, marks shift completed, creates a payout and (if enabled) transfers to the worker’s Connect account.
-  - **Completed Shifts**: List of completed shifts (start–end time, worker name).
+  - **Accept**: Accepts the application, assigns the worker to the shift, rejects other pending applications, creates a Stripe **PaymentIntent** (`capture_method: manual`). If the worker has completed Stripe Connect onboarding, the PaymentIntent is created as a **destination charge** (`transfer_data.destination` = worker’s Connect account), so on capture funds go directly to the worker and no platform balance is required. Returns `clientSecret`; app shows Payment Sheet for the business to confirm. Amount = duration × hourly rate. After confirm, payment is in `requires_capture`.
+  - **Shifts In-Progress**: Accepted shifts with start and end time; **Mark as completed** captures the PaymentIntent, marks shift completed, creates a payout record, and (when destination charge was used) marks payout as paid automatically; otherwise (if enabled) transfers from platform to the worker’s Connect account.
+  - **Completed Shifts**: List of completed shifts (start–end time, worker name). For each completed shift, the business can **Rate worker** (1–5 stars + optional comment) if not yet rated; already-rated shifts show “Rated X/5” and the comment.
 - Shifts are shown with **start and end time** everywhere (Your Shifts, Home recent shifts, shift list).
 
 ### Stripe Payment Flow
 
-1. **Accept shift**: `acceptApplication` creates PaymentIntent (manual capture), stores `paymentIntentId` and `paymentAmountCents` on the shift; frontend confirms payment → status `requires_capture`.
-2. **Complete shift**: Business taps “Mark as completed” → `completeShift` captures the PaymentIntent, sets shift to completed, creates a payout record, and (if `STRIPE_PAYOUTS_ENABLED=true` and worker has `stripeAccountId`) transfers to the worker via Stripe Connect.
+1. **Accept shift**: `acceptApplication` creates a PaymentIntent (manual capture). If `STRIPE_PAYOUTS_ENABLED=true` and the worker has `stripeAccountId`, the PaymentIntent is created with **destination charge** (`transfer_data.destination`), so funds go directly to the worker on capture and the platform does not need available balance. The shift stores `paymentIntentId`, `paymentAmountCents`, and `payoutViaDestination` (true when destination was set). Frontend confirms payment → status `requires_capture`.
+2. **Complete shift**: Business taps “Mark as completed” → `completeShift` captures the PaymentIntent, sets shift to completed, creates a payout record. If `payoutViaDestination` was set, the payout is marked paid (Stripe already moved funds at capture). Otherwise, if `STRIPE_PAYOUTS_ENABLED=true` and worker has `stripeAccountId`, a Stripe Transfer is created from the platform balance. The handler is idempotent: if the shift is already completed, it returns success without re-capturing.
 3. **Cancel / no-show**: Not implemented (would cancel the PaymentIntent to release the hold).
 
 ## Shared Type Format Updates
 
-Source of truth: `shared/src/types/user.ts` and `shared/src/types/shift.ts`.
+Source of truth: `shared/src/types/user.ts`, `shared/src/types/shift.ts`, and `shared/src/types/rating.ts`.
 
 Current user profile shape:
 
@@ -182,9 +202,9 @@ interface UserProfile {
   businessName?: string | null;
   businessDescription?: string | null;
   businessAddress?: string | null;
-  skills?: string[] | null;           // worker: for applications
+  skills?: string[] | null; // worker: for applications
   experienceSummary?: string | null; // worker: for applications
-  stripeAccountId?: string | null;   // worker: Stripe Connect account for payouts
+  stripeAccountId?: string | null; // worker: Stripe Connect account for payouts
 }
 ```
 
@@ -199,16 +219,17 @@ interface Shift {
   description: string;
   location: string;
   hourlyRate: number;
-  startTime: string;  // ISO
-  endTime: string;    // ISO
+  startTime: string; // ISO
+  endTime: string; // ISO
   requiredSkills: string[];
   status: ShiftStatus; // "posted" | "accepted" | "in_progress" | "completed" | "cancelled"
   createdAt: string;
   acceptedAt?: string;
   assignedWorkerId?: string;
   assignedWorkerName?: string | null;
-  paymentIntentId?: string | null;   // set when business accepts (manual capture)
+  paymentIntentId?: string | null; // set when business accepts (manual capture)
   paymentAmountCents?: number | null; // duration × hourlyRate for capture/payout
+  payoutViaDestination?: boolean | null; // true when PI was created with transfer_data.destination (funds go to worker on capture)
 }
 
 type ShiftApplicationStatus = "pending" | "accepted" | "rejected";
@@ -227,7 +248,27 @@ interface ShiftApplication {
 }
 ```
 
-Firestore collections: `users`, `shifts`, `shiftApplications`, `payouts`.
+Rating types (business rates worker after completed shift):
+
+```ts
+interface ShiftRating {
+  id: string;
+  shiftId: string;
+  businessId: string;
+  workerId: string;
+  rating: number; // 1–5
+  comment?: string | null;
+  createdAt: string;
+}
+
+interface RateWorkerForShiftInput {
+  shiftId: string;
+  rating: number; // 1–5
+  comment?: string | null;
+}
+```
+
+Firestore collections: `users`, `shifts`, `shiftApplications`, `payouts`, `ratings`.
 
 Current create shift payload:
 
@@ -245,67 +286,23 @@ interface CreateShiftInput {
 
 ### Main Cloud Functions (Callable, region europe-west2)
 
-| Function | Purpose |
-|----------|---------|
-| `createShift` | Business posts a new shift |
-| `getShifts` | List shifts (optional filter: status, limit) |
-| `createApplication` | Worker applies for a shift |
-| `getApplicationsForBusiness` | Business gets applications for their shifts |
-| `getMyApplications` | Worker gets their own applications |
-| `acceptApplication` | Business accepts one application (+ creates PaymentIntent, returns clientSecret) |
-| `rejectApplication` | Business rejects an application |
-| `completeShift` | Business marks shift completed (capture payment, payout to worker) |
-| `createConnectOnboardingLink` | Worker gets Stripe Connect onboarding URL |
-| `getConnectAccountStatus` | Worker gets Connect account status (details_submitted) |
-| `getPayoutsForWorker` | Worker gets their payout history |
-| `acceptShift` | (Legacy) Worker directly accepts a shift without application flow |
-| `geocode` | Geocoding helper |
-
-## Daily Development Flow
-
-Once the development build is installed:
-
-1. Start Firebase emulators (repo root)
-
-   ```
-   npm run emulators:start
-   ```
-
-2. Start mobile app (repo root)
-   ```
-   npm run mobile:start
-   ```
-   Or manually:
-   ```
-   cd app/mobile
-   npx expo start --dev-client
-   ```
-
-- Hot reload enabled
-- No rebuild required for normal code changes
-
-## When to Rebuild
-
-Rebuild required if:
-
-- Adding/removing a native dependency (e.g. Stripe, Camera, Location, Maps)
-- Changing `app.json` plugins
-- Expo SDK upgrade
-- Android native configuration changes
-
-To rebuild use:
-
-```
-cd app/mobile
-eas build --platform android --profile development
-```
-
-Do not use the following commands, as they will alter the `projectId` and cause synchronisation errors:
-
-```
-eas init
-eas configure
-```
+| Function                      | Purpose                                                                          |
+| ----------------------------- | -------------------------------------------------------------------------------- |
+| `createShift`                 | Business posts a new shift                                                       |
+| `getShifts`                   | List shifts (optional filter: status, limit)                                     |
+| `createApplication`           | Worker applies for a shift                                                       |
+| `getApplicationsForBusiness`  | Business gets applications for their shifts                                      |
+| `getMyApplications`           | Worker gets their own applications                                               |
+| `acceptApplication`           | Business accepts one application (+ creates PaymentIntent, returns clientSecret) |
+| `rejectApplication`           | Business rejects an application                                                  |
+| `completeShift`               | Business marks shift completed (capture payment, payout to worker)               |
+| `rateWorkerForShift`         | Business rates a worker for a completed shift (1–5 stars, optional comment)      |
+| `getRatingsForShifts`        | Business gets ratings for given shift IDs (to show “already rated” in dashboard)  |
+| `createConnectOnboardingLink` | Worker gets Stripe Connect onboarding URL                                        |
+| `getConnectAccountStatus`     | Worker gets Connect account status (details_submitted)                           |
+| `getPayoutsForWorker`         | Worker gets their payout history                                                 |
+| `acceptShift`                 | (Legacy) Worker directly accepts a shift without application flow                |
+| `geocode`                     | Geocoding helper                                                                 |
 
 ## More Docs
 
@@ -360,9 +357,14 @@ Output (Response):
 - **createApplication** (worker): Submits an application for a shift; uses worker profile (name, skills, experienceSummary). Callable: `createApplication({ shiftId })`.
 - **getApplicationsForBusiness**: Returns all applications for the current user’s (business) shifts. Callable: `getApplicationsForBusiness()`.
 - **getMyApplications** (worker): Returns current user’s applications. Callable: `getMyApplications()`.
-- **acceptApplication** (business): Accepts one application (assigns worker to shift, rejects other pending applications for that shift), then creates a Stripe PaymentIntent (`capture_method: manual`), stores `paymentIntentId` and `paymentAmountCents` on the shift, returns `clientSecret` for the app to confirm payment. Callable: `acceptApplication({ applicationId })`.
+- **acceptApplication** (business): Accepts one application (assigns worker to shift, rejects other pending applications), creates a Stripe PaymentIntent (`capture_method: manual`). If `STRIPE_PAYOUTS_ENABLED=true` and the worker has `stripeAccountId`, the PaymentIntent is created with **destination charge** (`transfer_data.destination`) so funds go to the worker on capture. Stores `paymentIntentId`, `paymentAmountCents`, and `payoutViaDestination` on the shift; returns `clientSecret` for the app to confirm payment. Callable: `acceptApplication({ applicationId })`.
 - **rejectApplication** (business): Sets application status to `rejected`. Callable: `rejectApplication({ applicationId })`.
-- **completeShift** (business): Captures the shift’s PaymentIntent, sets shift status to `completed`, creates a payout record, and (if `STRIPE_PAYOUTS_ENABLED` and worker has `stripeAccountId`) transfers to the worker. Callable: `completeShift({ shiftId })`.
+- **completeShift** (business): Captures the shift’s PaymentIntent, sets shift status to `completed`, creates a payout record. If `payoutViaDestination` was set, marks payout as paid (destination charge); otherwise (if `STRIPE_PAYOUTS_ENABLED` and worker has `stripeAccountId`) creates a Stripe Transfer to the worker. Idempotent when shift is already completed. Callable: `completeShift({ shiftId })`.
+
+### Rating System (Callable)
+
+- **rateWorkerForShift** (business): Rates the worker for a completed shift. Caller must own the shift; shift must be `completed` with an assigned worker. One rating per shift (duplicate ratings rejected). Input: `{ shiftId, rating, comment? }` where `rating` is 1–5; `comment` is optional (trimmed, max 500 chars). Writes to Firestore collection `ratings`. Callable: `rateWorkerForShift({ shiftId, rating, comment? })`.
+- **getRatingsForShifts** (business): Returns ratings for the given shift IDs that belong to the current user’s business. Used by the Business Dashboard to show “Rated X/5” or “Rate worker” per completed shift. Callable: `getRatingsForShifts({ shiftIds: string[] })`.
 
 ### Connect & Payouts (Callable)
 
@@ -432,157 +434,3 @@ Output (Response):
     }
 }
 ```
-
----
-
-## Stripe Payments (HTTP API via Express)
-
-> Note: This project currently supports **two styles** of Cloud Functions:
->
-> - **Callable functions** (`onCall`) - used for most core app functions (e.g., shifts).
-> - **HTTP API (Express)** - used for Stripe integration, because Stripe webhooks require access to the **raw request body** for signature verification.
-
-### Endpoints (Local Emulator)
-
-Base URL (from Functions emulator output):
-
-- `http://127.0.0.1:5001/<projectId>/us-central1/api`
-
-Stripe routes:
-
-- **POST** `/payments/create-intent`
-  Creates a Stripe `PaymentIntent` and returns a `clientSecret`.
-- **POST** `/webhooks/stripe`
-  Stripe webhook endpoint (signature verified). Updates `payments/{paymentIntentId}` status in Firestore.
-
----
-
-## Local Setup (Stripe + Emulators)
-
-### 1) Install dependencies
-
-From the `functions` folder:
-
-```bash
-cd functions
-npm install
-```
-
-### 2) Environment variables
-
-Create a local env file:
-
-`functions/.env`
-
-```env
-STRIPE_SECRET_KEY=sk_test_replace_me
-STRIPE_PAYOUTS_ENABLED=false
-
-# Optional legacy webhook setting:
-STRIPE_WEBHOOK_SECRET=whsec_...
-
-# Optional geocoding configuration:
-NOMINATIM_USER_AGENT=short-term-shift-work-marketplace (you@example.com)
-NOMINATIM_EMAIL=you@example.com
-```
-
-- `STRIPE_SECRET_KEY`: Stripe test secret key
-- `STRIPE_PAYOUTS_ENABLED`: `false` for mock payouts, `true` for Stripe transfer path
-- `STRIPE_WEBHOOK_SECRET`: optional, only for legacy webhook flows
-- `NOMINATIM_USER_AGENT` / `NOMINATIM_EMAIL`: optional settings for `geocode`
-
-> Warning: Do not commit `.env`.
-
----
-
-## Run Emulators (with persistent data)
-
-From the project root:
-
-```bash
-firebase emulators:start --only functions,firestore --import=./emulator-data --export-on-exit=./emulator-data
-```
-
-Emulator UI:
-
-- `http://127.0.0.1:4000/`
-
-This keeps Firestore data between restarts (recommended for testing webhook flows).
-
----
-
-## Testing Payments Locally
-
-### A) Health check
-
-```bash
-curl "http://127.0.0.1:5001/<projectId>/us-central1/api/health"
-```
-
-Expected:
-
-```json
-{ "status": "ok" }
-```
-
-### B) Create a PaymentIntent
-
-```bash
-curl -X POST \
-  "http://127.0.0.1:5001/<projectId>/us-central1/api/payments/create-intent" \
-  -H "Content-Type: application/json" \
-  -d '{"amountCents":500,"shiftId":"testShift001"}'
-```
-
-Expected response contains:
-
-- `clientSecret`
-- `paymentIntentId` (`pi_...`)
-
-You should also see a Firestore document created:
-
-- Collection: `payments`
-- Doc ID: `pi_...`
-- Fields include: `amountCents`, `shiftId`, `status`, `createdAt`, `updatedAt`
-
----
-
-## Testing Webhooks Locally (Stripe CLI)
-
-### 1) Start forwarding Stripe events to the emulator
-
-In a new terminal:
-
-```bash
-stripe login
-stripe listen --forward-to "http://127.0.0.1:5001/<projectId>/us-central1/api/webhooks/stripe"
-```
-
-The CLI will print a webhook secret like:
-
-- `whsec_...`
-
-Copy it into:
-`functions/.env` -> `STRIPE_WEBHOOK_SECRET=whsec_...`
-
-Then **restart the emulators** so `.env` is reloaded.
-
-### 2) Trigger a test event
-
-```bash
-stripe trigger payment_intent.succeeded
-```
-
-Success indicators:
-
-- Functions emulator logs show the webhook was hit and event type was received
-- Firestore `payments` documents are created/updated with `status` and `updatedAt`
-
-> Note: `stripe trigger` usually creates a new `PaymentIntent`, so you will often see a **new** `pi_...` document in Firestore.
-
----
-
-### Replace `<projectId>`
-
-You can find the project ID in `.firebaserc` (e.g., `shiftmarketplace-7a085`).
-

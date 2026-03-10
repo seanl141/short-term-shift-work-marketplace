@@ -11,79 +11,67 @@ Auth and Firestore are used for users, shifts, applications, and payouts; Stripe
 
 ## Prerequisites
 
-- Node.js 18+
-- Android Studio + Android SDK (for Android emulator)
-- EAS CLI if you plan to build a dev client: `npm install -g eas-cli`
+Make sure you have:
 
-## Setup
+- [Node.js](https://nodejs.org/en) (LTS recommended)
+- [Java 17+](https://www.java.com/en/download/manual.jsp)
+- Gradle (comes with Android)
+- [Android Studio](https://developer.android.com/studio) installed (Android 15 & Android SDK 35)
+- [Android Emulator](https://docs.expo.dev/get-started/set-up-your-environment/?platform=android&device=simulated&mode=development-build&buildEnv=local) created & running (Pixel 9 recommended)
 
-1. Install dependencies
+### Frontend Setup
+
+1. Populate `app/mobile/.env` with the following:
+
    ```
-   cd app/mobile
-   npm install
-   ```
+   EXPO_PUBLIC_FIREBASE_API_KEY=REMOVED_FIREBASE_KEY
+   EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=shiftmarketplace-7a085.firebaseapp.com
+   EXPO_PUBLIC_FIREBASE_PROJECT_ID=shiftmarketplace-7a085
+   EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET=shiftmarketplace-7a085.firebasestorage.app
+   EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=1099072336156
+   EXPO_PUBLIC_FIREBASE_APP_ID=1:1099072336156:web:545a5a58874a0c61860ad9
 
-2. Create `app/mobile/.env`
-   ```
-   EXPO_PUBLIC_FIREBASE_API_KEY=
-   EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=
-   EXPO_PUBLIC_FIREBASE_PROJECT_ID=
-   EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET=
-   EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=
-   EXPO_PUBLIC_FIREBASE_APP_ID=
-   EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY=
+   EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY=REMOVED_STRIPE_PUBLISHABLE_KEY
 
-   EXPO_PUBLIC_USE_EMULATORS=true
+   EXPO_PUBLIC_USE_EMULATORS=false
    EXPO_PUBLIC_EMULATOR_HOST=10.0.2.2
    ```
 
-## Environment Variables
+2. Install dependencies
 
-- `EXPO_PUBLIC_FIREBASE_*` keys are required for app startup.
-- `EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY` is required by `StripeProvider` in `app/_layout.tsx`.
-- `EXPO_PUBLIC_USE_EMULATORS=true` routes Auth/Firestore to local emulators.
-- `EXPO_PUBLIC_EMULATOR_HOST` should be:
-  - `10.0.2.2` for Android emulator
-  - `127.0.0.1` for iOS simulator
-  - your LAN IP for a physical device
+   ```
+   cd shared
+   npm install
+   cd ../functions
+   npm install
+   cd ../app/mobile
+   npm install
+   ```
 
-Restart Metro after changes: `npx expo start -c`.
+3. Build shared types & cloud functions (from repo root)
 
-## Run
+   ```
+   cd ..
+   npm run shared:build
+   npm run functions:build
+   ```
 
-- Start Metro:
-  ```
-  npm run start
-  ```
+4. Build local development client
 
-- Android (builds a dev client and runs it):
-  ```
-  npm run android
-  ```
+   ```
+   cd app/mobile
+   npx expo run:android
+   ```
 
-- iOS (macOS only):
-  ```
-  npm run ios
-  ```
+5. Install APK on emulator/device (should occur automatically if Emulator is running before executing npx expo run:android)
 
-- Web:
-  ```
-  npm run web
-  ```
+   ```
+   adb install <downloaded-apk>
+   ```
 
-## Emulators
+6. Start Metro bundler
+   ```
+   npx expo start --dev-client
+   ```
 
-Make sure the Firebase emulators are running from the repo root:
-```
-npm run emulators:start
-```
-
-## EAS Builds
-
-`eas build` runs `npm ci`, which requires `app/mobile/package.json` and
-`app/mobile/package-lock.json` to be in sync and committed.
-
-Typical command:
-```
-eas build --profile development --platform android
-```
+App should now load successfully.
