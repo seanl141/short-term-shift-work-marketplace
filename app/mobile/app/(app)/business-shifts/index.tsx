@@ -66,7 +66,8 @@ function getCallableErrorMessage(err: unknown, fallback: string): string {
   ) {
     return String((e.details as { message: string }).message);
   }
-  if (e.message && e.message !== "INTERNAL" && e.message !== "internal") return e.message;
+  if (e.message && e.message !== "INTERNAL" && e.message !== "internal")
+    return e.message;
   return fallback;
 }
 
@@ -102,9 +103,6 @@ export default function BusinessShiftsScreen() {
   const [ratingComment, setRatingComment] = useState("");
   const [submittingRating, setSubmittingRating] = useState(false);
   const [activeFilter, setActiveFilter] = useState<FilterTab>("all");
-
-  const [actionApplicationId, setActionApplicationId] = useState<string | null>(null);
-  const [completingShiftId, setCompletingShiftId] = useState<string | null>(null);
 
   const { initPaymentSheet, presentPaymentSheet } = useStripe();
 
@@ -177,10 +175,16 @@ export default function BusinessShiftsScreen() {
     return map;
   }, [applications]);
 
-  const openShifts = useMemo(() => shifts.filter((s) => s.status === "posted"), [shifts]);
+  const openShifts = useMemo(
+    () => shifts.filter((s) => s.status === "posted"),
+    [shifts],
+  );
 
   const inProgressShifts = useMemo(
-    () => shifts.filter((s) => s.status === "accepted" || s.status === "in_progress"),
+    () =>
+      shifts.filter(
+        (s) => s.status === "accepted" || s.status === "in_progress",
+      ),
     [shifts],
   );
 
@@ -197,15 +201,22 @@ export default function BusinessShiftsScreen() {
   );
 
   const filteredOpen = useMemo(() => openShifts, [openShifts]);
-  const filteredInProgress = useMemo(() => inProgressShifts, [inProgressShifts]);
+  const filteredInProgress = useMemo(
+    () => inProgressShifts,
+    [inProgressShifts],
+  );
   const filteredCompleted = useMemo(() => completedShifts, [completedShifts]);
 
   const kpiActive = useMemo(() => openShifts.length, [openShifts]);
-  const kpiInProgress = useMemo(() => inProgressShifts.length, [inProgressShifts]);
+  const kpiInProgress = useMemo(
+    () => inProgressShifts.length,
+    [inProgressShifts],
+  );
   const kpiCompleted = useMemo(() => completedShifts.length, [completedShifts]);
 
   const showOpen = activeFilter === "all" || activeFilter === "open";
-  const showInProgress = activeFilter === "all" || activeFilter === "in_progress";
+  const showInProgress =
+    activeFilter === "all" || activeFilter === "in_progress";
   const showCompleted = activeFilter === "all" || activeFilter === "completed";
 
   const handleAccept = useCallback(
@@ -244,7 +255,10 @@ export default function BusinessShiftsScreen() {
             )} will be captured when you mark the shift as completed.`,
           );
         } else {
-          Alert.alert("Accepted", "You have accepted this worker for the shift.");
+          Alert.alert(
+            "Accepted",
+            "You have accepted this worker for the shift.",
+          );
         }
 
         await load(false);
@@ -279,7 +293,8 @@ export default function BusinessShiftsScreen() {
       try {
         const result = await completeShift({ shiftId });
         const message =
-          result?.message ?? "Payment has been captured and the worker payout has been recorded.";
+          result?.message ??
+          "Payment has been captured and the worker payout has been recorded.";
         Alert.alert("Shift completed", message);
         await load(false);
       } catch (err: unknown) {
@@ -290,23 +305,6 @@ export default function BusinessShiftsScreen() {
         Alert.alert("Error", msg);
       } finally {
         setCompletingShiftId(null);
-      }
-    },
-    [load],
-  );
-
-  const handleReject = useCallback(
-    async (applicationId: string) => {
-      setActionApplicationId(applicationId);
-      try {
-        await rejectApplication({ applicationId });
-        Alert.alert("Rejected", "Application rejected.");
-        await load(false);
-      } catch (err: unknown) {
-        const msg = getCallableErrorMessage(err, "Failed to reject.");
-        Alert.alert("Error", msg);
-      } finally {
-        setActionApplicationId(null);
       }
     },
     [load],
@@ -323,35 +321,37 @@ export default function BusinessShiftsScreen() {
     setRatingComment("");
   }, []);
 
-  const handleSubmitRating = useCallback(
-    async () => {
-      if (!ratingModalShift) return;
-      setSubmittingRating(true);
-      try {
-        await rateWorkerForShift({
-          shiftId: ratingModalShift.id,
-          rating: ratingStars,
-          comment: ratingComment.trim() || undefined,
-        });
-        Alert.alert("Thanks", "Your rating has been submitted.");
-        closeRateModal();
-        await load(false);
-      } catch (err: unknown) {
-        const msg = getCallableErrorMessage(err, "Failed to submit rating.");
-        Alert.alert("Error", msg);
-      } finally {
-        setSubmittingRating(false);
-      }
-    },
-    [ratingModalShift, ratingStars, ratingComment, closeRateModal, load],
-  );
+  const handleSubmitRating = useCallback(async () => {
+    if (!ratingModalShift) return;
+    setSubmittingRating(true);
+    try {
+      await rateWorkerForShift({
+        shiftId: ratingModalShift.id,
+        rating: ratingStars,
+        comment: ratingComment.trim() || undefined,
+      });
+      Alert.alert("Thanks", "Your rating has been submitted.");
+      closeRateModal();
+      await load(false);
+    } catch (err: unknown) {
+      const msg = getCallableErrorMessage(err, "Failed to submit rating.");
+      Alert.alert("Error", msg);
+    } finally {
+      setSubmittingRating(false);
+    }
+  }, [ratingModalShift, ratingStars, ratingComment, closeRateModal, load]);
 
   if (profile?.role !== "business") {
     return (
       <SafeAreaView style={styles.safe}>
         <View style={styles.center}>
-          <Text style={styles.errorText}>Only business accounts can view this page.</Text>
-          <Pressable style={styles.primaryButton} onPress={() => router.replace("/(app)/home")}>
+          <Text style={styles.errorText}>
+            Only business accounts can view this page.
+          </Text>
+          <Pressable
+            style={styles.primaryButton}
+            onPress={() => router.replace("/(app)/home")}
+          >
             <Text style={styles.primaryButtonText}>Back to dashboard</Text>
           </Pressable>
         </View>
@@ -427,12 +427,17 @@ export default function BusinessShiftsScreen() {
 
         <View style={styles.headerText}>
           <Text style={styles.title}>Your Shifts</Text>
-          <Text style={styles.subtitle}>Review applications and manage shifts</Text>
+          <Text style={styles.subtitle}>
+            Review applications and manage shifts
+          </Text>
         </View>
 
         <Pressable
           onPress={() => router.push("/(app)/post-shift")}
-          style={({ pressed }) => [styles.smallCta, pressed && { opacity: 0.9 }]}
+          style={({ pressed }) => [
+            styles.smallCta,
+            pressed && { opacity: 0.9 },
+          ]}
         >
           <Ionicons name="add" size={18} color="#FFFFFF" />
           <Text style={styles.smallCtaText}>Post</Text>
@@ -442,7 +447,9 @@ export default function BusinessShiftsScreen() {
       <ScrollView
         style={styles.container}
         contentContainerStyle={styles.content}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+        }
       >
         {/* KPI cards */}
         <View style={styles.kpiRow}>
@@ -472,7 +479,12 @@ export default function BusinessShiftsScreen() {
                 pressed && { opacity: 0.95 },
               ]}
             >
-              <Text style={[styles.tabText, activeFilter === t.key && styles.tabTextActive]}>
+              <Text
+                style={[
+                  styles.tabText,
+                  activeFilter === t.key && styles.tabTextActive,
+                ]}
+              >
                 {t.label}
               </Text>
             </Pressable>
@@ -494,7 +506,10 @@ export default function BusinessShiftsScreen() {
                   Post a new shift to start receiving applications.
                 </Text>
                 <Pressable
-                  style={({ pressed }) => [styles.primaryButton, pressed && { opacity: 0.95 }]}
+                  style={({ pressed }) => [
+                    styles.primaryButton,
+                    pressed && { opacity: 0.95 },
+                  ]}
                   onPress={() => router.push("/(app)/post-shift")}
                 >
                   <Text style={styles.primaryButtonText}>Post new shift</Text>
@@ -502,9 +517,9 @@ export default function BusinessShiftsScreen() {
               </View>
             ) : (
               filteredOpen.map((shift) => {
-                const shiftApps = (applicationsByShiftId[shift.id] ?? []).filter(
-                  (a) => a.status === "pending",
-                );
+                const shiftApps = (
+                  applicationsByShiftId[shift.id] ?? []
+                ).filter((a) => a.status === "pending");
 
                 return (
                   <View key={shift.id} style={styles.card}>
@@ -526,7 +541,9 @@ export default function BusinessShiftsScreen() {
                     </View>
 
                     {shiftApps.length === 0 ? (
-                      <Text style={styles.noApps}>No pending applications yet.</Text>
+                      <Text style={styles.noApps}>
+                        No pending applications yet.
+                      </Text>
                     ) : (
                       shiftApps.map((app) => {
                         const busy = actionApplicationId === app.id;
@@ -538,12 +555,18 @@ export default function BusinessShiftsScreen() {
                                   {app.workerName}
                                 </Text>
                                 {app.experienceSummary ? (
-                                  <Text style={styles.appLine} numberOfLines={2}>
+                                  <Text
+                                    style={styles.appLine}
+                                    numberOfLines={2}
+                                  >
                                     {app.experienceSummary}
                                   </Text>
                                 ) : null}
                                 {app.skills?.length ? (
-                                  <Text style={styles.appSkills} numberOfLines={2}>
+                                  <Text
+                                    style={styles.appSkills}
+                                    numberOfLines={2}
+                                  >
                                     {app.skills.join(", ")}
                                   </Text>
                                 ) : null}
@@ -593,13 +616,17 @@ export default function BusinessShiftsScreen() {
           <View style={styles.section}>
             <View style={styles.sectionHeader}>
               <Text style={styles.sectionTitle}>In progress</Text>
-              <Text style={styles.sectionCount}>{filteredInProgress.length}</Text>
+              <Text style={styles.sectionCount}>
+                {filteredInProgress.length}
+              </Text>
             </View>
 
             {filteredInProgress.length === 0 ? (
               <View style={styles.emptyCard}>
                 <Text style={styles.emptyTitle}>Nothing in progress</Text>
-                <Text style={styles.emptyText}>Accept a worker from an open shift to begin.</Text>
+                <Text style={styles.emptyText}>
+                  Accept a worker from an open shift to begin.
+                </Text>
               </View>
             ) : (
               filteredInProgress.map((shift) => (
@@ -623,14 +650,17 @@ export default function BusinessShiftsScreen() {
                     <Pressable
                       style={({ pressed }) => [
                         styles.completeBtn,
-                        pressed && completingShiftId !== shift.id && { opacity: 0.95 },
+                        pressed &&
+                          completingShiftId !== shift.id && { opacity: 0.95 },
                         completingShiftId === shift.id && { opacity: 0.6 },
                       ]}
                       onPress={() => handleCompleteShift(shift.id)}
                       disabled={completingShiftId === shift.id}
                     >
                       <Text style={styles.completeBtnText}>
-                        {completingShiftId === shift.id ? "Completing…" : "Mark as completed"}
+                        {completingShiftId === shift.id
+                          ? "Completing…"
+                          : "Mark as completed"}
                       </Text>
                     </Pressable>
                   ) : null}
@@ -645,7 +675,9 @@ export default function BusinessShiftsScreen() {
           <View style={styles.section}>
             <View style={styles.sectionHeader}>
               <Text style={styles.sectionTitle}>Completed</Text>
-              <Text style={styles.sectionCount}>{filteredCompleted.length}</Text>
+              <Text style={styles.sectionCount}>
+                {filteredCompleted.length}
+              </Text>
             </View>
 
             {filteredCompleted.length === 0 ? (
@@ -757,7 +789,10 @@ export default function BusinessShiftsScreen() {
             />
             <View style={styles.ratingModalActions}>
               <Pressable
-                style={[styles.rateSubmitBtn, submittingRating && styles.btnDisabled]}
+                style={[
+                  styles.rateSubmitBtn,
+                  submittingRating && styles.btnDisabled,
+                ]}
                 onPress={handleSubmitRating}
                 disabled={submittingRating}
               >
@@ -781,9 +816,19 @@ const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: "#F6F8FC" },
   content: { padding: 20, paddingBottom: 40 },
 
-  center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 20 },
+  center: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 20,
+  },
   loadingText: { marginTop: 10, color: "#475569", fontWeight: "700" },
-  errorText: { color: "#DC2626", fontWeight: "900", fontSize: 16, marginBottom: 14 },
+  errorText: {
+    color: "#DC2626",
+    fontWeight: "900",
+    fontSize: 16,
+    marginBottom: 14,
+  },
 
   header: {
     paddingHorizontal: 16,
@@ -875,7 +920,12 @@ const styles = StyleSheet.create({
     padding: 14,
   },
   emptyTitle: { fontWeight: "900", color: "#0F172A", fontSize: 16 },
-  emptyText: { marginTop: 6, color: "#475569", lineHeight: 20, fontWeight: "700" },
+  emptyText: {
+    marginTop: 6,
+    color: "#475569",
+    lineHeight: 20,
+    fontWeight: "700",
+  },
 
   card: {
     borderWidth: 1,
@@ -912,7 +962,11 @@ const styles = StyleSheet.create({
   chipCompleted: { backgroundColor: "#F1F5F9", borderColor: "#E2E8F0" },
   chipTextCompleted: { color: "#334155" },
 
-  appsHeader: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  appsHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
   appsTitle: { fontWeight: "900", color: "#0F172A" },
   appsCount: { fontWeight: "900", color: "#64748B" },
   noApps: { marginTop: 8, color: "#64748B", fontWeight: "700" },
@@ -927,7 +981,12 @@ const styles = StyleSheet.create({
   },
   appTop: { flexDirection: "row", gap: 10, alignItems: "flex-start" },
   appName: { fontWeight: "900", color: "#0F172A", fontSize: 15 },
-  appLine: { marginTop: 6, color: "#475569", fontWeight: "700", lineHeight: 18 },
+  appLine: {
+    marginTop: 6,
+    color: "#475569",
+    fontWeight: "700",
+    lineHeight: 18,
+  },
   appSkills: { marginTop: 6, color: "#334155", fontWeight: "900" },
 
   appActions: { flexDirection: "row", gap: 10, marginTop: 12 },
@@ -965,10 +1024,6 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     paddingVertical: 14,
     alignItems: "center",
-  },
-  errorText: {
-    color: "#b91c1c",
-    fontSize: 16,
   },
   ratedRow: {
     flexDirection: "row",
