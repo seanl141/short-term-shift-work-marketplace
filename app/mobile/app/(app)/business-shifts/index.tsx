@@ -373,11 +373,13 @@ export default function BusinessShiftsScreen() {
   const renderShiftMeta = (shift: Shift) => (
     <>
       <Text style={styles.meta} numberOfLines={1}>
+        <Ionicons name="location-outline" size={13} color="#64748B" />{" "}
         {shift.location}
       </Text>
       <Text style={styles.meta}>
-        {formatDateTime(shift.startTime)}{" "}
-        {shift.endTime ? `• ${formatDateTime(shift.endTime)}` : ""}
+        <Ionicons name="time-outline" size={13} color="#64748B" />{" "}
+        {formatDateTime(shift.startTime)}
+        {shift.endTime ? ` – ${formatDateTime(shift.endTime)}` : ""}
       </Text>
       <Text style={styles.rate}>{`€${shift.hourlyRate}/hr`}</Text>
     </>
@@ -639,7 +641,12 @@ export default function BusinessShiftsScreen() {
                       {renderShiftMeta(shift)}
                       {shift.assignedWorkerName ? (
                         <Text style={styles.workerLine} numberOfLines={1}>
-                          Worker: {shift.assignedWorkerName}
+                          <Ionicons
+                            name="person-outline"
+                            size={13}
+                            color="#0F172A"
+                          />{" "}
+                          {shift.assignedWorkerName}
                         </Text>
                       ) : null}
                     </View>
@@ -688,45 +695,68 @@ export default function BusinessShiftsScreen() {
                 </Text>
               </View>
             ) : (
-              completedShifts.map((shift) => {
+              filteredCompleted.map((shift) => {
                 const existingRating = ratingsByShiftId[shift.id];
                 return (
-                  <View key={shift.id} style={styles.shiftCard}>
-                    <View style={styles.shiftHeader}>
-                      <Text style={styles.shiftTitle}>{shift.title}</Text>
-                      <View style={[styles.badge, styles.badgeCompleted]}>
-                        <Text style={styles.badgeText}>
-                          {statusLabel[shift.status] ?? shift.status}
+                  <View key={shift.id} style={styles.card}>
+                    <View style={styles.cardTop}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.cardTitle} numberOfLines={1}>
+                          {shift.title}
                         </Text>
+                        {renderShiftMeta(shift)}
+                        {shift.assignedWorkerName ? (
+                          <Text style={styles.workerLine} numberOfLines={1}>
+                            <Ionicons
+                              name="person-outline"
+                              size={13}
+                              color="#0F172A"
+                            />{" "}
+                            {shift.assignedWorkerName}
+                          </Text>
+                        ) : null}
                       </View>
+                      {renderStatusChip(shift.status)}
                     </View>
-                    <Text style={styles.shiftMeta}>{shift.location}</Text>
-                    <Text style={styles.shiftMeta}>
-                      Start – End: {formatDateTime(shift.startTime)} –{" "}
-                      {formatDateTime(shift.endTime)}
-                    </Text>
-                    <Text style={styles.shiftMeta}>
-                      Completed · Worker: {shift.assignedWorkerName ?? "—"}
-                    </Text>
-                    <Text style={styles.shiftRate}>
-                      EUR {shift.hourlyRate}/hr
-                    </Text>
+
+                    <View style={styles.divider} />
+
                     {existingRating ? (
                       <View style={styles.ratedRow}>
-                        <Ionicons name="star" size={16} color="#0f766e" />
+                        <View style={styles.ratedStarsRow}>
+                          {[1, 2, 3, 4, 5].map((n) => (
+                            <Ionicons
+                              key={n}
+                              name={
+                                existingRating.rating >= n
+                                  ? "star"
+                                  : "star-outline"
+                              }
+                              size={16}
+                              color={
+                                existingRating.rating >= n ? BLUE : "#CBD5E1"
+                              }
+                            />
+                          ))}
+                        </View>
                         <Text style={styles.ratedText}>
-                          Rated {existingRating.rating}/5
-                          {existingRating.comment
-                            ? ` · "${existingRating.comment}"`
-                            : ""}
+                          {existingRating.rating}/5
                         </Text>
+                        {existingRating.comment ? (
+                          <Text style={styles.ratedComment} numberOfLines={2}>
+                            "{existingRating.comment}"
+                          </Text>
+                        ) : null}
                       </View>
                     ) : (
                       <Pressable
-                        style={styles.rateBtn}
+                        style={({ pressed }) => [
+                          styles.rateBtn,
+                          pressed && { opacity: 0.95 },
+                        ]}
                         onPress={() => openRateModal(shift)}
                       >
-                        <Ionicons name="star-outline" size={18} color="#fff" />
+                        <Ionicons name="star-outline" size={16} color={BLUE} />
                         <Text style={styles.rateBtnText}>Rate worker</Text>
                       </Pressable>
                     )}
@@ -773,7 +803,7 @@ export default function BusinessShiftsScreen() {
                   <Ionicons
                     name={ratingStars >= n ? "star" : "star-outline"}
                     size={36}
-                    color={ratingStars >= n ? "#0f766e" : "#9ca3af"}
+                    color={ratingStars >= n ? BLUE : "#CBD5E1"}
                   />
                 </Pressable>
               ))}
@@ -1025,36 +1055,47 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     alignItems: "center",
   },
+  primaryButtonText: { color: "#FFFFFF", fontWeight: "900" },
+
+  /* ── Completed-section rating display ── */
   ratedRow: {
-    flexDirection: "row",
-    alignItems: "center",
+    flexDirection: "column",
     gap: 6,
-    marginTop: 10,
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: "#e5e7eb",
+  },
+  ratedStarsRow: {
+    flexDirection: "row",
+    gap: 3,
   },
   ratedText: {
     fontSize: 14,
-    color: "#0f766e",
-    fontWeight: "600",
+    color: BLUE,
+    fontWeight: "900",
+  },
+  ratedComment: {
+    fontSize: 13,
+    color: "#475569",
+    fontWeight: "700",
+    fontStyle: "italic",
+    lineHeight: 18,
   },
   rateBtn: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 6,
-    marginTop: 10,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    backgroundColor: "#0f766e",
-    borderRadius: 8,
-    alignSelf: "flex-start",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 12,
+    backgroundColor: "#EFF6FF",
+    borderWidth: 1,
+    borderColor: "#DBEAFE",
+    borderRadius: 14,
   },
   rateBtnText: {
-    color: "#fff",
-    fontWeight: "600",
+    color: BLUE,
+    fontWeight: "900",
     fontSize: 14,
   },
+
+  /* ── Rating modal ── */
   modalOverlay: {
     flex: 1,
     backgroundColor: "rgba(0,0,0,0.5)",
@@ -1071,12 +1112,13 @@ const styles = StyleSheet.create({
   },
   ratingModalTitle: {
     fontSize: 18,
-    fontWeight: "700",
-    color: "#111827",
+    fontWeight: "900",
+    color: "#0F172A",
   },
   ratingModalSub: {
     fontSize: 14,
-    color: "#6b7280",
+    color: "#64748B",
+    fontWeight: "700",
     marginTop: 4,
   },
   starsRow: {
@@ -1090,14 +1132,15 @@ const styles = StyleSheet.create({
   },
   ratingCommentInput: {
     borderWidth: 1,
-    borderColor: "#e5e7eb",
-    borderRadius: 8,
+    borderColor: "#E2E8F0",
+    borderRadius: 14,
     padding: 12,
     marginTop: 16,
     fontSize: 14,
-    color: "#111827",
+    color: "#0F172A",
     minHeight: 80,
     textAlignVertical: "top",
+    backgroundColor: "#F8FAFC",
   },
   ratingModalActions: {
     flexDirection: "row",
@@ -1106,24 +1149,28 @@ const styles = StyleSheet.create({
   },
   rateSubmitBtn: {
     flex: 1,
-    backgroundColor: "#0f766e",
+    backgroundColor: BLUE,
     paddingVertical: 12,
-    borderRadius: 8,
+    borderRadius: 14,
     alignItems: "center",
   },
   rateSubmitBtnText: {
-    color: "#fff",
-    fontWeight: "600",
+    color: "#FFFFFF",
+    fontWeight: "900",
   },
   rateCancelBtn: {
     paddingVertical: 12,
     paddingHorizontal: 16,
-    borderRadius: 8,
+    borderRadius: 14,
     borderWidth: 1,
-    borderColor: "#d1d5db",
+    borderColor: "#E2E8F0",
+    backgroundColor: "#FFFFFF",
   },
   rateCancelBtnText: {
-    color: "#6b7280",
-    fontWeight: "600",
+    color: "#475569",
+    fontWeight: "900",
+  },
+  btnDisabled: {
+    opacity: 0.6,
   },
 });
