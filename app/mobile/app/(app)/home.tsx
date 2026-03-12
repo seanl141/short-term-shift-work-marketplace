@@ -13,7 +13,11 @@ import { useFocusEffect } from "@react-navigation/native";
 import { useRouter } from "expo-router";
 import * as WebBrowser from "expo-web-browser";
 import { signOut } from "firebase/auth";
-import type { Shift, ShiftApplicationStatus, UserProfile } from "@shiftmarketplace/shared";
+import type {
+  Shift,
+  ShiftApplicationStatus,
+  UserProfile,
+} from "@shiftmarketplace/shared";
 import { createApplication, getMyApplications } from "../../api/applications";
 import {
   createConnectOnboardingLink,
@@ -23,8 +27,12 @@ import {
 import { getPayoutsForWorker, type PayoutItem } from "../../api/payouts";
 import { getShifts } from "../../api/shifts";
 import { auth } from "../../lib/firebase";
-import { dismissConnectOnboardingBanner, getUserProfile } from "../../lib/profile";
+import {
+  dismissConnectOnboardingBanner,
+  getUserProfile,
+} from "../../lib/profile";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { Ionicons } from "@expo/vector-icons";
 
 const BLUE = "#1D4ED8";
 
@@ -67,7 +75,8 @@ export default function HomeScreen() {
   const [error, setError] = useState<string | null>(null);
 
   const [connectLoading, setConnectLoading] = useState(false);
-  const [connectStatus, setConnectStatus] = useState<ConnectAccountStatus | null>(null);
+  const [connectStatus, setConnectStatus] =
+    useState<ConnectAccountStatus | null>(null);
   const [connectBannerDismissed, setConnectBannerDismissed] = useState(false);
 
   const isWorker = profile?.role === "worker";
@@ -88,7 +97,9 @@ export default function HomeScreen() {
         const profileData = await getUserProfile(uid);
         setProfile(profileData);
 
-        setConnectBannerDismissed(profileData?.connectOnboardingDismissed === true);
+        setConnectBannerDismissed(
+          profileData?.connectOnboardingDismissed === true,
+        );
 
         const role = profileData?.role;
         if (!role) {
@@ -122,14 +133,20 @@ export default function HomeScreen() {
         setShifts(
           recentShifts
             .filter((shift) => shift.businessId === uid)
-            .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),
+            .sort(
+              (a, b) =>
+                new Date(b.createdAt).getTime() -
+                new Date(a.createdAt).getTime(),
+            ),
         );
 
         setPayouts([]);
         setConnectStatus(null);
         setApplicationStatusByShiftId({});
       } catch {
-        setError("Unable to load your dashboard. Pull to refresh and try again.");
+        setError(
+          "Unable to load your dashboard. Pull to refresh and try again.",
+        );
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -201,8 +218,14 @@ export default function HomeScreen() {
     setActionShiftId(shiftId);
     try {
       await createApplication({ shiftId });
-      Alert.alert("Applied", "Your application has been submitted. The business will review it.");
-      setApplicationStatusByShiftId((prev) => ({ ...prev, [shiftId]: "pending" }));
+      Alert.alert(
+        "Applied",
+        "Your application has been submitted. The business will review it.",
+      );
+      setApplicationStatusByShiftId((prev) => ({
+        ...prev,
+        [shiftId]: "pending",
+      }));
     } catch (err: unknown) {
       const message =
         err && typeof err === "object" && "message" in err
@@ -245,7 +268,9 @@ export default function HomeScreen() {
       <ScrollView
         style={styles.container}
         contentContainerStyle={styles.content}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />
+        }
       >
         <View style={styles.card}>
           <Text style={styles.title}>{headerTitle}</Text>
@@ -256,13 +281,19 @@ export default function HomeScreen() {
               <Text style={styles.kpiLabel}>
                 {isBusiness ? "Active postings" : "Open shifts available"}
               </Text>
-              <Text style={styles.kpiValue}>{isBusiness ? activePostingCount : openShiftCount}</Text>
+              <Text style={styles.kpiValue}>
+                {isBusiness ? activePostingCount : openShiftCount}
+              </Text>
             </View>
 
             <View style={styles.kpiCard}>
-              <Text style={styles.kpiLabel}>{isBusiness ? "Recent shifts" : "Recent payouts"}</Text>
+              <Text style={styles.kpiLabel}>
+                {isBusiness ? "Recent shifts" : "Recent payouts"}
+              </Text>
               <Text style={styles.kpiValue}>
-                {isBusiness ? String(Math.min(shifts.length, 12)) : String(Math.min(payouts.length, 10))}
+                {isBusiness
+                  ? String(Math.min(shifts.length, 12))
+                  : String(Math.min(payouts.length, 10))}
               </Text>
             </View>
           </View>
@@ -275,7 +306,10 @@ export default function HomeScreen() {
                 Your account type is not set yet. Finish setup to continue.
               </Text>
               <Pressable
-                style={({ pressed }) => [styles.primaryButton, pressed && { opacity: 0.95 }]}
+                style={({ pressed }) => [
+                  styles.primaryButton,
+                  pressed && { opacity: 0.95 },
+                ]}
                 onPress={() => router.replace("/(onboarding)/role")}
               >
                 <Text style={styles.primaryButtonText}>Complete setup</Text>
@@ -286,23 +320,46 @@ export default function HomeScreen() {
           {isWorker ? (
             <View style={styles.section}>
               <Pressable
-                style={({ pressed }) => [styles.primaryButton, pressed && { opacity: 0.95 }]}
+                style={({ pressed }) => [
+                  styles.primaryButton,
+                  pressed && { opacity: 0.95 },
+                ]}
                 onPress={() => router.push("/(app)/shifts")}
               >
                 <Text style={styles.primaryButtonText}>Browse all shifts</Text>
               </Pressable>
 
-              <Pressable
-                style={({ pressed }) => [styles.secondaryButton, pressed && { opacity: 0.95 }]}
-                onPress={() => router.push("/(app)/calendar")}
-              >
-                <Text style={styles.secondaryButtonText}>Calendar</Text>
-              </Pressable>
+              {/* ── Navigation row: Calendar + Shift History ── */}
+              <View style={styles.navRow}>
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.navButton,
+                    pressed && { opacity: 0.95 },
+                  ]}
+                  onPress={() => router.push("/(app)/calendar")}
+                >
+                  <Ionicons name="calendar-outline" size={20} color="#0F172A" />
+                  <Text style={styles.navButtonText}>Calendar</Text>
+                </Pressable>
+
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.navButton,
+                    pressed && { opacity: 0.95 },
+                  ]}
+                  onPress={() => router.push("/(app)/shift-history")}
+                >
+                  <Ionicons name="time-outline" size={20} color="#0F172A" />
+                  <Text style={styles.navButtonText}>Shift History</Text>
+                </Pressable>
+              </View>
 
               {!connectStatus?.detailsSubmitted ? (
                 <View style={styles.softCard}>
                   <Text style={styles.softTitle}>
-                    {connectStatus?.hasAccount ? "Complete your payment setup" : "Receive payouts"}
+                    {connectStatus?.hasAccount
+                      ? "Complete your payment setup"
+                      : "Receive payouts"}
                   </Text>
                   <Text style={styles.softText}>
                     {connectStatus?.hasAccount
@@ -331,34 +388,53 @@ export default function HomeScreen() {
 
               {shouldShowConnectCompleteBanner ? (
                 <View style={styles.paymentAccountCard}>
-                  <Text style={styles.paymentAccountTitle}>Payment account connected</Text>
-                  <Text style={styles.paymentAccountSub}>
-                    Your payment account is set up. You can now receive payouts for completed shifts.
+                  <Text style={styles.paymentAccountTitle}>
+                    Payment account connected
                   </Text>
-                  <Pressable style={styles.dismissButton} onPress={handleDismissConnectBanner}>
+                  <Text style={styles.paymentAccountSub}>
+                    Your payment account is set up. You can now receive payouts
+                    for completed shifts.
+                  </Text>
+                  <Pressable
+                    style={styles.dismissButton}
+                    onPress={handleDismissConnectBanner}
+                  >
                     <Text style={styles.dismissButtonText}>Dismiss</Text>
                   </Pressable>
                 </View>
               ) : null}
 
               <View style={styles.paymentAccountCard}>
-                <Text style={styles.paymentAccountTitle}>Sync with Google Calendar</Text>
+                <Text style={styles.paymentAccountTitle}>
+                  Sync with Google Calendar
+                </Text>
 
                 {googleCalendarConnected ? (
                   <>
                     <Text style={styles.paymentAccountSub}>
-                      ✅ Google Calendar connected. Accepted shifts will be added automatically.
+                      ✅ Google Calendar connected. Accepted shifts will be
+                      added automatically.
                     </Text>
 
                     <View style={styles.connectedPill}>
-                      <Text style={styles.connectedPillText}>Google Calendar Connected</Text>
+                      <Text style={styles.connectedPillText}>
+                        Google Calendar Connected
+                      </Text>
                     </View>
 
                     <Pressable
-                      style={[styles.connectButton, styles.connectButtonOutline]}
+                      style={[
+                        styles.connectButton,
+                        styles.connectButtonOutline,
+                      ]}
                       onPress={handleConnectGoogleCalendar}
                     >
-                      <Text style={[styles.connectButtonText, styles.connectButtonOutlineText]}>
+                      <Text
+                        style={[
+                          styles.connectButtonText,
+                          styles.connectButtonOutlineText,
+                        ]}
+                      >
                         Reconnect
                       </Text>
                     </Pressable>
@@ -369,8 +445,13 @@ export default function HomeScreen() {
                       Automatically add accepted shifts to your Google Calendar.
                     </Text>
 
-                    <Pressable style={styles.connectButton} onPress={handleConnectGoogleCalendar}>
-                      <Text style={styles.connectButtonText}>Connect Google Calendar</Text>
+                    <Pressable
+                      style={styles.connectButton}
+                      onPress={handleConnectGoogleCalendar}
+                    >
+                      <Text style={styles.connectButtonText}>
+                        Connect Google Calendar
+                      </Text>
                     </Pressable>
                   </>
                 )}
@@ -404,7 +485,9 @@ export default function HomeScreen() {
                         <Text style={styles.itemTitle} numberOfLines={1}>
                           {shift.title}
                         </Text>
-                        <Text style={styles.rate}>{`€${shift.hourlyRate}/hr`}</Text>
+                        <Text
+                          style={styles.rate}
+                        >{`€${shift.hourlyRate}/hr`}</Text>
                       </View>
 
                       <Text style={styles.meta} numberOfLines={1}>
@@ -413,7 +496,9 @@ export default function HomeScreen() {
                       <Text style={styles.meta} numberOfLines={1}>
                         {shift.location}
                       </Text>
-                      <Text style={styles.meta}>{formatDateTime(shift.startTime)}</Text>
+                      <Text style={styles.meta}>
+                        {formatDateTime(shift.startTime)}
+                      </Text>
 
                       <Pressable
                         style={({ pressed }) => [
@@ -441,8 +526,14 @@ export default function HomeScreen() {
                         {p.shiftTitle || "Shift"}
                       </Text>
                       <View style={styles.earnRow}>
-                        <Text style={styles.earnAmount}>€{(p.amount / 100).toFixed(2)}</Text>
-                        <Text style={p.status === "paid" ? styles.paid : styles.pending}>
+                        <Text style={styles.earnAmount}>
+                          €{(p.amount / 100).toFixed(2)}
+                        </Text>
+                        <Text
+                          style={
+                            p.status === "paid" ? styles.paid : styles.pending
+                          }
+                        >
                           {p.status === "paid" ? "Paid" : "Pending"}
                         </Text>
                       </View>
@@ -456,14 +547,20 @@ export default function HomeScreen() {
           {isBusiness ? (
             <View style={styles.section}>
               <Pressable
-                style={({ pressed }) => [styles.primaryButton, pressed && { opacity: 0.95 }]}
+                style={({ pressed }) => [
+                  styles.primaryButton,
+                  pressed && { opacity: 0.95 },
+                ]}
                 onPress={() => router.push("/(app)/post-shift")}
               >
                 <Text style={styles.primaryButtonText}>Post new shift</Text>
               </Pressable>
 
               <Pressable
-                style={({ pressed }) => [styles.secondaryButton, pressed && { opacity: 0.95 }]}
+                style={({ pressed }) => [
+                  styles.secondaryButton,
+                  pressed && { opacity: 0.95 },
+                ]}
                 onPress={() => router.push("/(app)/business-shifts")}
               >
                 <Text style={styles.secondaryButtonText}>Your Shifts</Text>
@@ -472,7 +569,9 @@ export default function HomeScreen() {
               <Text style={styles.sectionTitle}>Your recent shifts</Text>
 
               {shifts.length === 0 ? (
-                <Text style={styles.empty}>You have not posted shifts yet.</Text>
+                <Text style={styles.empty}>
+                  You have not posted shifts yet.
+                </Text>
               ) : (
                 shifts.slice(0, 12).map((shift) => (
                   <View key={shift.id} style={styles.itemCard}>
@@ -480,7 +579,9 @@ export default function HomeScreen() {
                       <Text style={styles.itemTitle} numberOfLines={1}>
                         {shift.title}
                       </Text>
-                      <Text style={styles.chip}>{statusLabel[shift.status] ?? shift.status}</Text>
+                      <Text style={styles.chip}>
+                        {statusLabel[shift.status] ?? shift.status}
+                      </Text>
                     </View>
 
                     <Text style={styles.meta} numberOfLines={1}>
@@ -488,7 +589,9 @@ export default function HomeScreen() {
                     </Text>
                     <Text style={styles.meta}>
                       {formatDateTime(shift.startTime)}
-                      {shift.endTime ? ` • ${formatDateTime(shift.endTime)}` : ""}
+                      {shift.endTime
+                        ? ` • ${formatDateTime(shift.endTime)}`
+                        : ""}
                     </Text>
                     <Text style={styles.rate}>{`€${shift.hourlyRate}/hr`}</Text>
                   </View>
@@ -498,7 +601,10 @@ export default function HomeScreen() {
           ) : null}
 
           <Pressable
-            style={({ pressed }) => [styles.logoutButton, pressed && { opacity: 0.95 }]}
+            style={({ pressed }) => [
+              styles.logoutButton,
+              pressed && { opacity: 0.95 },
+            ]}
             onPress={handleLogout}
           >
             <Text style={styles.logoutText}>Log out</Text>
@@ -569,6 +675,26 @@ const styles = StyleSheet.create({
   },
   secondaryButtonText: { color: "#0F172A", fontWeight: "900", fontSize: 16 },
 
+  /* ── Navigation row (Calendar + Shift History) ── */
+  navRow: {
+    flexDirection: "row",
+    gap: 10,
+    marginBottom: 10,
+  },
+  navButton: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+    backgroundColor: "#FFFFFF",
+    borderRadius: 14,
+    paddingVertical: 14,
+  },
+  navButtonText: { color: "#0F172A", fontWeight: "900", fontSize: 15 },
+
   softCard: {
     marginTop: 16,
     borderWidth: 1,
@@ -601,23 +727,23 @@ const styles = StyleSheet.create({
 
   connectButton: {
     marginTop: 12,
-    backgroundColor: "#0f766e",
-    borderRadius: 10,
+    backgroundColor: "#0F172A",
+    borderRadius: 12,
     paddingVertical: 10,
     alignItems: "center",
   },
   connectButtonDisabled: { opacity: 0.6 },
-  connectButtonText: { color: "#fff", fontWeight: "600" },
+  connectButtonText: { color: "#fff", fontWeight: "900" },
 
   dismissButton: {
     marginTop: 12,
-    backgroundColor: "#0f766e",
-    borderRadius: 10,
+    backgroundColor: "#0F172A",
+    borderRadius: 12,
     paddingVertical: 10,
     paddingHorizontal: 14,
     alignItems: "center",
   },
-  dismissButtonText: { color: "#ffffff", fontWeight: "600", fontSize: 14 },
+  dismissButtonText: { color: "#ffffff", fontWeight: "900", fontSize: 14 },
 
   sectionTitle: {
     marginTop: 18,
@@ -708,7 +834,7 @@ const styles = StyleSheet.create({
   connectButtonOutline: {
     backgroundColor: "transparent",
     borderWidth: 1,
-    borderColor: "#0f766e",
+    borderColor: "#0F172A",
   },
-  connectButtonOutlineText: { color: "#0f766e" },
+  connectButtonOutlineText: { color: "#0F172A" },
 });

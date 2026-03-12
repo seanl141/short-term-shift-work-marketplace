@@ -23,8 +23,11 @@ export { createPayoutRecord } from "./payments/createPayoutRecord";
 export { markPayoutPaid } from "./payments/markPayoutPaid";
 export { issuePayoutToWorker } from "./payments/issuePayoutToWorker";
 export { getPayoutsForWorker } from "./payments/getPayoutsForWorker";
-export { getCalendarShifts } from "./shifts/getCalendarShifts"
+export { getCalendarShifts } from "./shifts/getCalendarShifts";
 export { googleAuthStart } from "./google/googleAuthStart";
 export { googleOAuthCallback } from "./google/googleOAuthCallback";
 export { rateWorkerForShift } from "./ratings/rateWorkerForShift";
 export { getRatingsForShifts } from "./ratings/getRatingsForShifts";
+export { getMyCompletedShifts } from "./shifts/getMyCompletedShifts";
+export { rateBusinessForShift } from "./ratings/rateBusinessForShift";
+export { getBusinessRatingsForShifts } from "./ratings/getBusinessRatingsForShifts";
