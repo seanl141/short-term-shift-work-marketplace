@@ -354,6 +354,22 @@ export default function HomeScreen() {
                 </Pressable>
               </View>
 
+              <Pressable
+                style={({ pressed }) => [
+                  styles.secondaryButton,
+                  styles.profileButton,
+                  pressed && { opacity: 0.95 },
+                ]}
+                onPress={() => router.push("/(app)/worker-profile")}
+              >
+                <Ionicons
+                  name="person-circle-outline"
+                  size={20}
+                  color="#0F172A"
+                />
+                <Text style={styles.secondaryButtonText}>Worker Profile</Text>
+              </Pressable>
+
               {!connectStatus?.detailsSubmitted ? (
                 <View style={styles.softCard}>
                   <Text style={styles.softTitle}>
@@ -671,7 +687,13 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
     borderRadius: 14,
     paddingVertical: 14,
+    flexDirection: "row",
+    justifyContent: "center",
     alignItems: "center",
+    gap: 8,
+  },
+  profileButton: {
+    marginBottom: 10,
   },
   secondaryButtonText: { color: "#0F172A", fontWeight: "900", fontSize: 16 },
 
