@@ -103,6 +103,15 @@ export default function BusinessShiftsScreen() {
   const [ratingComment, setRatingComment] = useState("");
   const [submittingRating, setSubmittingRating] = useState(false);
   const [activeFilter, setActiveFilter] = useState<FilterTab>("all");
+  const [workerProfileModalApp, setWorkerProfileModalApp] =
+    useState<ShiftApplication | null>(null);
+  const [workerProfileLoading, setWorkerProfileLoading] = useState(false);
+  const [workerProfileError, setWorkerProfileError] = useState<string | null>(
+    null,
+  );
+  const [workerProfilesById, setWorkerProfilesById] = useState<
+    Record<string, UserProfile | null>
+  >({});
 
   const { initPaymentSheet, presentPaymentSheet } = useStripe();
 
@@ -310,6 +319,34 @@ export default function BusinessShiftsScreen() {
     [load],
   );
 
+  const openWorkerProfile = useCallback(async (application: ShiftApplication) => {
+    setWorkerProfileModalApp(application);
+    setWorkerProfileError(null);
+
+    if (workerProfilesById[application.workerId] !== undefined) {
+      return;
+    }
+
+    setWorkerProfileLoading(true);
+    try {
+      const profileData = await getUserProfile(application.workerId);
+      setWorkerProfilesById((prev) => ({
+        ...prev,
+        [application.workerId]: profileData,
+      }));
+    } catch {
+      setWorkerProfileError("Unable to load the worker profile.");
+    } finally {
+      setWorkerProfileLoading(false);
+    }
+  }, [workerProfilesById]);
+
+  const closeWorkerProfile = useCallback(() => {
+    setWorkerProfileModalApp(null);
+    setWorkerProfileError(null);
+    setWorkerProfileLoading(false);
+  }, []);
+
   const openRateModal = useCallback((shift: Shift) => {
     setRatingModalShift(shift);
     setRatingStars(5);
@@ -413,6 +450,10 @@ export default function BusinessShiftsScreen() {
       </View>
     );
   };
+
+  const selectedWorkerProfile = workerProfileModalApp
+    ? workerProfilesById[workerProfileModalApp.workerId] ?? null
+    : null;
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
@@ -573,6 +614,25 @@ export default function BusinessShiftsScreen() {
                                   </Text>
                                 ) : null}
                               </View>
+                            </View>
+
+                            <View style={styles.appActions}>
+                              <Pressable
+                                style={({ pressed }) => [
+                                  styles.profileOverviewBtn,
+                                  pressed && { opacity: 0.95 },
+                                ]}
+                                onPress={() => void openWorkerProfile(app)}
+                              >
+                                <Ionicons
+                                  name="person-circle-outline"
+                                  size={16}
+                                  color="#0F172A"
+                                />
+                                <Text style={styles.profileOverviewBtnText}>
+                                  View profile
+                                </Text>
+                              </Pressable>
                             </View>
 
                             <View style={styles.appActions}>
@@ -744,7 +804,7 @@ export default function BusinessShiftsScreen() {
                         </Text>
                         {existingRating.comment ? (
                           <Text style={styles.ratedComment} numberOfLines={2}>
-                            "{existingRating.comment}"
+                            {`"${existingRating.comment}"`}
                           </Text>
                         ) : null}
                       </View>
@@ -834,6 +894,104 @@ export default function BusinessShiftsScreen() {
                 <Text style={styles.rateCancelBtnText}>Cancel</Text>
               </Pressable>
             </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      <Modal
+        visible={workerProfileModalApp !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={closeWorkerProfile}
+      >
+        <Pressable
+          style={styles.modalOverlay}
+          onPress={closeWorkerProfile}
+          accessibilityLabel="Close"
+        >
+          <Pressable
+            style={styles.profileModal}
+            onPress={(e) => e.stopPropagation()}
+          >
+            <View style={styles.profileModalHeader}>
+              <View style={styles.profileAvatar}>
+                <Ionicons name="person-outline" size={24} color="#0F172A" />
+              </View>
+              <View style={styles.profileModalHeaderText}>
+                <Text style={styles.profileModalTitle}>
+                  {workerProfileModalApp?.workerName ?? "Worker Profile"}
+                </Text>
+                <Text style={styles.profileModalSub}>
+                  Applicant overview for business review
+                </Text>
+              </View>
+            </View>
+
+            {workerProfileLoading ? (
+              <View style={styles.profileLoadingState}>
+                <ActivityIndicator size="small" color={BLUE} />
+                <Text style={styles.profileLoadingText}>Loading profile...</Text>
+              </View>
+            ) : null}
+
+            {workerProfileError ? (
+              <Text style={styles.profileError}>{workerProfileError}</Text>
+            ) : null}
+
+            <View style={styles.profileSection}>
+              <Text style={styles.profileSectionTitle}>Contact</Text>
+              <Text style={styles.profileField}>
+                Name:{" "}
+                {selectedWorkerProfile?.fullName ??
+                  workerProfileModalApp?.workerName ??
+                  "Not provided"}
+              </Text>
+              <Text style={styles.profileField}>
+                Email: {selectedWorkerProfile?.email ?? "Not provided"}
+              </Text>
+              <Text style={styles.profileField}>
+                Phone: {selectedWorkerProfile?.phone ?? "Not provided"}
+              </Text>
+            </View>
+
+            <View style={styles.profileSection}>
+              <Text style={styles.profileSectionTitle}>Experience</Text>
+              <Text style={styles.profileBody}>
+                {selectedWorkerProfile?.experienceSummary ??
+                  workerProfileModalApp?.experienceSummary ??
+                  "No experience summary provided."}
+              </Text>
+            </View>
+
+            <View style={styles.profileSection}>
+              <Text style={styles.profileSectionTitle}>Skills</Text>
+              {(
+                selectedWorkerProfile?.skills ??
+                workerProfileModalApp?.skills ??
+                []
+              ).length > 0 ? (
+                <View style={styles.skillsWrap}>
+                  {(
+                    selectedWorkerProfile?.skills ??
+                    workerProfileModalApp?.skills ??
+                    []
+                  ).map((skill) => (
+                    <View key={skill} style={styles.skillPill}>
+                      <Text style={styles.skillPillText}>{skill}</Text>
+                    </View>
+                  ))}
+                </View>
+              ) : (
+                <Text style={styles.profileBody}>No skills listed.</Text>
+              )}
+            </View>
+
+            <Pressable
+              style={styles.profileCloseBtn}
+              onPress={closeWorkerProfile}
+            >
+              <Text style={styles.profileCloseBtnText}>Close</Text>
+            </Pressable>
           </Pressable>
         </Pressable>
       </Modal>
@@ -1020,6 +1178,22 @@ const styles = StyleSheet.create({
   appSkills: { marginTop: 6, color: "#334155", fontWeight: "900" },
 
   appActions: { flexDirection: "row", gap: 10, marginTop: 12 },
+  profileOverviewBtn: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+    backgroundColor: "#FFFFFF",
+    borderRadius: 14,
+    paddingVertical: 12,
+  },
+  profileOverviewBtnText: {
+    color: "#0F172A",
+    fontWeight: "900",
+  },
   acceptBtn: {
     flex: 1,
     backgroundColor: BLUE,
@@ -1110,6 +1284,13 @@ const styles = StyleSheet.create({
     width: "100%",
     maxWidth: 360,
   },
+  profileModal: {
+    backgroundColor: "#fff",
+    borderRadius: 16,
+    padding: 20,
+    width: "100%",
+    maxWidth: 380,
+  },
   ratingModalTitle: {
     fontSize: 18,
     fontWeight: "900",
@@ -1168,6 +1349,96 @@ const styles = StyleSheet.create({
   },
   rateCancelBtnText: {
     color: "#475569",
+    fontWeight: "900",
+  },
+  profileModalHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  profileAvatar: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: "#EFF6FF",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  profileModalHeaderText: {
+    flex: 1,
+  },
+  profileModalTitle: {
+    fontSize: 18,
+    fontWeight: "900",
+    color: "#0F172A",
+  },
+  profileModalSub: {
+    marginTop: 4,
+    color: "#64748B",
+    fontWeight: "700",
+  },
+  profileLoadingState: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginTop: 16,
+  },
+  profileLoadingText: {
+    color: "#475569",
+    fontWeight: "700",
+  },
+  profileError: {
+    marginTop: 16,
+    color: "#DC2626",
+    fontWeight: "800",
+  },
+  profileSection: {
+    marginTop: 18,
+  },
+  profileSectionTitle: {
+    marginBottom: 8,
+    color: "#0F172A",
+    fontWeight: "900",
+    fontSize: 15,
+  },
+  profileField: {
+    color: "#334155",
+    fontWeight: "700",
+    lineHeight: 20,
+    marginBottom: 4,
+  },
+  profileBody: {
+    color: "#475569",
+    fontWeight: "700",
+    lineHeight: 20,
+  },
+  skillsWrap: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  skillPill: {
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderRadius: 999,
+    backgroundColor: "#EFF6FF",
+    borderWidth: 1,
+    borderColor: "#DBEAFE",
+  },
+  skillPillText: {
+    color: BLUE,
+    fontWeight: "900",
+    fontSize: 12,
+  },
+  profileCloseBtn: {
+    marginTop: 20,
+    backgroundColor: "#0F172A",
+    borderRadius: 14,
+    paddingVertical: 12,
+    alignItems: "center",
+  },
+  profileCloseBtnText: {
+    color: "#FFFFFF",
     fontWeight: "900",
   },
   btnDisabled: {

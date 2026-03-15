@@ -1,6 +1,16 @@
-import { doc, getDoc, updateDoc } from "firebase/firestore";
+import { updateProfile as updateAuthProfile } from "firebase/auth";
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  setDoc,
+  updateDoc,
+  where,
+} from "firebase/firestore";
 import type { UserProfile, UserRole } from "@shiftmarketplace/shared";
-import { db } from "./firebase";
+import { auth, db } from "./firebase";
 
 export const getUserProfile = async (uid: string): Promise<UserProfile | null> => {
   const snapshot = await getDoc(doc(db, "users", uid));
@@ -24,4 +34,61 @@ export const dismissConnectOnboardingBanner = async (
   await updateDoc(doc(db, "users", uid), {
     connectOnboardingDismissed: true,
   });
+};
+
+export interface UpdateWorkerProfileInput {
+  fullName: string;
+  phone: string;
+  experienceSummary: string;
+  skills: string[];
+}
+
+const isPhoneTakenByAnotherUser = async (
+  uid: string,
+  phone: string,
+): Promise<boolean> => {
+  const snapshot = await getDocs(
+    query(collection(db, "users"), where("phone", "==", phone)),
+  );
+
+  return snapshot.docs.some((item) => item.id !== uid);
+};
+
+export const updateWorkerProfile = async (
+  uid: string,
+  input: UpdateWorkerProfileInput,
+): Promise<void> => {
+  if (!uid) {
+    throw new Error("Missing user id.");
+  }
+
+  const fullName = input.fullName.trim();
+  const phone = input.phone.trim();
+  const experienceSummary = input.experienceSummary.trim();
+  const skills = input.skills
+    .map((skill) => skill.trim())
+    .filter(Boolean);
+
+  if (!fullName || !phone) {
+    throw new Error("Please complete your full name and phone number.");
+  }
+
+  if (await isPhoneTakenByAnotherUser(uid, phone)) {
+    throw new Error("That phone number is already in use.");
+  }
+
+  await setDoc(
+    doc(db, "users", uid),
+    {
+      fullName,
+      phone,
+      experienceSummary: experienceSummary || null,
+      skills,
+    } satisfies Partial<UserProfile>,
+    { merge: true },
+  );
+
+  if (auth.currentUser?.uid === uid) {
+    await updateAuthProfile(auth.currentUser, { displayName: fullName });
+  }
 };

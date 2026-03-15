@@ -56,6 +56,7 @@ export default function AppLayout() {
         name="home"
         options={{ headerBackVisible: false, gestureEnabled: false }}
       />
+      <Stack.Screen name="worker-profile" />
     </Stack>
   );
 }
