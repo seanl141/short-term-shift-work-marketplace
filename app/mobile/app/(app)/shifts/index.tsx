@@ -28,6 +28,7 @@ import { auth, db } from "../../../lib/firebase";
 import { getUserProfile } from "../../../lib/profile";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { useUnreadShifts } from "../../../lib/useUnreadShifts";
 
 const BLUE = "#1D4ED8";
 const SORT_OPTIONS = ["Newest", "Rate Low", "Rate High"] as const;
@@ -83,6 +84,7 @@ export default function ShiftsScreen() {
 
   const isBusiness = profile?.role === "business";
   const router = useRouter();
+  const { unreadShiftIds } = useUnreadShifts(userId);
 
   const goBack = () => {
     if (router.canGoBack()) router.back();
@@ -375,9 +377,7 @@ export default function ShiftsScreen() {
             {item.title}
           </Text>
 
-          <Text style={styles.chip}>
-            {statusLabel[item.status] ?? item.status}
-          </Text>
+          <Text style={styles.chip}>{statusLabel[item.status] ?? item.status}</Text>
         </View>
 
         <Text style={styles.meta} numberOfLines={1}>
@@ -446,11 +446,16 @@ export default function ShiftsScreen() {
                     })
                   }
                 >
-                  <Ionicons
-                    name="chatbubble-ellipses-outline"
-                    size={18}
-                    color="#0F172A"
-                  />
+                  <View style={styles.iconWithBadgeOnCard}>
+                    <Ionicons
+                      name="chatbubble-ellipses-outline"
+                      size={18}
+                      color="#0F172A"
+                    />
+                    {unreadShiftIds.has(item.id) ? (
+                      <View style={styles.unreadDotOnCard} />
+                    ) : null}
+                  </View>
                 </Pressable>
               </View>
             );
@@ -690,6 +695,18 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
     alignItems: "center",
     justifyContent: "center",
+  },
+  iconWithBadgeOnCard: { position: "relative" },
+  unreadDotOnCard: {
+    position: "absolute",
+    right: -2,
+    top: -2,
+    width: 10,
+    height: 10,
+    borderRadius: 999,
+    backgroundColor: "#EF4444",
+    borderWidth: 2,
+    borderColor: "#FFFFFF",
   },
 
   empty: {

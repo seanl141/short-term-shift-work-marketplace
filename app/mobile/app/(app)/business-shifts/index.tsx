@@ -31,6 +31,8 @@ import { auth } from "../../../lib/firebase";
 import { getUserProfile } from "../../../lib/profile";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { chatIdForShift } from "../../../lib/chat";
+import { useChatUnread } from "../../../lib/useChatUnread";
 
 const BLUE = "#1D4ED8";
 
@@ -83,6 +85,8 @@ const FILTER_TABS: { key: FilterTab; label: string }[] = [
 export default function BusinessShiftsScreen() {
   const router = useRouter();
   const uid = auth.currentUser?.uid ?? "";
+
+  const { unreadChatIds } = useChatUnread(uid);
 
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [shifts, setShifts] = useState<Shift[]>([]);
@@ -633,6 +637,38 @@ export default function BusinessShiftsScreen() {
                                   View profile
                                 </Text>
                               </Pressable>
+
+                              <Pressable
+                                style={({ pressed }) => [
+                                  styles.messageIconButton,
+                                  pressed && { opacity: 0.95 },
+                                ]}
+                                onPress={() =>
+                                  router.push({
+                                    pathname: "/(app)/messages/new",
+                                    params: {
+                                      otherUid: app.workerId,
+                                      shiftId: shift.id,
+                                      shiftTitle: shift.title,
+                                    },
+                                  })
+                                }
+                                accessibilityRole="button"
+                                accessibilityLabel="Message worker"
+                              >
+                                <View style={styles.iconWithBadgeOnCard}>
+                                  <Ionicons
+                                    name="chatbubble-ellipses-outline"
+                                    size={18}
+                                    color="#0F172A"
+                                  />
+                                  {unreadChatIds.has(
+                                    chatIdForShift(shift.id, uid, app.workerId),
+                                  ) ? (
+                                    <View style={styles.unreadDotOnCard} />
+                                  ) : null}
+                                </View>
+                              </Pressable>
                             </View>
 
                             <View style={styles.appActions}>
@@ -699,19 +735,59 @@ export default function BusinessShiftsScreen() {
                         {shift.title}
                       </Text>
                       {renderShiftMeta(shift)}
-                      {shift.assignedWorkerName ? (
-                        <Text style={styles.workerLine} numberOfLines={1}>
-                          <Ionicons
-                            name="person-outline"
-                            size={13}
-                            color="#0F172A"
-                          />{" "}
-                          {shift.assignedWorkerName}
-                        </Text>
-                      ) : null}
                     </View>
                     {renderStatusChip(shift.status)}
                   </View>
+
+                  {shift.assignedWorkerName ? (
+                    <View style={styles.workerRowFull}>
+                      <Text style={styles.workerLine} numberOfLines={1}>
+                        <Ionicons
+                          name="person-outline"
+                          size={13}
+                          color="#0F172A"
+                        />{" "}
+                        {shift.assignedWorkerName}
+                      </Text>
+                      {shift.assignedWorkerId ? (
+                        <Pressable
+                          style={({ pressed }) => [
+                            styles.messageIconButtonSm,
+                            pressed && { opacity: 0.95 },
+                          ]}
+                          onPress={() =>
+                            router.push({
+                              pathname: "/(app)/messages/new",
+                              params: {
+                                otherUid: shift.assignedWorkerId as string,
+                                shiftId: shift.id,
+                                shiftTitle: shift.title,
+                              },
+                            })
+                          }
+                          accessibilityRole="button"
+                          accessibilityLabel="Message assigned worker"
+                        >
+                              <View style={styles.iconWithBadgeOnCard}>
+                                <Ionicons
+                                  name="chatbubble-ellipses-outline"
+                                  size={16}
+                                  color="#0F172A"
+                                />
+                                {unreadChatIds.has(
+                                  chatIdForShift(
+                                    shift.id,
+                                    uid,
+                                    shift.assignedWorkerId as string,
+                                  ),
+                                ) ? (
+                                  <View style={styles.unreadDotOnCard} />
+                                ) : null}
+                              </View>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  ) : null}
 
                   {shift.paymentIntentId ? (
                     <Pressable
@@ -765,19 +841,59 @@ export default function BusinessShiftsScreen() {
                           {shift.title}
                         </Text>
                         {renderShiftMeta(shift)}
-                        {shift.assignedWorkerName ? (
-                          <Text style={styles.workerLine} numberOfLines={1}>
-                            <Ionicons
-                              name="person-outline"
-                              size={13}
-                              color="#0F172A"
-                            />{" "}
-                            {shift.assignedWorkerName}
-                          </Text>
-                        ) : null}
                       </View>
                       {renderStatusChip(shift.status)}
                     </View>
+
+                    {shift.assignedWorkerName ? (
+                      <View style={styles.workerRowFull}>
+                        <Text style={styles.workerLine} numberOfLines={1}>
+                          <Ionicons
+                            name="person-outline"
+                            size={13}
+                            color="#0F172A"
+                          />{" "}
+                          {shift.assignedWorkerName}
+                        </Text>
+                        {shift.assignedWorkerId ? (
+                          <Pressable
+                            style={({ pressed }) => [
+                              styles.messageIconButtonSm,
+                              pressed && { opacity: 0.95 },
+                            ]}
+                            onPress={() =>
+                              router.push({
+                                pathname: "/(app)/messages/new",
+                                params: {
+                                  otherUid: shift.assignedWorkerId as string,
+                                  shiftId: shift.id,
+                                  shiftTitle: shift.title,
+                                },
+                              })
+                            }
+                            accessibilityRole="button"
+                            accessibilityLabel="Message assigned worker"
+                          >
+                            <View style={styles.iconWithBadgeOnCard}>
+                              <Ionicons
+                                name="chatbubble-ellipses-outline"
+                                size={16}
+                                color="#0F172A"
+                              />
+                              {unreadChatIds.has(
+                                chatIdForShift(
+                                  shift.id,
+                                  uid,
+                                  shift.assignedWorkerId as string,
+                                ),
+                              ) ? (
+                                <View style={styles.unreadDotOnCard} />
+                              ) : null}
+                            </View>
+                          </Pressable>
+                        ) : null}
+                      </View>
+                    ) : null}
 
                     <View style={styles.divider} />
 
@@ -1128,7 +1244,25 @@ const styles = StyleSheet.create({
 
   meta: { marginTop: 4, color: "#475569", fontWeight: "700" },
   rate: { marginTop: 8, color: "#0F172A", fontWeight: "900" },
-  workerLine: { marginTop: 8, color: "#0F172A", fontWeight: "900" },
+  workerLine: { marginTop: 8, color: "#0F172A", fontWeight: "900", flex: 1 },
+  workerRowFull: {
+    marginTop: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+    minWidth: 0,
+  },
+  messageIconButtonSm: {
+    width: 40,
+    height: 40,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+    backgroundColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+  },
 
   divider: { height: 1, backgroundColor: "#E2E8F0", marginVertical: 12 },
 
@@ -1193,6 +1327,28 @@ const styles = StyleSheet.create({
   profileOverviewBtnText: {
     color: "#0F172A",
     fontWeight: "900",
+  },
+  messageIconButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+    backgroundColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  iconWithBadgeOnCard: { position: "relative" },
+  unreadDotOnCard: {
+    position: "absolute",
+    right: -2,
+    top: -2,
+    width: 10,
+    height: 10,
+    borderRadius: 999,
+    backgroundColor: "#EF4444",
+    borderWidth: 2,
+    borderColor: "#FFFFFF",
   },
   acceptBtn: {
     flex: 1,
