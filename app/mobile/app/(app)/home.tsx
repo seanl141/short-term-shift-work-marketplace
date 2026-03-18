@@ -33,6 +33,7 @@ import {
 } from "../../lib/profile";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+import { useChatUnread } from "../../lib/useChatUnread";
 
 const BLUE = "#1D4ED8";
 
@@ -81,6 +82,8 @@ export default function HomeScreen() {
 
   const isWorker = profile?.role === "worker";
   const isBusiness = profile?.role === "business";
+
+  const { unreadCount } = useChatUnread(uid);
 
   const loadDashboard = useCallback(
     async (silent: boolean) => {
@@ -357,6 +360,25 @@ export default function HomeScreen() {
               <Pressable
                 style={({ pressed }) => [
                   styles.secondaryButton,
+                  styles.messagesButton,
+                  pressed && { opacity: 0.95 },
+                ]}
+                onPress={() => router.push("/(app)/messages")}
+              >
+                <View style={styles.iconWithBadge}>
+                  <Ionicons
+                    name="chatbubble-ellipses-outline"
+                    size={20}
+                    color="#0F172A"
+                  />
+                  {unreadCount > 0 ? <View style={styles.unreadDot} /> : null}
+                </View>
+                <Text style={styles.secondaryButtonText}>Messages</Text>
+              </Pressable>
+
+              <Pressable
+                style={({ pressed }) => [
+                  styles.secondaryButton,
                   styles.profileButton,
                   pressed && { opacity: 0.95 },
                 ]}
@@ -582,6 +604,25 @@ export default function HomeScreen() {
                 <Text style={styles.secondaryButtonText}>Your Shifts</Text>
               </Pressable>
 
+              <Pressable
+                style={({ pressed }) => [
+                  styles.secondaryButton,
+                  styles.messagesButton,
+                  pressed && { opacity: 0.95 },
+                ]}
+                onPress={() => router.push("/(app)/messages")}
+              >
+                <View style={styles.iconWithBadge}>
+                  <Ionicons
+                    name="chatbubble-ellipses-outline"
+                    size={20}
+                    color="#0F172A"
+                  />
+                  {unreadCount > 0 ? <View style={styles.unreadDot} /> : null}
+                </View>
+                <Text style={styles.secondaryButtonText}>Messages</Text>
+              </Pressable>
+
               <Text style={styles.sectionTitle}>Your recent shifts</Text>
 
               {shifts.length === 0 ? (
@@ -692,10 +733,27 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
   },
+  messagesButton: {
+    marginTop: 10,
+    marginBottom: 10,
+  },
   profileButton: {
     marginBottom: 10,
   },
   secondaryButtonText: { color: "#0F172A", fontWeight: "900", fontSize: 16 },
+
+  iconWithBadge: { position: "relative" },
+  unreadDot: {
+    position: "absolute",
+    right: -2,
+    top: -2,
+    width: 10,
+    height: 10,
+    borderRadius: 999,
+    backgroundColor: "#EF4444",
+    borderWidth: 2,
+    borderColor: "#FFFFFF",
+  },
 
   /* ── Navigation row (Calendar + Shift History) ── */
   navRow: {

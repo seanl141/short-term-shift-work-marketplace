@@ -28,6 +28,7 @@ import { auth, db } from "../../../lib/firebase";
 import { getUserProfile } from "../../../lib/profile";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
+import { useUnreadShifts } from "../../../lib/useUnreadShifts";
 
 const BLUE = "#1D4ED8";
 const SORT_OPTIONS = ["Newest", "Rate Low", "Rate High"] as const;
@@ -83,6 +84,7 @@ export default function ShiftsScreen() {
 
   const isBusiness = profile?.role === "business";
   const router = useRouter();
+  const { unreadShiftIds } = useUnreadShifts(userId);
 
   const goBack = () => {
     if (router.canGoBack()) router.back();
@@ -341,6 +343,23 @@ export default function ShiftsScreen() {
       }\nLocation: ${shift.location}\nStart: ${formatTime(
         shift.startTime,
       )}\nEnd: ${formatTime(shift.endTime)}\nAccepted by: ${acceptedBy}`,
+      shift.assignedWorkerId
+        ? [
+            { text: "Close", style: "cancel" },
+            {
+              text: "Message worker",
+              onPress: () =>
+                router.push({
+                  pathname: "/(app)/messages/new",
+                  params: {
+                    otherUid: shift.assignedWorkerId as string,
+                    shiftId: shift.id,
+                    shiftTitle: shift.title,
+                  },
+                }),
+            },
+          ]
+        : [{ text: "Close", style: "cancel" }],
     );
   };
 
@@ -358,9 +377,7 @@ export default function ShiftsScreen() {
             {item.title}
           </Text>
 
-          <Text style={styles.chip}>
-            {statusLabel[item.status] ?? item.status}
-          </Text>
+          <Text style={styles.chip}>{statusLabel[item.status] ?? item.status}</Text>
         </View>
 
         <Text style={styles.meta} numberOfLines={1}>
@@ -400,17 +417,47 @@ export default function ShiftsScreen() {
                       ? "Accepted"
                       : "Apply for shift";
             return (
-              <Pressable
-                style={[
-                  styles.takeButton,
-                  buttonDisabled && styles.takeButtonDisabled,
-                  isRejected && styles.takeButtonRejected,
-                ]}
-                onPress={() => onApplyForShift(item.id)}
-                disabled={buttonDisabled}
-              >
-                <Text style={styles.takeButtonText}>{label}</Text>
-              </Pressable>
+              <View style={styles.workerActions}>
+                <Pressable
+                  style={[
+                    styles.takeButton,
+                    buttonDisabled && styles.takeButtonDisabled,
+                    isRejected && styles.takeButtonRejected,
+                  ]}
+                  onPress={() => onApplyForShift(item.id)}
+                  disabled={buttonDisabled}
+                >
+                  <Text style={styles.takeButtonText}>{label}</Text>
+                </Pressable>
+
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.messageIconButton,
+                    pressed && { opacity: 0.95 },
+                  ]}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/(app)/messages/new",
+                      params: {
+                        otherUid: item.businessId,
+                        shiftId: item.id,
+                        shiftTitle: item.title,
+                      },
+                    })
+                  }
+                >
+                  <View style={styles.iconWithBadgeOnCard}>
+                    <Ionicons
+                      name="chatbubble-ellipses-outline"
+                      size={18}
+                      color="#0F172A"
+                    />
+                    {unreadShiftIds.has(item.id) ? (
+                      <View style={styles.unreadDotOnCard} />
+                    ) : null}
+                  </View>
+                </Pressable>
+              </View>
             );
           })()
         ) : (
@@ -619,16 +666,48 @@ const styles = StyleSheet.create({
   meta: { marginTop: 4, color: "#475569", fontWeight: "700" },
   rate: { marginTop: 10, color: "#0F172A", fontWeight: "900" },
 
-  applyButton: {
-    marginTop: 12,
+  takeButton: {
+    flex: 1,
     backgroundColor: BLUE,
     borderRadius: 14,
     paddingVertical: 12,
     alignItems: "center",
   },
-  applyButtonText: { color: "#FFFFFF", fontWeight: "900" },
+  takeButtonDisabled: { opacity: 0.6 },
+  takeButtonRejected: { backgroundColor: "#991b1b" },
+  takeButtonText: { color: "#FFFFFF", fontWeight: "900" },
 
   tapHint: { marginTop: 10, color: "#475569", fontWeight: "800" },
+
+  workerActions: {
+    marginTop: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+
+  messageIconButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+    backgroundColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  iconWithBadgeOnCard: { position: "relative" },
+  unreadDotOnCard: {
+    position: "absolute",
+    right: -2,
+    top: -2,
+    width: 10,
+    height: 10,
+    borderRadius: 999,
+    backgroundColor: "#EF4444",
+    borderWidth: 2,
+    borderColor: "#FFFFFF",
+  },
 
   empty: {
     flex: 1,
