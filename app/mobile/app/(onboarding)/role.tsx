@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Alert,
   KeyboardAvoidingView,
@@ -10,11 +10,15 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
 import { doc, setDoc } from "firebase/firestore";
 import * as Location from "expo-location";
 import type { UserProfile, UserRole } from "@shiftmarketplace/shared";
 import { auth, db } from "../../lib/firebase";
+import {
+  clearOnboardingIntentRole,
+  getOnboardingIntentRole,
+} from "../../lib/onboardingIntent";
 
 const BLUE = "#1D4ED8";
 
@@ -49,7 +53,10 @@ const buildErrorMessage = (
 
 export default function RoleSelectionScreen() {
   const router = useRouter();
-  const [role, setRole] = useState<UserRole | null>(null);
+  const params = useLocalSearchParams<{ intent?: string }>();
+  const roleFromParams: UserRole | null =
+    params.intent === "worker" ? "worker" : params.intent === "business" ? "business" : null;
+  const [fixedRole, setFixedRole] = useState<UserRole | null>(roleFromParams);
   const [businessName, setBusinessName] = useState("");
   const [businessDescription, setBusinessDescription] = useState("");
   const [businessAddress, setBusinessAddress] = useState("");
@@ -57,6 +64,27 @@ export default function RoleSelectionScreen() {
   const [experienceSummary, setExperienceSummary] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    if (roleFromParams) {
+      setFixedRole(roleFromParams);
+      return;
+    }
+
+    void getOnboardingIntentRole().then((stored) => {
+      if (!active) return;
+      if (stored) {
+        setFixedRole(stored);
+      } else {
+        router.replace("/");
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [roleFromParams, router]);
 
   const requestLocation = async () => {
     try {
@@ -83,7 +111,7 @@ export default function RoleSelectionScreen() {
   };
 
   const handleContinue = async () => {
-    const validationError = buildErrorMessage(role, {
+    const validationError = buildErrorMessage(fixedRole, {
       businessName: businessName.trim(),
       businessDescription: businessDescription.trim(),
       businessAddress: businessAddress.trim(),
@@ -105,15 +133,20 @@ export default function RoleSelectionScreen() {
     setError(null);
 
     try {
-      const payload: Partial<UserProfile> = { role };
+      if (!fixedRole) {
+        setError("Please choose how you want to use ShiftNow first.");
+        return;
+      }
 
-      if (role === "business") {
+      const payload: Partial<UserProfile> = { role: fixedRole };
+
+      if (fixedRole === "business") {
         payload.businessName = businessName.trim();
         payload.businessDescription = businessDescription.trim();
         payload.businessAddress = businessAddress.trim();
       }
 
-      if (role === "worker") {
+      if (fixedRole === "worker") {
         payload.location = await requestLocation();
         payload.skills = skills
           .split(",")
@@ -123,6 +156,7 @@ export default function RoleSelectionScreen() {
       }
 
       await setDoc(doc(db, "users", user.uid), payload, { merge: true });
+      await clearOnboardingIntentRole();
       router.replace("/(app)/home");
     } catch {
       setError("Unable to save your profile. Please try again.");
@@ -143,38 +177,10 @@ export default function RoleSelectionScreen() {
         <View style={styles.card}>
           <Text style={styles.title}>Tell us about you</Text>
           <Text style={styles.subtitle}>
-            Choose how you want to use the marketplace.
+            Tell us a little more so we can set up your profile.
           </Text>
 
-          <Pressable
-            style={({ pressed }) => [
-              styles.optionCard,
-              role === "worker" && styles.optionCardSelected,
-              pressed && { opacity: 0.96 },
-            ]}
-            onPress={() => setRole("worker")}
-          >
-            <Text style={styles.optionTitle}>I am a worker</Text>
-            <Text style={styles.optionText}>
-              Browse and apply for shifts. We will try to use your location.
-            </Text>
-          </Pressable>
-
-          <Pressable
-            style={({ pressed }) => [
-              styles.optionCard,
-              role === "business" && styles.optionCardSelected,
-              pressed && { opacity: 0.96 },
-            ]}
-            onPress={() => setRole("business")}
-          >
-            <Text style={styles.optionTitle}>I am a business owner</Text>
-            <Text style={styles.optionText}>
-              Post shifts and hire workers for your business.
-            </Text>
-          </Pressable>
-
-          {role === "worker" ? (
+          {fixedRole === "worker" ? (
             <View style={styles.section}>
               <TextInput
                 style={[styles.input, styles.textArea]}
@@ -199,7 +205,7 @@ export default function RoleSelectionScreen() {
             </View>
           ) : null}
 
-          {role === "business" ? (
+          {fixedRole === "business" ? (
             <View style={styles.section}>
               <TextInput
                 style={styles.input}

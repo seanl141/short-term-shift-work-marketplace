@@ -5,6 +5,7 @@ import { useRouter } from "expo-router";
 import { onAuthStateChanged } from "firebase/auth";
 import { Ionicons } from "@expo/vector-icons";
 import { auth } from "../lib/firebase";
+import { setOnboardingIntentRole } from "../lib/onboardingIntent";
 
 const BLUE = "#1D4ED8";
 
@@ -45,7 +46,11 @@ export default function Index() {
         <View style={styles.actions}>
           <Pressable
             style={({ pressed }) => [styles.primaryAction, pressed && { opacity: 0.95 }]}
-            onPress={() => router.push("/(auth)/register")}
+            onPress={() =>
+              void setOnboardingIntentRole("worker").then(() =>
+                router.push({ pathname: "/(auth)/register", params: { intent: "worker" } }),
+              )
+            }
           >
             <View style={styles.actionRow}>
               <View style={styles.actionLeft}>
@@ -58,7 +63,11 @@ export default function Index() {
 
           <Pressable
             style={({ pressed }) => [styles.primaryAction, pressed && { opacity: 0.95 }]}
-            onPress={() => router.push("/(auth)/register")}
+            onPress={() =>
+              void setOnboardingIntentRole("business").then(() =>
+                router.push({ pathname: "/(auth)/register", params: { intent: "business" } }),
+              )
+            }
           >
             <View style={styles.actionRow}>
               <View style={styles.actionLeft}>

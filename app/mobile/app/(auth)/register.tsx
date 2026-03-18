@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   KeyboardAvoidingView,
   Platform,
@@ -10,16 +10,11 @@ import {
 } from "react-native";
 import { Link, useRouter } from "expo-router";
 import { createUserWithEmailAndPassword, updateProfile } from "firebase/auth";
-import {
-  collection,
-  doc,
-  getDocs,
-  query,
-  setDoc,
-  where,
-} from "firebase/firestore";
-import type { RegisterInput, UserProfile } from "@shiftmarketplace/shared";
+import { doc, setDoc } from "firebase/firestore";
+import { useLocalSearchParams } from "expo-router";
+import type { RegisterInput, UserProfile, UserRole } from "@shiftmarketplace/shared";
 import { auth, db } from "../../lib/firebase";
+import { getOnboardingIntentRole } from "../../lib/onboardingIntent";
 
 const BLUE = "#1D4ED8";
 const FIRESTORE_TIMEOUT_MS = 10000;
@@ -66,6 +61,10 @@ const errorMessageFor = (error: unknown) => {
 
 export default function RegisterScreen() {
   const router = useRouter();
+  const params = useLocalSearchParams<{ intent?: string }>();
+  const roleFromParams: UserRole | null =
+    params.intent === "worker" ? "worker" : params.intent === "business" ? "business" : null;
+  const [intentRole, setIntentRole] = useState<UserRole | null>(roleFromParams);
   const [form, setForm] = useState<RegisterInput>({
     fullName: "",
     email: "",
@@ -74,6 +73,28 @@ export default function RegisterScreen() {
   });
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    if (roleFromParams) {
+      setIntentRole(roleFromParams);
+      return;
+    }
+
+    void getOnboardingIntentRole().then((stored) => {
+      if (!active) return;
+      if (stored) {
+        setIntentRole(stored);
+      } else {
+        // Enforce initial selection on the landing screen.
+        router.replace("/");
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [roleFromParams, router]);
 
   const updateField = (field: keyof RegisterInput, value: string) => {
     setForm((prev) => ({ ...prev, [field]: value }));
@@ -94,16 +115,8 @@ export default function RegisterScreen() {
 
     setLoading(true);
     try {
-      const phoneQuery = query(
-        collection(db, "users"),
-        where("phone", "==", phone),
-      );
-      const phoneSnapshot = await withTimeout(
-        getDocs(phoneQuery),
-        FIRESTORE_TIMEOUT_MS,
-      );
-      if (!phoneSnapshot.empty) {
-        setError("That phone number is already in use.");
+      if (!intentRole) {
+        setError("Please choose how you want to use ShiftNow first.");
         return;
       }
 
@@ -129,7 +142,10 @@ export default function RegisterScreen() {
         FIRESTORE_TIMEOUT_MS,
       );
 
-      router.replace("/(onboarding)/role");
+      router.replace({
+        pathname: "/(onboarding)/role",
+        params: { intent: intentRole },
+      });
     } catch (err: any) {
       setError(errorMessageFor(err));
     } finally {
