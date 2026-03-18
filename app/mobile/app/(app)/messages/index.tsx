@@ -12,7 +12,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 import { auth } from "../../../lib/firebase";
-import { subscribeMyChats } from "../../../lib/chat";
+import { isChatUnreadForUser, subscribeMyChats } from "../../../lib/chat";
 import { getUserProfile } from "../../../lib/profile";
 
 const BLUE = "#1D4ED8";
@@ -24,6 +24,7 @@ type ChatRow = {
   shiftTitle: string | null;
   lastMessageText: string | null;
   updatedAtMs: number;
+  unread: boolean;
 };
 
 export default function MessagesListScreen() {
@@ -61,6 +62,7 @@ export default function MessagesListScreen() {
               lastMessageText:
                 typeof data.lastMessageText === "string" ? data.lastMessageText : null,
               updatedAtMs,
+              unread: isChatUnreadForUser(data, uid),
             };
           })
           .filter((r) => r.otherUid);
@@ -142,6 +144,7 @@ export default function MessagesListScreen() {
       >
         <View style={styles.avatar}>
           <Ionicons name="chatbubble-ellipses-outline" size={18} color={BLUE} />
+          {item.unread ? <View style={styles.unreadDot} /> : null}
         </View>
         <View style={styles.rowBody}>
           <Text style={styles.rowTitle} numberOfLines={1}>
@@ -268,6 +271,18 @@ const styles = StyleSheet.create({
     borderColor: "#E0E7FF",
     alignItems: "center",
     justifyContent: "center",
+    position: "relative",
+  },
+  unreadDot: {
+    position: "absolute",
+    right: -3,
+    top: -3,
+    width: 12,
+    height: 12,
+    borderRadius: 999,
+    backgroundColor: "#EF4444",
+    borderWidth: 2,
+    borderColor: "#FFFFFF",
   },
   rowBody: { flex: 1 },
   rowTitle: { fontSize: 16, fontWeight: "900", color: "#0F172A" },

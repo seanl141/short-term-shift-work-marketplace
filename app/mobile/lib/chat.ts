@@ -152,3 +152,32 @@ export async function markChatRead(chatId: string): Promise<void> {
   });
 }
 
+function tsToMs(value: unknown): number {
+  if (!value) return 0;
+  if (typeof (value as { toMillis?: unknown }).toMillis === "function") {
+    return (value as { toMillis: () => number }).toMillis();
+  }
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === "number") return value;
+  return 0;
+}
+
+export function isChatUnreadForUser(chatData: DocumentData, uid: string): boolean {
+  if (!uid) return false;
+  if (!chatData || typeof chatData !== "object") return false;
+
+  const lastSenderId = typeof chatData.lastSenderId === "string" ? chatData.lastSenderId : "";
+  if (!lastSenderId || lastSenderId === uid) return false;
+
+  const lastMessageAtMs = tsToMs(chatData.lastMessageAt);
+  if (!lastMessageAtMs) return false;
+
+  const lastReadAtByUser =
+    chatData.lastReadAtByUser && typeof chatData.lastReadAtByUser === "object"
+      ? (chatData.lastReadAtByUser as Record<string, unknown>)
+      : null;
+
+  const lastReadAtMs = lastReadAtByUser ? tsToMs(lastReadAtByUser[uid]) : 0;
+  return lastMessageAtMs > lastReadAtMs;
+}
+
