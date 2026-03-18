@@ -13,9 +13,23 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { auth } from "../../../lib/firebase";
-import { markChatRead, sendMessage, subscribeMessages } from "../../../lib/chat";
+import {
+  cancelMarkChatRead,
+  flushMarkChatRead,
+  markChatReadDebounced,
+  sendMessage,
+  subscribeChat,
+  subscribeMessages,
+} from "../../../lib/chat";
 
 const BLUE = "#1D4ED8";
+const INK = "#0F172A";
+const SURFACE = "#FFFFFF";
+const BG = "#F6F8FC";
+const MINE = BLUE;
+const THEIRS = "#FFFFFF";
+const BORDER = "#E2E8F0";
+const META = "#64748B";
 
 type UiMessage = {
   id: string;
@@ -23,6 +37,22 @@ type UiMessage = {
   text: string;
   createdAtMs: number;
 };
+
+function tsToMs(value: unknown): number {
+  if (!value) return 0;
+  if (typeof (value as { toMillis?: unknown }).toMillis === "function") {
+    return (value as { toMillis: () => number }).toMillis();
+  }
+  if (value instanceof Date) return value.getTime();
+  if (typeof value === "number") return value;
+  return 0;
+}
+
+function formatMsgTime(ms: number): string {
+  if (!ms) return "";
+  const d = new Date(ms);
+  return d.toLocaleTimeString("en-IE", { hour: "2-digit", minute: "2-digit" });
+}
 
 export default function ChatThreadScreen() {
   const router = useRouter();
@@ -34,6 +64,7 @@ export default function ChatThreadScreen() {
     shiftTitle?: string;
   }>();
   const chatId = params.chatId ?? "";
+  const otherUid = (params.otherUid ?? "").toString();
   const title = (params.title ?? "Chat").toString();
   const shiftTitle = (params.shiftTitle ?? "").toString();
   const uid = auth.currentUser?.uid ?? "";
@@ -41,6 +72,7 @@ export default function ChatThreadScreen() {
   const [messages, setMessages] = useState<UiMessage[]>([]);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
+  const [otherLastReadAtMs, setOtherLastReadAtMs] = useState(0);
 
   const listRef = useRef<FlatList<UiMessage> | null>(null);
 
@@ -62,10 +94,30 @@ export default function ChatThreadScreen() {
         })
         .filter((m) => m.senderId && m.text);
       setMessages(next);
-      void markChatRead(chatId);
+      markChatReadDebounced(chatId);
+    });
+    return () => {
+      unsub();
+      flushMarkChatRead(chatId);
+    };
+  }, [chatId, uid]);
+
+  useEffect(() => {
+    if (!chatId || !otherUid) return;
+    const unsub = subscribeChat(chatId, (data) => {
+      const byUser =
+        data?.lastReadAtByUser && typeof data.lastReadAtByUser === "object"
+          ? (data.lastReadAtByUser as Record<string, unknown>)
+          : null;
+      setOtherLastReadAtMs(byUser ? tsToMs(byUser[otherUid]) : 0);
     });
     return () => unsub();
-  }, [chatId, uid]);
+  }, [chatId, otherUid]);
+
+  useEffect(() => {
+    if (!chatId) return;
+    return () => cancelMarkChatRead(chatId);
+  }, [chatId]);
 
   useEffect(() => {
     if (messages.length === 0) return;
@@ -94,12 +146,36 @@ export default function ChatThreadScreen() {
 
   const renderItem = ({ item }: { item: UiMessage }) => {
     const mine = item.senderId === uid;
+    const isRead = mine && item.createdAtMs > 0 && otherLastReadAtMs >= item.createdAtMs;
     return (
       <View style={[styles.bubbleRow, mine ? styles.bubbleRowMine : styles.bubbleRowTheirs]}>
         <View style={[styles.bubble, mine ? styles.bubbleMine : styles.bubbleTheirs]}>
-          <Text style={[styles.bubbleText, mine ? styles.bubbleTextMine : styles.bubbleTextTheirs]}>
+          <Text
+            style={[
+              styles.bubbleText,
+              mine ? styles.bubbleTextMine : styles.bubbleTextTheirs,
+            ]}
+          >
             {item.text}
           </Text>
+          {item.createdAtMs ? (
+            <View style={styles.metaRow} pointerEvents="none">
+              <Text
+                numberOfLines={1}
+                style={[styles.time, mine ? styles.timeMine : styles.timeTheirs]}
+              >
+                {formatMsgTime(item.createdAtMs)}
+              </Text>
+              {mine ? (
+                <Ionicons
+                  name={isRead ? "checkmark-done" : "checkmark"}
+                  size={14}
+                  color={isRead ? "#93C5FD" : "rgba(255,255,255,0.82)"}
+                  style={styles.readIcon}
+                />
+              ) : null}
+            </View>
+          ) : null}
         </View>
       </View>
     );
@@ -178,8 +254,8 @@ export default function ChatThreadScreen() {
 }
 
 const styles = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: "#F6F8FC" },
-  body: { flex: 1 },
+  safe: { flex: 1, backgroundColor: BG },
+  body: { flex: 1, backgroundColor: BG },
   header: {
     backgroundColor: BLUE,
     paddingHorizontal: 16,
@@ -205,48 +281,80 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
 
-  list: { paddingHorizontal: 16, paddingVertical: 14, paddingBottom: 8 },
-  bubbleRow: { marginBottom: 10, flexDirection: "row" },
+  list: { paddingHorizontal: 12, paddingTop: 14, paddingBottom: 12 },
+  bubbleRow: { marginBottom: 6, flexDirection: "row" },
   bubbleRowMine: { justifyContent: "flex-end" },
   bubbleRowTheirs: { justifyContent: "flex-start" },
   bubble: {
-    maxWidth: "82%",
+    maxWidth: "78%",
     paddingHorizontal: 12,
-    paddingVertical: 10,
-    borderRadius: 16,
+    paddingTop: 10,
+    paddingBottom: 18,
+    paddingRight: 72,
+    borderRadius: 12,
     borderWidth: 1,
+    borderColor: BORDER,
+    position: "relative",
   },
-  bubbleMine: { backgroundColor: BLUE, borderColor: BLUE },
-  bubbleTheirs: { backgroundColor: "#FFFFFF", borderColor: "#E2E8F0" },
-  bubbleText: { fontWeight: "800", lineHeight: 20 },
+  bubbleMine: {
+    backgroundColor: MINE,
+    borderColor: MINE,
+    borderBottomRightRadius: 6,
+  },
+  bubbleTheirs: {
+    backgroundColor: THEIRS,
+    borderBottomLeftRadius: 6,
+  },
+  bubbleText: { fontWeight: "700", lineHeight: 20, color: INK, fontSize: 15 },
   bubbleTextMine: { color: "#FFFFFF" },
-  bubbleTextTheirs: { color: "#0F172A" },
+  bubbleTextTheirs: { color: INK },
+  metaRow: {
+    position: "absolute",
+    right: 10,
+    bottom: 6,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  time: {
+    fontSize: 11,
+    fontWeight: "800",
+    width: 52,
+    lineHeight: 12,
+    textAlign: "right",
+  },
+  timeMine: { color: "rgba(255,255,255,0.82)", textAlign: "right" },
+  timeTheirs: { color: META, textAlign: "right" },
+  readIcon: { marginTop: 1 },
 
   composer: {
     flexDirection: "row",
     alignItems: "flex-end",
     gap: 10,
-    padding: 12,
+    paddingHorizontal: 12,
+    paddingTop: 10,
+    paddingBottom: 12,
     borderTopWidth: 1,
-    borderTopColor: "#E2E8F0",
-    backgroundColor: "#FFFFFF",
+    borderTopColor: BORDER,
+    backgroundColor: SURFACE,
   },
   input: {
     flex: 1,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
+    borderWidth: 0,
     backgroundColor: "#F8FAFC",
-    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: BORDER,
+    borderRadius: 999,
     paddingHorizontal: 12,
-    paddingVertical: 10,
-    color: "#0F172A",
+    paddingVertical: 12,
+    color: INK,
     fontWeight: "700",
     maxHeight: 120,
   },
   send: {
     width: 44,
     height: 44,
-    borderRadius: 14,
+    borderRadius: 999,
     backgroundColor: BLUE,
     alignItems: "center",
     justifyContent: "center",

@@ -16,6 +16,10 @@ import { isChatUnreadForUser, subscribeMyChats } from "../../../lib/chat";
 import { getUserProfile } from "../../../lib/profile";
 
 const BLUE = "#1D4ED8";
+const INK = "#0F172A";
+const SURFACE = "#FFFFFF";
+const BORDER = "#E2E8F0";
+const UNREAD = "#EF4444";
 
 type ChatRow = {
   id: string;
@@ -26,6 +30,27 @@ type ChatRow = {
   updatedAtMs: number;
   unread: boolean;
 };
+
+function formatChatTime(ms: number): string {
+  if (!ms) return "";
+  const d = new Date(ms);
+  const now = new Date();
+  const sameDay =
+    d.getFullYear() === now.getFullYear() &&
+    d.getMonth() === now.getMonth() &&
+    d.getDate() === now.getDate();
+  if (sameDay) {
+    return d.toLocaleTimeString("en-IE", { hour: "2-digit", minute: "2-digit" });
+  }
+  return d.toLocaleDateString("en-IE", { day: "2-digit", month: "short" });
+}
+
+function initialsFor(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  const a = parts[0]?.[0] ?? "";
+  const b = parts.length > 1 ? parts[parts.length - 1]?.[0] ?? "" : "";
+  return (a + b).toUpperCase() || "U";
+}
 
 export default function MessagesListScreen() {
   const router = useRouter();
@@ -126,9 +151,14 @@ export default function MessagesListScreen() {
 
   const renderItem = ({ item }: { item: ChatRow }) => {
     const title = namesByUid[item.otherUid] ?? `User ${item.otherUid.slice(0, 6)}`;
+    const time = formatChatTime(item.updatedAtMs);
     return (
       <Pressable
-        style={({ pressed }) => [styles.row, pressed && { opacity: 0.95 }]}
+        style={({ pressed }) => [
+          styles.row,
+          item.unread && styles.rowUnread,
+          pressed && { opacity: 0.95 },
+        ]}
         onPress={() =>
           router.push({
             pathname: "/(app)/messages/[chatId]",
@@ -142,24 +172,35 @@ export default function MessagesListScreen() {
           })
         }
       >
-        <View style={styles.avatar}>
-          <Ionicons name="chatbubble-ellipses-outline" size={18} color={BLUE} />
+        <View style={[styles.avatar, item.unread && styles.avatarUnread]}>
+          <Text style={styles.avatarText}>{initialsFor(title)}</Text>
           {item.unread ? <View style={styles.unreadDot} /> : null}
         </View>
+
         <View style={styles.rowBody}>
-          <Text style={styles.rowTitle} numberOfLines={1}>
-            {title}
-          </Text>
-          {item.shiftTitle ? (
-            <Text style={styles.rowMeta} numberOfLines={1}>
-              {item.shiftTitle}
+          <View style={styles.rowTopLine}>
+            <Text style={styles.rowTitle} numberOfLines={1}>
+              {title}
             </Text>
+            {time ? <Text style={styles.rowTime}>{time}</Text> : null}
+          </View>
+
+          {item.shiftTitle ? (
+            <View style={styles.shiftPill}>
+              <Ionicons name="briefcase-outline" size={12} color="#334155" />
+              <Text style={styles.shiftPillText} numberOfLines={1}>
+                {item.shiftTitle}
+              </Text>
+            </View>
           ) : null}
-          <Text style={styles.rowSub} numberOfLines={1}>
+
+          <Text
+            style={[styles.rowSub, item.unread && styles.rowSubUnread]}
+            numberOfLines={1}
+          >
             {item.lastMessageText ?? "No messages yet"}
           </Text>
         </View>
-        <Ionicons name="chevron-forward" size={18} color="#94A3B8" />
       </Pressable>
     );
   };
@@ -255,39 +296,62 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 12,
-    padding: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
     borderRadius: 16,
-    backgroundColor: "#FFFFFF",
+    backgroundColor: SURFACE,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
-    marginBottom: 12,
+    borderColor: BORDER,
+    marginBottom: 10,
+  },
+  rowUnread: {
+    borderColor: "#DBEAFE",
   },
   avatar: {
-    width: 38,
-    height: 38,
-    borderRadius: 14,
-    backgroundColor: "#EEF2FF",
+    width: 46,
+    height: 46,
+    borderRadius: 999,
+    backgroundColor: "#F1F5F9",
     borderWidth: 1,
-    borderColor: "#E0E7FF",
+    borderColor: BORDER,
     alignItems: "center",
     justifyContent: "center",
     position: "relative",
   },
+  avatarUnread: { backgroundColor: "#DBEAFE", borderColor: "#BFDBFE" },
+  avatarText: { color: INK, fontWeight: "900", fontSize: 14 },
   unreadDot: {
     position: "absolute",
-    right: -3,
-    top: -3,
-    width: 12,
-    height: 12,
+    right: -2,
+    top: -2,
+    width: 11,
+    height: 11,
     borderRadius: 999,
-    backgroundColor: "#EF4444",
+    backgroundColor: UNREAD,
     borderWidth: 2,
-    borderColor: "#FFFFFF",
+    borderColor: SURFACE,
   },
-  rowBody: { flex: 1 },
-  rowTitle: { fontSize: 16, fontWeight: "900", color: "#0F172A" },
-  rowMeta: { marginTop: 4, color: "#64748B", fontWeight: "900" },
-  rowSub: { marginTop: 4, color: "#475569", fontWeight: "700" },
+  rowBody: { flex: 1, minWidth: 0 },
+  rowTopLine: { flexDirection: "row", alignItems: "center", gap: 10 },
+  rowTitle: { flex: 1, fontSize: 16, fontWeight: "900", color: INK },
+  rowTime: { color: "#6B7280", fontWeight: "800", fontSize: 12 },
+  shiftPill: {
+    marginTop: 6,
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+    backgroundColor: "#F1F5F9",
+    borderWidth: 1,
+    borderColor: BORDER,
+    maxWidth: "100%",
+  },
+  shiftPillText: { color: "#334155", fontWeight: "900", fontSize: 12, flexShrink: 1 },
+  rowSub: { marginTop: 8, color: "#6B7280", fontWeight: "700" },
+  rowSubUnread: { color: INK, fontWeight: "900" },
 
   emptyTitle: { fontSize: 16, fontWeight: "900", color: "#0F172A" },
   emptySub: { marginTop: 6, color: "#64748B", textAlign: "center", fontWeight: "700" },

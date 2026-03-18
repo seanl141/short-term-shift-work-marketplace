@@ -88,6 +88,18 @@ export default function BusinessShiftsScreen() {
 
   const { unreadChatIds } = useChatUnread(uid);
 
+  const hasUnreadForShiftChat = useCallback(
+    (shiftId: string, otherUid: string) => {
+      if (!uid || !shiftId || !otherUid) return false;
+      try {
+        return unreadChatIds.has(chatIdForShift(shiftId, uid, otherUid));
+      } catch {
+        return false;
+      }
+    },
+    [uid, unreadChatIds],
+  );
+
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [shifts, setShifts] = useState<Shift[]>([]);
   const [applications, setApplications] = useState<ShiftApplication[]>([]);
@@ -662,9 +674,7 @@ export default function BusinessShiftsScreen() {
                                     size={18}
                                     color="#0F172A"
                                   />
-                                  {unreadChatIds.has(
-                                    chatIdForShift(shift.id, uid, app.workerId),
-                                  ) ? (
+                                  {hasUnreadForShiftChat(shift.id, app.workerId) ? (
                                     <View style={styles.unreadDotOnCard} />
                                   ) : null}
                                 </View>
@@ -774,12 +784,9 @@ export default function BusinessShiftsScreen() {
                                   size={16}
                                   color="#0F172A"
                                 />
-                                {unreadChatIds.has(
-                                  chatIdForShift(
-                                    shift.id,
-                                    uid,
-                                    shift.assignedWorkerId as string,
-                                  ),
+                                {hasUnreadForShiftChat(
+                                  shift.id,
+                                  shift.assignedWorkerId as string,
                                 ) ? (
                                   <View style={styles.unreadDotOnCard} />
                                 ) : null}
@@ -880,12 +887,9 @@ export default function BusinessShiftsScreen() {
                                 size={16}
                                 color="#0F172A"
                               />
-                              {unreadChatIds.has(
-                                chatIdForShift(
-                                  shift.id,
-                                  uid,
-                                  shift.assignedWorkerId as string,
-                                ),
+                              {hasUnreadForShiftChat(
+                                shift.id,
+                                shift.assignedWorkerId as string,
                               ) ? (
                                 <View style={styles.unreadDotOnCard} />
                               ) : null}

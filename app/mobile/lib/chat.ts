@@ -127,6 +127,18 @@ export function subscribeMessages(
   );
 }
 
+export function subscribeChat(
+  chatId: string,
+  onData: (data: DocumentData | null) => void,
+  onError?: (err: Error) => void,
+): Unsubscribe {
+  return onSnapshot(
+    doc(db, "chats", chatId),
+    (snap) => onData(snap.exists() ? snap.data() : null),
+    (err) => (onError ?? (() => {}))(err as Error),
+  );
+}
+
 export async function sendMessage(chatId: string, text: string): Promise<void> {
   const uid = auth.currentUser?.uid ?? "";
   if (!uid) throw new Error("Not signed in.");
@@ -150,6 +162,37 @@ export async function markChatRead(chatId: string): Promise<void> {
   await updateDoc(doc(db, "chats", chatId), {
     [`lastReadAtByUser.${uid}`]: serverTimestamp(),
   });
+}
+
+const READ_DEBOUNCE_MS = 1500;
+const readTimersByChatId = new Map<string, ReturnType<typeof setTimeout>>();
+
+export function markChatReadDebounced(chatId: string): void {
+  const uid = auth.currentUser?.uid ?? "";
+  if (!uid || !chatId) return;
+
+  const existing = readTimersByChatId.get(chatId);
+  if (existing) clearTimeout(existing);
+
+  const t = setTimeout(() => {
+    readTimersByChatId.delete(chatId);
+    void markChatRead(chatId);
+  }, READ_DEBOUNCE_MS);
+
+  readTimersByChatId.set(chatId, t);
+}
+
+export function flushMarkChatRead(chatId: string): void {
+  const t = readTimersByChatId.get(chatId);
+  if (t) clearTimeout(t);
+  readTimersByChatId.delete(chatId);
+  void markChatRead(chatId);
+}
+
+export function cancelMarkChatRead(chatId: string): void {
+  const t = readTimersByChatId.get(chatId);
+  if (t) clearTimeout(t);
+  readTimersByChatId.delete(chatId);
 }
 
 function tsToMs(value: unknown): number {

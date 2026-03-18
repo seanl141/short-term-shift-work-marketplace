@@ -360,6 +360,7 @@ export default function HomeScreen() {
               <Pressable
                 style={({ pressed }) => [
                   styles.secondaryButton,
+                  styles.messagesButton,
                   pressed && { opacity: 0.95 },
                 ]}
                 onPress={() => router.push("/(app)/messages")}
@@ -606,6 +607,7 @@ export default function HomeScreen() {
               <Pressable
                 style={({ pressed }) => [
                   styles.secondaryButton,
+                  styles.messagesButton,
                   pressed && { opacity: 0.95 },
                 ]}
                 onPress={() => router.push("/(app)/messages")}
@@ -730,6 +732,10 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     gap: 8,
+  },
+  messagesButton: {
+    marginTop: 10,
+    marginBottom: 10,
   },
   profileButton: {
     marginBottom: 10,
