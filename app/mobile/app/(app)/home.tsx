@@ -357,6 +357,21 @@ export default function HomeScreen() {
               <Pressable
                 style={({ pressed }) => [
                   styles.secondaryButton,
+                  pressed && { opacity: 0.95 },
+                ]}
+                onPress={() => router.push("/(app)/messages")}
+              >
+                <Ionicons
+                  name="chatbubble-ellipses-outline"
+                  size={20}
+                  color="#0F172A"
+                />
+                <Text style={styles.secondaryButtonText}>Messages</Text>
+              </Pressable>
+
+              <Pressable
+                style={({ pressed }) => [
+                  styles.secondaryButton,
                   styles.profileButton,
                   pressed && { opacity: 0.95 },
                 ]}
@@ -580,6 +595,21 @@ export default function HomeScreen() {
                 onPress={() => router.push("/(app)/business-shifts")}
               >
                 <Text style={styles.secondaryButtonText}>Your Shifts</Text>
+              </Pressable>
+
+              <Pressable
+                style={({ pressed }) => [
+                  styles.secondaryButton,
+                  pressed && { opacity: 0.95 },
+                ]}
+                onPress={() => router.push("/(app)/messages")}
+              >
+                <Ionicons
+                  name="chatbubble-ellipses-outline"
+                  size={20}
+                  color="#0F172A"
+                />
+                <Text style={styles.secondaryButtonText}>Messages</Text>
               </Pressable>
 
               <Text style={styles.sectionTitle}>Your recent shifts</Text>

@@ -220,7 +220,7 @@ export default function ShiftHistoryScreen() {
           <View style={styles.emptyCard}>
             <Text style={styles.emptyTitle}>No completed shifts yet</Text>
             <Text style={styles.emptyText}>
-              Once you complete shifts, they'll appear here with the option to
+              Once you complete shifts, they’ll appear here with the option to
               rate the business.
             </Text>
             <Pressable
@@ -316,7 +316,7 @@ export default function ShiftHistoryScreen() {
                     </View>
                     {existingRating.comment ? (
                       <Text style={styles.ratedComment} numberOfLines={2}>
-                        "{existingRating.comment}"
+                        “{existingRating.comment}”
                       </Text>
                     ) : null}
                   </View>

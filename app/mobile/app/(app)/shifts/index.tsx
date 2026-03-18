@@ -341,6 +341,23 @@ export default function ShiftsScreen() {
       }\nLocation: ${shift.location}\nStart: ${formatTime(
         shift.startTime,
       )}\nEnd: ${formatTime(shift.endTime)}\nAccepted by: ${acceptedBy}`,
+      shift.assignedWorkerId
+        ? [
+            { text: "Close", style: "cancel" },
+            {
+              text: "Message worker",
+              onPress: () =>
+                router.push({
+                  pathname: "/(app)/messages/new",
+                  params: {
+                    otherUid: shift.assignedWorkerId as string,
+                    shiftId: shift.id,
+                    shiftTitle: shift.title,
+                  },
+                }),
+            },
+          ]
+        : [{ text: "Close", style: "cancel" }],
     );
   };
 
@@ -400,17 +417,42 @@ export default function ShiftsScreen() {
                       ? "Accepted"
                       : "Apply for shift";
             return (
-              <Pressable
-                style={[
-                  styles.takeButton,
-                  buttonDisabled && styles.takeButtonDisabled,
-                  isRejected && styles.takeButtonRejected,
-                ]}
-                onPress={() => onApplyForShift(item.id)}
-                disabled={buttonDisabled}
-              >
-                <Text style={styles.takeButtonText}>{label}</Text>
-              </Pressable>
+              <View style={styles.workerActions}>
+                <Pressable
+                  style={[
+                    styles.takeButton,
+                    buttonDisabled && styles.takeButtonDisabled,
+                    isRejected && styles.takeButtonRejected,
+                  ]}
+                  onPress={() => onApplyForShift(item.id)}
+                  disabled={buttonDisabled}
+                >
+                  <Text style={styles.takeButtonText}>{label}</Text>
+                </Pressable>
+
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.messageIconButton,
+                    pressed && { opacity: 0.95 },
+                  ]}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/(app)/messages/new",
+                      params: {
+                        otherUid: item.businessId,
+                        shiftId: item.id,
+                        shiftTitle: item.title,
+                      },
+                    })
+                  }
+                >
+                  <Ionicons
+                    name="chatbubble-ellipses-outline"
+                    size={18}
+                    color="#0F172A"
+                  />
+                </Pressable>
+              </View>
             );
           })()
         ) : (
@@ -619,16 +661,36 @@ const styles = StyleSheet.create({
   meta: { marginTop: 4, color: "#475569", fontWeight: "700" },
   rate: { marginTop: 10, color: "#0F172A", fontWeight: "900" },
 
-  applyButton: {
-    marginTop: 12,
+  takeButton: {
+    flex: 1,
     backgroundColor: BLUE,
     borderRadius: 14,
     paddingVertical: 12,
     alignItems: "center",
   },
-  applyButtonText: { color: "#FFFFFF", fontWeight: "900" },
+  takeButtonDisabled: { opacity: 0.6 },
+  takeButtonRejected: { backgroundColor: "#991b1b" },
+  takeButtonText: { color: "#FFFFFF", fontWeight: "900" },
 
   tapHint: { marginTop: 10, color: "#475569", fontWeight: "800" },
+
+  workerActions: {
+    marginTop: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+
+  messageIconButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+    backgroundColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+  },
 
   empty: {
     flex: 1,
