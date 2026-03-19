@@ -39,6 +39,18 @@ export async function acceptApplication(payload: { applicationId: string }) {
   return res.data;
 }
 
+export async function confirmApplicationAcceptance(payload: {
+  applicationId: string;
+  paymentIntentId: string;
+}) {
+  const fn = httpsCallable<
+    { applicationId: string; paymentIntentId: string },
+    { success: boolean; message: string; applicationId: string; shiftId: string }
+  >(functions, "confirmApplicationAcceptance");
+  const res = await fn(payload);
+  return res.data;
+}
+
 export async function rejectApplication(payload: { applicationId: string }) {
   const fn = httpsCallable<
     { applicationId: string },

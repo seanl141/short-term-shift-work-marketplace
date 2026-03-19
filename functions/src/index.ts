@@ -13,6 +13,7 @@ export { createApplication } from "./shifts/createApplication";
 export { getApplicationsForBusiness } from "./shifts/getApplicationsForBusiness";
 export { getMyApplications } from "./shifts/getMyApplications";
 export { acceptApplication } from "./shifts/acceptApplication";
+export { confirmApplicationAcceptance } from "./shifts/confirmApplicationAcceptance";
 export { rejectApplication } from "./shifts/rejectApplication";
 export { completeShift } from "./shifts/completeShift";
 export { geocode } from "./location/geocode";

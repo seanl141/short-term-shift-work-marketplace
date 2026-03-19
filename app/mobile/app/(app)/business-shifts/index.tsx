@@ -23,6 +23,7 @@ import type {
 } from "@shiftmarketplace/shared";
 import {
   acceptApplication,
+  confirmApplicationAcceptance,
   getApplicationsForBusiness,
   rejectApplication,
 } from "../../../api/applications";
@@ -33,7 +34,6 @@ import {
 } from "../../../api/ratings";
 import {
   completeShift,
-  getShiftPaymentClientSecret,
   getShifts,
 } from "../../../api/shifts";
 import { auth } from "../../../lib/firebase";
@@ -118,9 +118,6 @@ export default function BusinessShiftsScreen() {
     null,
   );
   const [completingShiftId, setCompletingShiftId] = useState<string | null>(
-    null,
-  );
-  const [authorizingShiftId, setAuthorizingShiftId] = useState<string | null>(
     null,
   );
   const [ratingsByShiftId, setRatingsByShiftId] = useState<
@@ -287,14 +284,23 @@ export default function BusinessShiftsScreen() {
           if (present.error) {
             Alert.alert(
               "Payment not completed",
-              present.error.message ?? "Payment was cancelled or failed.",
+              present.error.message ??
+                "Payment was cancelled or failed. You can accept again later or reject this application.",
             );
+            await load(false);
             return;
           }
 
+          if (data.paymentIntentId) {
+            await confirmApplicationAcceptance({
+              applicationId,
+              paymentIntentId: data.paymentIntentId,
+            });
+          }
+
           Alert.alert(
-            "Payment authorized",
-            `€${(data.amountCents / 100).toFixed(
+            "Accepted",
+            `Worker accepted. €${(data.amountCents / 100).toFixed(
               2,
             )} will be captured when you mark the shift as completed.`,
           );
@@ -352,65 +358,6 @@ export default function BusinessShiftsScreen() {
       }
     },
     [load],
-  );
-
-  const handleAuthorizePayment = useCallback(
-    async (shiftId: string) => {
-      setAuthorizingShiftId(shiftId);
-      try {
-        const payment = await getShiftPaymentClientSecret({ shiftId });
-        if (payment.status === "requires_capture") {
-          Alert.alert(
-            "Payment already authorized",
-            "This shift payment is already authorized and ready to capture.",
-          );
-          return;
-        }
-
-        if (!payment.clientSecret) {
-          Alert.alert(
-            "Unable to authorize",
-            `PaymentIntent is in status "${payment.status}" and has no client secret.`,
-          );
-          return;
-        }
-
-        const init = await initPaymentSheet({
-          paymentIntentClientSecret: payment.clientSecret,
-          merchantDisplayName: "Shift Marketplace",
-        });
-
-        if (init.error) {
-          Alert.alert(
-            "Payment setup failed",
-            init.error.message ?? "Please try again.",
-          );
-          return;
-        }
-
-        const present = await presentPaymentSheet();
-        if (present.error) {
-          Alert.alert(
-            "Payment not completed",
-            present.error.message ?? "Payment was cancelled or failed.",
-          );
-          return;
-        }
-
-        Alert.alert(
-          "Payment authorized",
-          "Payment is authorized and can be captured when the shift is completed.",
-        );
-      } catch (err: unknown) {
-        Alert.alert(
-          "Error",
-          getCallableErrorMessage(err, "Unable to authorize payment."),
-        );
-      } finally {
-        setAuthorizingShiftId(null);
-      }
-    },
-    [initPaymentSheet, presentPaymentSheet],
   );
 
   const openWorkerProfile = useCallback(
@@ -925,40 +872,22 @@ export default function BusinessShiftsScreen() {
                   ) : null}
 
                   {shift.paymentIntentId ? (
-                    <>
-                      <Pressable
-                        style={({ pressed }) => [
-                          styles.authorizeBtn,
-                          pressed &&
-                            authorizingShiftId !== shift.id && { opacity: 0.95 },
-                          authorizingShiftId === shift.id && { opacity: 0.6 },
-                        ]}
-                        onPress={() => handleAuthorizePayment(shift.id)}
-                        disabled={authorizingShiftId === shift.id}
-                      >
-                        <Text style={styles.authorizeBtnText}>
-                          {authorizingShiftId === shift.id
-                            ? "Authorizing…"
-                            : "Authorize payment"}
-                        </Text>
-                      </Pressable>
-                      <Pressable
-                        style={({ pressed }) => [
-                          styles.completeBtn,
-                          pressed &&
-                            completingShiftId !== shift.id && { opacity: 0.95 },
-                          completingShiftId === shift.id && { opacity: 0.6 },
-                        ]}
-                        onPress={() => handleCompleteShift(shift.id)}
-                        disabled={completingShiftId === shift.id}
-                      >
-                        <Text style={styles.completeBtnText}>
-                          {completingShiftId === shift.id
-                            ? "Completing…"
-                            : "Mark as completed"}
-                        </Text>
-                      </Pressable>
-                    </>
+                    <Pressable
+                      style={({ pressed }) => [
+                        styles.completeBtn,
+                        pressed &&
+                          completingShiftId !== shift.id && { opacity: 0.95 },
+                        completingShiftId === shift.id && { opacity: 0.6 },
+                      ]}
+                      onPress={() => handleCompleteShift(shift.id)}
+                      disabled={completingShiftId === shift.id}
+                    >
+                      <Text style={styles.completeBtnText}>
+                        {completingShiftId === shift.id
+                          ? "Completing…"
+                          : "Mark as completed"}
+                      </Text>
+                    </Pressable>
                   ) : null}
                 </View>
               ))
@@ -1586,16 +1515,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   completeBtnText: { color: "#FFFFFF", fontWeight: "900" },
-  authorizeBtn: {
-    marginTop: 12,
-    backgroundColor: "#EFF6FF",
-    borderWidth: 1,
-    borderColor: "#DBEAFE",
-    borderRadius: 14,
-    paddingVertical: 12,
-    alignItems: "center",
-  },
-  authorizeBtnText: { color: BLUE, fontWeight: "900" },
 
   primaryButton: {
     marginTop: 12,
