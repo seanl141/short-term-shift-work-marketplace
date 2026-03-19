@@ -3,8 +3,10 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Modal,
   Pressable,
   RefreshControl,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -17,6 +19,7 @@ import { doc, getDoc } from "firebase/firestore";
 import type {
   Shift,
   ShiftApplicationStatus,
+  BusinessRating,
   UserProfile,
 } from "@shiftmarketplace/shared";
 import {
@@ -24,6 +27,7 @@ import {
   getMyApplications,
 } from "../../../api/applications";
 import { getShifts } from "../../../api/shifts";
+import { getBusinessRatingsForBusiness } from "../../../api/ratings";
 import { auth, db } from "../../../lib/firebase";
 import { getUserProfile } from "../../../lib/profile";
 import { useRouter } from "expo-router";
@@ -80,6 +84,17 @@ export default function ShiftsScreen() {
   >({});
   const [workerNameById, setWorkerNameById] = useState<Record<string, string>>(
     {},
+  );
+  const [businessRatingById, setBusinessRatingById] = useState<
+    Record<string, { average: number; count: number } | null>
+  >({});
+  const [ratingModalBusinessId, setRatingModalBusinessId] = useState<
+    string | null
+  >(null);
+  const [ratingModalLoading, setRatingModalLoading] = useState(false);
+  const [ratingModalError, setRatingModalError] = useState<string | null>(null);
+  const [ratingModalRatings, setRatingModalRatings] = useState<BusinessRating[]>(
+    [],
   );
 
   const isBusiness = profile?.role === "business";
@@ -262,6 +277,45 @@ export default function ShiftsScreen() {
     }
   }, [isBusiness, shifts, workerNameById]);
 
+  const hydrateBusinessRatings = useCallback(async () => {
+    if (isBusiness) return;
+
+    const unresolvedBusinessIds = Array.from(
+      new Set(
+        shifts
+          .map((shift) => shift.businessId)
+          .filter((businessId) => !!businessId && !(businessId in businessRatingById)),
+      ),
+    );
+
+    if (unresolvedBusinessIds.length === 0) return;
+
+    const updates: Record<string, { average: number; count: number } | null> = {};
+    await Promise.all(
+      unresolvedBusinessIds.map(async (businessId) => {
+        try {
+          const ratings = await getBusinessRatingsForBusiness(businessId);
+          if (ratings.length === 0) {
+            updates[businessId] = null;
+            return;
+          }
+          const total = ratings.reduce((sum, r) => sum + (r.rating ?? 0), 0);
+          const average = total / ratings.length;
+          updates[businessId] = {
+            average: Number.isFinite(average) ? average : 0,
+            count: ratings.length,
+          };
+        } catch {
+          // Ignore rating fetch errors on list view.
+        }
+      }),
+    );
+
+    if (Object.keys(updates).length > 0) {
+      setBusinessRatingById((previous) => ({ ...previous, ...updates }));
+    }
+  }, [businessRatingById, isBusiness, shifts]);
+
   useFocusEffect(
     useCallback(() => {
       void loadShifts(true);
@@ -272,7 +326,8 @@ export default function ShiftsScreen() {
     useCallback(() => {
       void hydrateBusinessNames();
       void hydrateWorkerNames();
-    }, [hydrateBusinessNames, hydrateWorkerNames]),
+      void hydrateBusinessRatings();
+    }, [hydrateBusinessNames, hydrateWorkerNames, hydrateBusinessRatings]),
   );
 
   const filteredShifts = useMemo(() => {
@@ -365,6 +420,7 @@ export default function ShiftsScreen() {
 
   const renderShift = ({ item }: { item: Shift }) => {
     const businessName = resolveBusinessName(item);
+    const businessRating = businessRatingById[item.businessId];
 
     return (
       <TouchableOpacity
@@ -376,10 +432,41 @@ export default function ShiftsScreen() {
           <Text style={styles.itemTitle} numberOfLines={1}>
             {item.title}
           </Text>
-
-          <Text style={styles.chip}>
-            {statusLabel[item.status] ?? item.status}
-          </Text>
+          <View style={styles.itemTopRight}>
+            {!isBusiness && businessRating ? (
+              <Pressable
+                style={({ pressed }) => [
+                  styles.ratingTag,
+                  pressed && { opacity: 0.9 },
+                ]}
+                onPress={async () => {
+                  setRatingModalBusinessId(item.businessId);
+                  setRatingModalError(null);
+                  setRatingModalLoading(true);
+                  try {
+                    const ratings = await getBusinessRatingsForBusiness(
+                      item.businessId,
+                    );
+                    setRatingModalRatings(ratings);
+                  } catch {
+                    setRatingModalError(
+                      "Unable to load business reviews right now.",
+                    );
+                  } finally {
+                    setRatingModalLoading(false);
+                  }
+                }}
+              >
+                <Ionicons name="star" size={12} color={BLUE} />
+                <Text style={styles.ratingTagText}>
+                  {businessRating.average.toFixed(1)}
+                </Text>
+              </Pressable>
+            ) : null}
+            <Text style={styles.chip}>
+              {statusLabel[item.status] ?? item.status}
+            </Text>
+          </View>
         </View>
 
         <Text style={styles.meta} numberOfLines={1}>
@@ -584,6 +671,101 @@ export default function ShiftsScreen() {
           }
         />
       )}
+      <Modal
+        visible={ratingModalBusinessId !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setRatingModalBusinessId(null)}
+      >
+        <Pressable
+          style={styles.modalOverlay}
+          onPress={() => setRatingModalBusinessId(null)}
+          accessibilityLabel="Close business reviews"
+        >
+          <Pressable
+            style={styles.reviewsModal}
+            onPress={(e) => e.stopPropagation()}
+          >
+            <Text style={styles.reviewsTitle}>Business reviews</Text>
+            {(() => {
+              const stats =
+                ratingModalRatings.length > 0
+                  ? (() => {
+                      const total = ratingModalRatings.reduce(
+                        (sum, r) => sum + (r.rating ?? 0),
+                        0,
+                      );
+                      const avg = total / ratingModalRatings.length;
+                      return {
+                        average: Number.isFinite(avg) ? avg : 0,
+                        count: ratingModalRatings.length,
+                      };
+                    })()
+                  : null;
+
+              if (ratingModalLoading) {
+                return (
+                  <View style={styles.reviewsLoadingRow}>
+                    <ActivityIndicator size="small" color={BLUE} />
+                    <Text style={styles.reviewsLoadingText}>
+                      Loading reviews…
+                    </Text>
+                  </View>
+                );
+              }
+
+              if (ratingModalError) {
+                return (
+                  <Text style={styles.reviewsError}>{ratingModalError}</Text>
+                );
+              }
+
+              return (
+                <>
+                  {stats ? (
+                    <Text style={styles.reviewsSubtitle}>
+                      {stats.average.toFixed(1)} / 5 · {stats.count} review
+                      {stats.count > 1 ? "s" : ""}
+                    </Text>
+                  ) : null}
+
+                  <ScrollView style={styles.reviewsList}>
+                    {ratingModalRatings.length > 0 ? (
+                      ratingModalRatings.map((r) => (
+                        <View key={r.id} style={styles.reviewItem}>
+                          <View style={styles.reviewStarsRow}>
+                            {[1, 2, 3, 4, 5].map((n) => (
+                              <Ionicons
+                                key={n}
+                                name={r.rating >= n ? "star" : "star-outline"}
+                                size={14}
+                                color={BLUE}
+                              />
+                            ))}
+                            <Text style={styles.reviewScore}>{r.rating}/5</Text>
+                          </View>
+                          {r.comment ? (
+                            <Text style={styles.reviewComment}>{r.comment}</Text>
+                          ) : null}
+                        </View>
+                      ))
+                    ) : (
+                      <Text style={styles.noReviewsText}>No reviews yet.</Text>
+                    )}
+                  </ScrollView>
+                </>
+              );
+            })()}
+
+            <Pressable
+              style={styles.reviewsCloseBtn}
+              onPress={() => setRatingModalBusinessId(null)}
+            >
+              <Text style={styles.reviewsCloseBtnText}>Close</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -670,7 +852,28 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 10,
   },
+  itemTopRight: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
   itemTitle: { flex: 1, fontSize: 16, fontWeight: "900", color: "#0F172A" },
+  ratingTag: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 3,
+    borderWidth: 1,
+    borderColor: "#DBEAFE",
+    backgroundColor: "#EFF6FF",
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  ratingTagText: {
+    color: BLUE,
+    fontWeight: "900",
+    fontSize: 12,
+  },
 
   chip: {
     fontSize: 12,
@@ -745,5 +948,82 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
     alignItems: "center",
     justifyContent: "center",
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 24,
+  },
+  reviewsModal: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    padding: 20,
+    width: "100%",
+    maxWidth: 380,
+    maxHeight: "80%",
+  },
+  reviewsTitle: {
+    fontSize: 18,
+    fontWeight: "900",
+    color: "#0F172A",
+  },
+  reviewsSubtitle: {
+    marginTop: 4,
+    color: "#64748B",
+    fontWeight: "700",
+  },
+  reviewsLoadingRow: {
+    marginTop: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  reviewsLoadingText: {
+    color: "#475569",
+    fontWeight: "700",
+  },
+  reviewsError: {
+    marginTop: 12,
+    color: "#DC2626",
+    fontWeight: "800",
+  },
+  reviewsList: {
+    marginTop: 16,
+  },
+  reviewItem: {
+    marginBottom: 12,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: "#E2E8F0",
+  },
+  reviewStarsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  reviewScore: {
+    marginLeft: 4,
+    color: BLUE,
+    fontWeight: "800",
+    fontSize: 13,
+  },
+  reviewComment: {
+    marginTop: 4,
+    color: "#475569",
+    fontWeight: "700",
+    lineHeight: 18,
+  },
+  reviewsCloseBtn: {
+    marginTop: 16,
+    backgroundColor: "#0F172A",
+    borderRadius: 14,
+    paddingVertical: 12,
+    alignItems: "center",
+  },
+  reviewsCloseBtnText: {
+    color: "#FFFFFF",
+    fontWeight: "900",
   },
 });

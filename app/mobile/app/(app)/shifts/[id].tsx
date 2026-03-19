@@ -278,9 +278,23 @@ export default function ShiftDetailScreen() {
             </>
           ) : null}
 
-          {businessRatingStats ? (
-            <View style={{ marginTop: 12 }}>
-              <Text style={styles.cardLabel}>Rating</Text>
+          {/* Business rating: always show section so worker can see rating / reviews before applying */}
+          <View style={{ marginTop: 12 }}>
+            <Text style={styles.cardLabel}>Rating</Text>
+            {businessRatingsLoading ? (
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 8,
+                }}
+              >
+                <ActivityIndicator size="small" color={BLUE} />
+                <Text style={styles.cardValueLight}>Loading reviews…</Text>
+              </View>
+            ) : businessRatingsError ? (
+              <Text style={styles.cardValueLight}>{businessRatingsError}</Text>
+            ) : businessRatingStats ? (
               <View
                 style={{
                   flexDirection: "row",
@@ -335,24 +349,43 @@ export default function ShiftDetailScreen() {
                   </Text>
                 </Pressable>
               </View>
-            </View>
-          ) : businessRatingsLoading ? (
-            <View
-              style={{
-                marginTop: 12,
-                flexDirection: "row",
-                alignItems: "center",
-                gap: 8,
-              }}
-            >
-              <ActivityIndicator size="small" color={BLUE} />
-              <Text style={styles.cardValueLight}>Loading reviews…</Text>
-            </View>
-          ) : businessRatingsError ? (
-            <Text style={[styles.cardValueLight, { marginTop: 12 }]}>
-              {businessRatingsError}
-            </Text>
-          ) : null}
+            ) : (
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 8,
+                }}
+              >
+                <Text style={styles.cardValueLight}>No reviews yet</Text>
+                <Pressable
+                  style={({ pressed }) => [
+                    {
+                      marginLeft: "auto",
+                      paddingHorizontal: 10,
+                      paddingVertical: 6,
+                      borderRadius: 999,
+                      borderWidth: 1,
+                      borderColor: "#E2E8F0",
+                      backgroundColor: "#FFFFFF",
+                    },
+                    pressed && { opacity: 0.9 },
+                  ]}
+                  onPress={() => setBusinessReviewsVisible(true)}
+                >
+                  <Text
+                    style={{
+                      color: BLUE,
+                      fontWeight: "800",
+                      fontSize: 12,
+                    }}
+                  >
+                    View reviews
+                  </Text>
+                </Pressable>
+              </View>
+            )}
+          </View>
         </View>
 
         {/* Map */}
