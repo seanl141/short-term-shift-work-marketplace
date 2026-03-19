@@ -64,6 +64,8 @@ App should now open and load successfully.
 
    EXPO_PUBLIC_USE_EMULATORS=false
    EXPO_PUBLIC_EMULATOR_HOST=10.0.2.2
+
+   GOOGLE_MAPS_API_KEY=REMOVED_GOOGLE_MAPS_KEY
    ```
 
 2. Install dependencies
@@ -121,6 +123,8 @@ EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY=REMOVED_STRIPE_PUBLISHABLE_KEY
 
 EXPO_PUBLIC_USE_EMULATORS=false
 EXPO_PUBLIC_EMULATOR_HOST=10.0.2.2
+
+GOOGLE_MAPS_API_KEY=REMOVED_GOOGLE_MAPS_KEY
 ```
 
 ### `functions/.env`
@@ -296,8 +300,8 @@ interface CreateShiftInput {
 | `acceptApplication`           | Business accepts one application (+ creates PaymentIntent, returns clientSecret) |
 | `rejectApplication`           | Business rejects an application                                                  |
 | `completeShift`               | Business marks shift completed (capture payment, payout to worker)               |
-| `rateWorkerForShift`         | Business rates a worker for a completed shift (1–5 stars, optional comment)      |
-| `getRatingsForShifts`        | Business gets ratings for given shift IDs (to show “already rated” in dashboard)  |
+| `rateWorkerForShift`          | Business rates a worker for a completed shift (1–5 stars, optional comment)      |
+| `getRatingsForShifts`         | Business gets ratings for given shift IDs (to show “already rated” in dashboard) |
 | `createConnectOnboardingLink` | Worker gets Stripe Connect onboarding URL                                        |
 | `getConnectAccountStatus`     | Worker gets Connect account status (details_submitted)                           |
 | `getPayoutsForWorker`         | Worker gets their payout history                                                 |
