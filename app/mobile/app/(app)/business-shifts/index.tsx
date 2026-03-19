@@ -2,6 +2,7 @@ import { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  FlatList,
   Modal,
   Pressable,
   RefreshControl,
@@ -25,8 +26,16 @@ import {
   getApplicationsForBusiness,
   rejectApplication,
 } from "../../../api/applications";
-import { rateWorkerForShift, getRatingsForShifts } from "../../../api/ratings";
-import { completeShift, getShifts } from "../../../api/shifts";
+import {
+  rateWorkerForShift,
+  getRatingsForShifts,
+  getWorkerRatingsForWorker,
+} from "../../../api/ratings";
+import {
+  completeShift,
+  getShiftPaymentClientSecret,
+  getShifts,
+} from "../../../api/shifts";
 import { auth } from "../../../lib/firebase";
 import { getUserProfile } from "../../../lib/profile";
 import { useRouter } from "expo-router";
@@ -111,6 +120,9 @@ export default function BusinessShiftsScreen() {
   const [completingShiftId, setCompletingShiftId] = useState<string | null>(
     null,
   );
+  const [authorizingShiftId, setAuthorizingShiftId] = useState<string | null>(
+    null,
+  );
   const [ratingsByShiftId, setRatingsByShiftId] = useState<
     Record<string, ShiftRating>
   >({});
@@ -128,6 +140,13 @@ export default function BusinessShiftsScreen() {
   const [workerProfilesById, setWorkerProfilesById] = useState<
     Record<string, UserProfile | null>
   >({});
+  const [workerRatingsById, setWorkerRatingsById] = useState<
+    Record<string, ShiftRating[] | null>
+  >({});
+  const [workerRatingsLoading, setWorkerRatingsLoading] = useState(false);
+  const [workerRatingsError, setWorkerRatingsError] = useState<string | null>(
+    null,
+  );
 
   const { initPaymentSheet, presentPaymentSheet } = useStripe();
 
@@ -335,27 +354,115 @@ export default function BusinessShiftsScreen() {
     [load],
   );
 
-  const openWorkerProfile = useCallback(async (application: ShiftApplication) => {
-    setWorkerProfileModalApp(application);
-    setWorkerProfileError(null);
+  const handleAuthorizePayment = useCallback(
+    async (shiftId: string) => {
+      setAuthorizingShiftId(shiftId);
+      try {
+        const payment = await getShiftPaymentClientSecret({ shiftId });
+        if (payment.status === "requires_capture") {
+          Alert.alert(
+            "Payment already authorized",
+            "This shift payment is already authorized and ready to capture.",
+          );
+          return;
+        }
 
-    if (workerProfilesById[application.workerId] !== undefined) {
-      return;
-    }
+        if (!payment.clientSecret) {
+          Alert.alert(
+            "Unable to authorize",
+            `PaymentIntent is in status "${payment.status}" and has no client secret.`,
+          );
+          return;
+        }
 
-    setWorkerProfileLoading(true);
-    try {
-      const profileData = await getUserProfile(application.workerId);
-      setWorkerProfilesById((prev) => ({
-        ...prev,
-        [application.workerId]: profileData,
-      }));
-    } catch {
-      setWorkerProfileError("Unable to load the worker profile.");
-    } finally {
-      setWorkerProfileLoading(false);
-    }
-  }, [workerProfilesById]);
+        const init = await initPaymentSheet({
+          paymentIntentClientSecret: payment.clientSecret,
+          merchantDisplayName: "Shift Marketplace",
+        });
+
+        if (init.error) {
+          Alert.alert(
+            "Payment setup failed",
+            init.error.message ?? "Please try again.",
+          );
+          return;
+        }
+
+        const present = await presentPaymentSheet();
+        if (present.error) {
+          Alert.alert(
+            "Payment not completed",
+            present.error.message ?? "Payment was cancelled or failed.",
+          );
+          return;
+        }
+
+        Alert.alert(
+          "Payment authorized",
+          "Payment is authorized and can be captured when the shift is completed.",
+        );
+      } catch (err: unknown) {
+        Alert.alert(
+          "Error",
+          getCallableErrorMessage(err, "Unable to authorize payment."),
+        );
+      } finally {
+        setAuthorizingShiftId(null);
+      }
+    },
+    [initPaymentSheet, presentPaymentSheet],
+  );
+
+  const openWorkerProfile = useCallback(
+    async (application: ShiftApplication) => {
+      setWorkerProfileModalApp(application);
+      setWorkerProfileError(null);
+      setWorkerRatingsError(null);
+
+      const workerId = application.workerId;
+      const hasProfile = workerProfilesById[workerId] !== undefined;
+      const hasRatings = workerRatingsById[workerId] !== undefined;
+
+      if (hasProfile && hasRatings) {
+        return;
+      }
+
+      setWorkerProfileLoading(true);
+      setWorkerRatingsLoading(true);
+      try {
+        if (!hasProfile) {
+          const profileData = await getUserProfile(workerId);
+          setWorkerProfilesById((prev) => ({
+            ...prev,
+            [workerId]: profileData,
+          }));
+        }
+
+        if (!hasRatings) {
+          const ratings = await getWorkerRatingsForWorker(workerId);
+          setWorkerRatingsById((prev) => ({
+            ...prev,
+            [workerId]: ratings,
+          }));
+        }
+      } catch (err: unknown) {
+        if (!hasProfile) {
+          setWorkerProfileError(
+            getCallableErrorMessage(err, "Unable to load the worker profile."),
+          );
+        }
+        if (!hasRatings) {
+          setWorkerRatingsError(
+            getCallableErrorMessage(err, "Unable to load worker reviews."),
+          );
+        }
+      } finally {
+        setWorkerProfileLoading(false);
+        setWorkerRatingsLoading(false);
+      }
+    },
+    [workerProfilesById, workerRatingsById],
+  );
 
   const closeWorkerProfile = useCallback(() => {
     setWorkerProfileModalApp(null);
@@ -470,6 +577,27 @@ export default function BusinessShiftsScreen() {
   const selectedWorkerProfile = workerProfileModalApp
     ? workerProfilesById[workerProfileModalApp.workerId] ?? null
     : null;
+  const selectedWorkerRatings =
+    workerProfileModalApp &&
+    workerRatingsById[workerProfileModalApp.workerId] !== undefined
+      ? workerRatingsById[workerProfileModalApp.workerId] ?? []
+      : [];
+
+  const workerRatingStats =
+    selectedWorkerRatings.length > 0
+      ? (() => {
+          const total = selectedWorkerRatings.reduce(
+            (sum, r) => sum + (r.rating ?? 0),
+            0,
+          );
+          const avg = total / selectedWorkerRatings.length;
+          if (!Number.isFinite(avg)) return null;
+          return {
+            average: avg,
+            count: selectedWorkerRatings.length,
+          };
+        })()
+      : null;
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
@@ -797,22 +925,40 @@ export default function BusinessShiftsScreen() {
                   ) : null}
 
                   {shift.paymentIntentId ? (
-                    <Pressable
-                      style={({ pressed }) => [
-                        styles.completeBtn,
-                        pressed &&
-                          completingShiftId !== shift.id && { opacity: 0.95 },
-                        completingShiftId === shift.id && { opacity: 0.6 },
-                      ]}
-                      onPress={() => handleCompleteShift(shift.id)}
-                      disabled={completingShiftId === shift.id}
-                    >
-                      <Text style={styles.completeBtnText}>
-                        {completingShiftId === shift.id
-                          ? "Completing…"
-                          : "Mark as completed"}
-                      </Text>
-                    </Pressable>
+                    <>
+                      <Pressable
+                        style={({ pressed }) => [
+                          styles.authorizeBtn,
+                          pressed &&
+                            authorizingShiftId !== shift.id && { opacity: 0.95 },
+                          authorizingShiftId === shift.id && { opacity: 0.6 },
+                        ]}
+                        onPress={() => handleAuthorizePayment(shift.id)}
+                        disabled={authorizingShiftId === shift.id}
+                      >
+                        <Text style={styles.authorizeBtnText}>
+                          {authorizingShiftId === shift.id
+                            ? "Authorizing…"
+                            : "Authorize payment"}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        style={({ pressed }) => [
+                          styles.completeBtn,
+                          pressed &&
+                            completingShiftId !== shift.id && { opacity: 0.95 },
+                          completingShiftId === shift.id && { opacity: 0.6 },
+                        ]}
+                        onPress={() => handleCompleteShift(shift.id)}
+                        disabled={completingShiftId === shift.id}
+                      >
+                        <Text style={styles.completeBtnText}>
+                          {completingShiftId === shift.id
+                            ? "Completing…"
+                            : "Mark as completed"}
+                        </Text>
+                      </Pressable>
+                    </>
                   ) : null}
                 </View>
               ))
@@ -1106,6 +1252,65 @@ export default function BusinessShiftsScreen() {
               )}
             </View>
 
+            <View style={styles.profileSection}>
+              <Text style={styles.profileSectionTitle}>Reviews</Text>
+
+              {workerRatingsLoading ? (
+                <View style={styles.profileLoadingState}>
+                  <ActivityIndicator size="small" color={BLUE} />
+                  <Text style={styles.profileLoadingText}>
+                    Loading reviews...
+                  </Text>
+                </View>
+              ) : workerRatingsError ? (
+                <Text style={styles.profileError}>{workerRatingsError}</Text>
+              ) : workerRatingStats ? (
+                <>
+                  <Text style={styles.profileBody}>
+                    {workerRatingStats.average.toFixed(1)} / 5 ·{" "}
+                    {workerRatingStats.count} review
+                    {workerRatingStats.count > 1 ? "s" : ""}
+                  </Text>
+                  <View style={styles.reviewsCard}>
+                  <FlatList
+                    data={selectedWorkerRatings}
+                    keyExtractor={(item) => item.id}
+                    style={styles.reviewsList}
+                    contentContainerStyle={styles.reviewsListContent}
+                    nestedScrollEnabled
+                    showsVerticalScrollIndicator
+                    initialNumToRender={6}
+                    windowSize={5}
+                    renderItem={({ item }) => (
+                      <View style={styles.reviewRow}>
+                        <View style={styles.reviewStarsRow}>
+                          {[1, 2, 3, 4, 5].map((n) => (
+                            <Ionicons
+                              key={n}
+                              name={item.rating >= n ? "star" : "star-outline"}
+                              size={14}
+                              color={BLUE}
+                            />
+                          ))}
+                          <Text style={styles.reviewScoreText}>
+                            {item.rating}/5
+                          </Text>
+                        </View>
+                        {item.comment ? (
+                          <Text style={styles.reviewCommentText}>
+                            {item.comment}
+                          </Text>
+                        ) : null}
+                      </View>
+                    )}
+                  />
+                  </View>
+                </>
+              ) : (
+                <Text style={styles.profileBody}>No reviews yet.</Text>
+              )}
+            </View>
+
             <Pressable
               style={styles.profileCloseBtn}
               onPress={closeWorkerProfile}
@@ -1381,6 +1586,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   completeBtnText: { color: "#FFFFFF", fontWeight: "900" },
+  authorizeBtn: {
+    marginTop: 12,
+    backgroundColor: "#EFF6FF",
+    borderWidth: 1,
+    borderColor: "#DBEAFE",
+    borderRadius: 14,
+    paddingVertical: 12,
+    alignItems: "center",
+  },
+  authorizeBtnText: { color: BLUE, fontWeight: "900" },
 
   primaryButton: {
     marginTop: 12,
@@ -1571,6 +1786,43 @@ const styles = StyleSheet.create({
     color: "#475569",
     fontWeight: "700",
     lineHeight: 20,
+  },
+  reviewsCard: {
+    marginTop: 8,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    backgroundColor: "#F8FAFC",
+    borderRadius: 14,
+    padding: 12,
+  },
+  reviewsList: {
+    marginTop: 10,
+    maxHeight: 190,
+  },
+  reviewsListContent: {
+    paddingBottom: 2,
+  },
+  reviewRow: {
+    paddingBottom: 10,
+    marginBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: "#E2E8F0",
+  },
+  reviewStarsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  reviewScoreText: {
+    marginLeft: 4,
+    color: BLUE,
+    fontWeight: "800",
+  },
+  reviewCommentText: {
+    marginTop: 4,
+    color: "#475569",
+    fontWeight: "700",
+    lineHeight: 18,
   },
   skillsWrap: {
     flexDirection: "row",

@@ -60,8 +60,25 @@ export const completeShift = onCall(async (request) => {
   }
 
   try {
+    const pi = await stripe.paymentIntents.retrieve(paymentIntentId);
+    if (pi.status !== "requires_capture") {
+      const actionable =
+        pi.status === "requires_payment_method" ||
+        pi.status === "requires_confirmation" ||
+        pi.status === "requires_action"
+          ? "Payment is not authorized yet. Please authorize payment for this shift first."
+          : `PaymentIntent is currently ${pi.status}.`;
+      throw new HttpsError(
+        "failed-precondition",
+        `${actionable} PaymentIntent ${paymentIntentId}.`,
+      );
+    }
+
     await stripe.paymentIntents.capture(paymentIntentId);
   } catch (stripeErr: unknown) {
+    if (stripeErr instanceof HttpsError) {
+      throw stripeErr;
+    }
     const msg =
       stripeErr instanceof Error ? stripeErr.message : "Payment capture failed.";
     throw new HttpsError(

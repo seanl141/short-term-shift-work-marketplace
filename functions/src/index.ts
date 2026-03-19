@@ -31,4 +31,7 @@ export { getRatingsForShifts } from "./ratings/getRatingsForShifts";
 export { getMyCompletedShifts } from "./shifts/getMyCompletedShifts";
 export { rateBusinessForShift } from "./ratings/rateBusinessForShift";
 export { getBusinessRatingsForShifts } from "./ratings/getBusinessRatingsForShifts";
+export { getBusinessRatingsForBusiness } from "./ratings/getBusinessRatingsForBusiness";
+export { getWorkerRatingsForWorker } from "./ratings/getWorkerRatingsForWorker";
 export { getShiftDetails } from "./shifts/getShiftDetails";
+export { getShiftPaymentClientSecret } from "./shifts/getShiftPaymentClientSecret";

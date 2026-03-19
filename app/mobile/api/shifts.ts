@@ -39,3 +39,16 @@ export async function completeShift(payload: { shiftId: string }) {
   const res = await fn(payload);
   return res.data;
 }
+
+export async function getShiftPaymentClientSecret(payload: { shiftId: string }) {
+  const fn = httpsCallable<
+    { shiftId: string },
+    {
+      paymentIntentId: string;
+      status: string;
+      clientSecret: string | null;
+    }
+  >(functions, "getShiftPaymentClientSecret");
+  const res = await fn(payload);
+  return res.data;
+}
