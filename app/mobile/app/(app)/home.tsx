@@ -286,6 +286,86 @@ export default function HomeScreen() {
     [businessRecentList.length],
   );
 
+  // Worker carousel: Jobs available
+  const workerJobsList = useMemo(() => {
+    const base = shifts.slice(0, 12).map((shift, idx) => ({ shift, idx }));
+    const rank = (status?: string) => {
+      if (status === "rejected") return 2;
+      if (status === "pending" || status === "accepted") return 1;
+      return 0; // not applied yet -> can apply
+    };
+    base.sort((a, b) => {
+      const ra = rank(applicationStatusByShiftId[a.shift.id]);
+      const rb = rank(applicationStatusByShiftId[b.shift.id]);
+      if (ra !== rb) return ra - rb;
+      return a.idx - b.idx; // keep original ordering within each group
+    });
+    return base.map((x) => x.shift);
+  }, [shifts, applicationStatusByShiftId]);
+  const workerEarningsList = useMemo(() => payouts.slice(0, 10), [payouts]);
+
+  const workerJobsCarouselRef = useRef<FlatList<Shift> | null>(null);
+  const [workerJobsCarouselWidth, setWorkerJobsCarouselWidth] = useState(0);
+  const workerJobsPageWidth = Math.max(1, workerJobsCarouselWidth);
+  const [workerJobsCarouselIndex, setWorkerJobsCarouselIndex] = useState(0);
+
+  const workerEarningsCarouselRef = useRef<
+    FlatList<PayoutItem> | null
+  >(null);
+  const [workerEarningsCarouselWidth, setWorkerEarningsCarouselWidth] =
+    useState(0);
+  const workerEarningsPageWidth = Math.max(1, workerEarningsCarouselWidth);
+  const [workerEarningsCarouselIndex, setWorkerEarningsCarouselIndex] = useState(
+    0,
+  );
+
+  const canGoPrevWorkerJobs = workerJobsCarouselIndex > 0;
+  const canGoNextWorkerJobs =
+    workerJobsList.length > 0 &&
+    workerJobsCarouselIndex < workerJobsList.length - 1;
+
+  const scrollWorkerJobsCardTo = useCallback(
+    (nextIndex: number) => {
+      if (!workerJobsCarouselRef.current) return;
+      const clamped = Math.max(
+        0,
+        Math.min(nextIndex, Math.max(0, workerJobsList.length - 1)),
+      );
+      workerJobsCarouselRef.current.scrollToIndex({
+        index: clamped,
+        animated: true,
+        viewPosition: 0.5,
+      });
+      setWorkerJobsCarouselIndex(clamped);
+    },
+    [workerJobsList.length],
+  );
+
+  const canGoPrevWorkerEarnings = workerEarningsCarouselIndex > 0;
+  const canGoNextWorkerEarnings =
+    workerEarningsList.length > 0 &&
+    workerEarningsCarouselIndex < workerEarningsList.length - 1;
+
+  const scrollWorkerEarningsCardTo = useCallback(
+    (nextIndex: number) => {
+      if (!workerEarningsCarouselRef.current) return;
+      const clamped = Math.max(
+        0,
+        Math.min(
+          nextIndex,
+          Math.max(0, workerEarningsList.length - 1),
+        ),
+      );
+      workerEarningsCarouselRef.current.scrollToIndex({
+        index: clamped,
+        animated: true,
+        viewPosition: 0.5,
+      });
+      setWorkerEarningsCarouselIndex(clamped);
+    },
+    [workerEarningsList.length],
+  );
+
   if (loading) {
     return (
       <View style={styles.loading}>
@@ -528,83 +608,355 @@ export default function HomeScreen() {
               {shifts.length === 0 ? (
                 <Text style={styles.empty}>No open shifts right now.</Text>
               ) : (
-                shifts.slice(0, 12).map((shift) => {
-                  const appStatus = applicationStatusByShiftId[shift.id];
-                  const hasApplied = appStatus != null;
-                  const isRejected = appStatus === "rejected";
-                  const disabled = actionShiftId === shift.id || hasApplied;
+                <>
+                  <View style={styles.carouselRow}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Previous shift"
+                      onPress={() =>
+                        scrollWorkerJobsCardTo(workerJobsCarouselIndex - 1)
+                      }
+                      disabled={!canGoPrevWorkerJobs}
+                      hitSlop={10}
+                      style={({ pressed }) => [
+                        styles.carouselNavBtnInline,
+                        styles.carouselNavBtnSide,
+                        (!canGoPrevWorkerJobs || pressed) && {
+                          opacity: !canGoPrevWorkerJobs ? 0.35 : 0.85,
+                        },
+                      ]}
+                    >
+                      <Ionicons name="chevron-back" size={15} color="#0F172A" />
+                    </Pressable>
 
-                  const label =
-                    actionShiftId === shift.id
-                      ? "Applying..."
-                      : isRejected
-                        ? "Rejected"
-                        : appStatus === "pending"
-                          ? "Applied"
-                          : appStatus === "accepted"
-                            ? "Accepted"
-                            : "Apply for shift";
+                    <View
+                      style={styles.carouselCenter}
+                      onLayout={(e) =>
+                        setWorkerJobsCarouselWidth(
+                          e.nativeEvent.layout.width,
+                        )
+                      }
+                    >
+                      <FlatList
+                        ref={(node) => {
+                          workerJobsCarouselRef.current = node;
+                        }}
+                        data={workerJobsList}
+                        keyExtractor={(item) => item.id}
+                        horizontal
+                        pagingEnabled
+                        decelerationRate="fast"
+                        snapToInterval={workerJobsPageWidth}
+                        snapToAlignment="start"
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={styles.businessCardsRow}
+                        getItemLayout={(_, index) => ({
+                          length: workerJobsPageWidth,
+                          offset: workerJobsPageWidth * index,
+                          index,
+                        })}
+                        onMomentumScrollEnd={(e) => {
+                          const cardWidth = workerJobsPageWidth;
+                          const index = Math.round(
+                            e.nativeEvent.contentOffset.x / cardWidth,
+                          );
+                          setWorkerJobsCarouselIndex(
+                            Math.max(
+                              0,
+                              Math.min(
+                                index,
+                                workerJobsList.length - 1,
+                              ),
+                            ),
+                          );
+                        }}
+                        renderItem={({ item: shift }) => {
+                          const appStatus =
+                            applicationStatusByShiftId[shift.id];
+                          const hasApplied = appStatus != null;
+                          const isRejected = appStatus === "rejected";
+                          const disabled =
+                            actionShiftId === shift.id || hasApplied;
 
-                  return (
-                    <View key={shift.id} style={styles.itemCard}>
-                      <View style={styles.itemTopRow}>
-                        <Text style={styles.itemTitle} numberOfLines={1}>
-                          {shift.title}
-                        </Text>
-                        <Text
-                          style={styles.rate}
-                        >{`€${shift.hourlyRate}/hr`}</Text>
-                      </View>
+                          const label =
+                            actionShiftId === shift.id
+                              ? "Applying..."
+                              : isRejected
+                                ? "Rejected"
+                                : appStatus === "pending"
+                                  ? "Applied"
+                                  : appStatus === "accepted"
+                                    ? "Accepted"
+                                    : "Apply for shift";
 
-                      <Text style={styles.meta} numberOfLines={1}>
-                        {shift.businessName}
+                          return (
+                            <View style={{ width: workerJobsPageWidth }}>
+                              <View
+                                style={[
+                                  styles.itemCard,
+                                  { marginBottom: 0, width: "100%" },
+                                ]}
+                              >
+                                <View style={styles.itemTopRow}>
+                                  <Text
+                                    style={styles.itemTitle}
+                                    numberOfLines={1}
+                                  >
+                                    {shift.title}
+                                  </Text>
+                                  <Text style={styles.rate}>
+                                    {`€${shift.hourlyRate}/hr`}
+                                  </Text>
+                                </View>
+
+                                <Text
+                                  style={styles.meta}
+                                  numberOfLines={1}
+                                >
+                                  {shift.businessName}
+                                </Text>
+                                <Text
+                                  style={styles.meta}
+                                  numberOfLines={1}
+                                >
+                                  {shift.location}
+                                </Text>
+                                <Text style={styles.meta}>
+                                  {formatDateTime(shift.startTime)}
+                                </Text>
+
+                                <Pressable
+                                  style={({ pressed }) => [
+                                    styles.applyButton,
+                                    pressed && !disabled && { opacity: 0.95 },
+                                    disabled && { opacity: 0.6 },
+                                    isRejected && { backgroundColor: "#991b1b" },
+                                  ]}
+                                  onPress={() => handleApplyForShift(shift.id)}
+                                  disabled={disabled}
+                                >
+                                  <Text style={styles.applyButtonText}>
+                                    {label}
+                                  </Text>
+                                </Pressable>
+                              </View>
+                            </View>
+                          );
+                        }}
+                      />
+                    </View>
+
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Next shift"
+                      onPress={() =>
+                        scrollWorkerJobsCardTo(workerJobsCarouselIndex + 1)
+                      }
+                      disabled={!canGoNextWorkerJobs}
+                      hitSlop={10}
+                      style={({ pressed }) => [
+                        styles.carouselNavBtnInline,
+                        styles.carouselNavBtnSide,
+                        (!canGoNextWorkerJobs || pressed) && {
+                          opacity: !canGoNextWorkerJobs ? 0.35 : 0.85,
+                        },
+                      ]}
+                    >
+                      <Ionicons
+                        name="chevron-forward"
+                        size={15}
+                        color="#0F172A"
+                      />
+                    </Pressable>
+                  </View>
+
+                  {workerJobsList.length > 1 ? (
+                    <View style={styles.carouselDotsRow}>
+                      {workerJobsList.map((_, idx) => {
+                        const active = idx === workerJobsCarouselIndex;
+                        return (
+                          <View
+                            // eslint-disable-next-line react/no-array-index-key
+                            key={idx}
+                            style={[
+                              styles.carouselDot,
+                              active && styles.carouselDotActive,
+                            ]}
+                          />
+                        );
+                      })}
+                    </View>
+                  ) : null}
+
+                  {shifts.length > workerJobsList.length ? (
+                    <View style={styles.carouselFooterRow}>
+                      <Text style={styles.carouselFooterText}>
+                        Showing latest {workerJobsList.length} of {shifts.length}
                       </Text>
-                      <Text style={styles.meta} numberOfLines={1}>
-                        {shift.location}
-                      </Text>
-                      <Text style={styles.meta}>
-                        {formatDateTime(shift.startTime)}
-                      </Text>
-
                       <Pressable
-                        style={({ pressed }) => [
-                          styles.applyButton,
-                          pressed && !disabled && { opacity: 0.95 },
-                          disabled && { opacity: 0.6 },
-                          isRejected && { backgroundColor: "#991b1b" },
-                        ]}
-                        onPress={() => handleApplyForShift(shift.id)}
-                        disabled={disabled}
+                        onPress={() => router.push("/(app)/shifts")}
+                        accessibilityRole="button"
+                        accessibilityLabel="View all shifts"
                       >
-                        <Text style={styles.applyButtonText}>{label}</Text>
+                        <Text style={styles.carouselFooterLink}>View all</Text>
                       </Pressable>
                     </View>
-                  );
-                })
+                  ) : null}
+                </>
               )}
 
               {payouts.length > 0 ? (
                 <>
                   <Text style={styles.sectionTitle}>Recent earnings</Text>
-                  {payouts.slice(0, 10).map((p) => (
-                    <View key={p.id} style={styles.earnCard}>
-                      <Text style={styles.earnTitle} numberOfLines={1}>
-                        {p.shiftTitle || "Shift"}
-                      </Text>
-                      <View style={styles.earnRow}>
-                        <Text style={styles.earnAmount}>
-                          €{(p.amount / 100).toFixed(2)}
-                        </Text>
-                        <Text
-                          style={
-                            p.status === "paid" ? styles.paid : styles.pending
-                          }
-                        >
-                          {p.status === "paid" ? "Paid" : "Pending"}
-                        </Text>
-                      </View>
+                  <View style={styles.carouselRow}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Previous earning"
+                      onPress={() =>
+                        scrollWorkerEarningsCardTo(
+                          workerEarningsCarouselIndex - 1,
+                        )
+                      }
+                      disabled={!canGoPrevWorkerEarnings}
+                      hitSlop={10}
+                      style={({ pressed }) => [
+                        styles.carouselNavBtnInline,
+                        styles.carouselNavBtnSide,
+                        (!canGoPrevWorkerEarnings || pressed) && {
+                          opacity: !canGoPrevWorkerEarnings ? 0.35 : 0.85,
+                        },
+                      ]}
+                    >
+                      <Ionicons name="chevron-back" size={15} color="#0F172A" />
+                    </Pressable>
+
+                    <View
+                      style={styles.carouselCenter}
+                      onLayout={(e) =>
+                        setWorkerEarningsCarouselWidth(
+                          e.nativeEvent.layout.width,
+                        )
+                      }
+                    >
+                      <FlatList
+                        ref={(node) => {
+                          workerEarningsCarouselRef.current = node;
+                        }}
+                        data={workerEarningsList}
+                        keyExtractor={(item) => item.id}
+                        horizontal
+                        pagingEnabled
+                        decelerationRate="fast"
+                        snapToInterval={workerEarningsPageWidth}
+                        snapToAlignment="start"
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={styles.businessCardsRow}
+                        getItemLayout={(_, index) => ({
+                          length: workerEarningsPageWidth,
+                          offset: workerEarningsPageWidth * index,
+                          index,
+                        })}
+                        onMomentumScrollEnd={(e) => {
+                          const cardWidth = workerEarningsPageWidth;
+                          const index = Math.round(
+                            e.nativeEvent.contentOffset.x / cardWidth,
+                          );
+                          setWorkerEarningsCarouselIndex(
+                            Math.max(
+                              0,
+                              Math.min(index, workerEarningsList.length - 1),
+                            ),
+                          );
+                        }}
+                        renderItem={({ item: p }) => (
+                          <View style={{ width: workerEarningsPageWidth }}>
+                            <View
+                              style={[
+                                styles.earnCard,
+                                { marginBottom: 0, width: "100%" },
+                              ]}
+                            >
+                              <Text style={styles.earnTitle} numberOfLines={1}>
+                                {p.shiftTitle || "Shift"}
+                              </Text>
+                              <View style={styles.earnRow}>
+                                <Text style={styles.earnAmount}>
+                                  €{(p.amount / 100).toFixed(2)}
+                                </Text>
+                                <Text
+                                  style={
+                                    p.status === "paid"
+                                      ? styles.paid
+                                      : styles.pending
+                                  }
+                                >
+                                  {p.status === "paid" ? "Paid" : "Pending"}
+                                </Text>
+                              </View>
+                            </View>
+                          </View>
+                        )}
+                      />
                     </View>
-                  ))}
+
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Next earning"
+                      onPress={() =>
+                        scrollWorkerEarningsCardTo(
+                          workerEarningsCarouselIndex + 1,
+                        )
+                      }
+                      disabled={!canGoNextWorkerEarnings}
+                      hitSlop={10}
+                      style={({ pressed }) => [
+                        styles.carouselNavBtnInline,
+                        styles.carouselNavBtnSide,
+                        (!canGoNextWorkerEarnings || pressed) && {
+                          opacity: !canGoNextWorkerEarnings ? 0.35 : 0.85,
+                        },
+                      ]}
+                    >
+                      <Ionicons
+                        name="chevron-forward"
+                        size={15}
+                        color="#0F172A"
+                      />
+                    </Pressable>
+                  </View>
+
+                  {workerEarningsList.length > 1 ? (
+                    <View style={styles.carouselDotsRow}>
+                      {workerEarningsList.map((_, idx) => {
+                        const active = idx === workerEarningsCarouselIndex;
+                        return (
+                          <View
+                            // eslint-disable-next-line react/no-array-index-key
+                            key={idx}
+                            style={[
+                              styles.carouselDot,
+                              active && styles.carouselDotActive,
+                            ]}
+                          />
+                        );
+                      })}
+                    </View>
+                  ) : null}
+
+                  {payouts.length > workerEarningsList.length ? (
+                    <View style={styles.carouselFooterRow}>
+                      <Text style={styles.carouselFooterText}>
+                        Showing latest {workerEarningsList.length} of {payouts.length}
+                      </Text>
+                      <Pressable
+                        onPress={() => router.push("/(app)/shift-history")}
+                        accessibilityRole="button"
+                        accessibilityLabel="View all earnings"
+                      >
+                        <Text style={styles.carouselFooterLink}>View all</Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
                 </>
               ) : null}
             </View>
