@@ -309,15 +309,12 @@ export default function HomeScreen() {
   const workerJobsPageWidth = Math.max(1, workerJobsCarouselWidth);
   const [workerJobsCarouselIndex, setWorkerJobsCarouselIndex] = useState(0);
 
-  const workerEarningsCarouselRef = useRef<
-    FlatList<PayoutItem> | null
-  >(null);
+  const workerEarningsCarouselRef = useRef<FlatList<PayoutItem> | null>(null);
   const [workerEarningsCarouselWidth, setWorkerEarningsCarouselWidth] =
     useState(0);
   const workerEarningsPageWidth = Math.max(1, workerEarningsCarouselWidth);
-  const [workerEarningsCarouselIndex, setWorkerEarningsCarouselIndex] = useState(
-    0,
-  );
+  const [workerEarningsCarouselIndex, setWorkerEarningsCarouselIndex] =
+    useState(0);
 
   const canGoPrevWorkerJobs = workerJobsCarouselIndex > 0;
   const canGoNextWorkerJobs =
@@ -351,10 +348,7 @@ export default function HomeScreen() {
       if (!workerEarningsCarouselRef.current) return;
       const clamped = Math.max(
         0,
-        Math.min(
-          nextIndex,
-          Math.max(0, workerEarningsList.length - 1),
-        ),
+        Math.min(nextIndex, Math.max(0, workerEarningsList.length - 1)),
       );
       workerEarningsCarouselRef.current.scrollToIndex({
         index: clamped,
@@ -632,9 +626,7 @@ export default function HomeScreen() {
                     <View
                       style={styles.carouselCenter}
                       onLayout={(e) =>
-                        setWorkerJobsCarouselWidth(
-                          e.nativeEvent.layout.width,
-                        )
+                        setWorkerJobsCarouselWidth(e.nativeEvent.layout.width)
                       }
                     >
                       <FlatList
@@ -663,10 +655,7 @@ export default function HomeScreen() {
                           setWorkerJobsCarouselIndex(
                             Math.max(
                               0,
-                              Math.min(
-                                index,
-                                workerJobsList.length - 1,
-                              ),
+                              Math.min(index, workerJobsList.length - 1),
                             ),
                           );
                         }}
@@ -709,16 +698,10 @@ export default function HomeScreen() {
                                   </Text>
                                 </View>
 
-                                <Text
-                                  style={styles.meta}
-                                  numberOfLines={1}
-                                >
+                                <Text style={styles.meta} numberOfLines={1}>
                                   {shift.businessName}
                                 </Text>
-                                <Text
-                                  style={styles.meta}
-                                  numberOfLines={1}
-                                >
+                                <Text style={styles.meta} numberOfLines={1}>
                                   {shift.location}
                                 </Text>
                                 <Text style={styles.meta}>
@@ -730,7 +713,9 @@ export default function HomeScreen() {
                                     styles.applyButton,
                                     pressed && !disabled && { opacity: 0.95 },
                                     disabled && { opacity: 0.6 },
-                                    isRejected && { backgroundColor: "#991b1b" },
+                                    isRejected && {
+                                      backgroundColor: "#991b1b",
+                                    },
                                   ]}
                                   onPress={() => handleApplyForShift(shift.id)}
                                   disabled={disabled}
@@ -791,7 +776,8 @@ export default function HomeScreen() {
                   {shifts.length > workerJobsList.length ? (
                     <View style={styles.carouselFooterRow}>
                       <Text style={styles.carouselFooterText}>
-                        Showing latest {workerJobsList.length} of {shifts.length}
+                        Showing latest {workerJobsList.length} of{" "}
+                        {shifts.length}
                       </Text>
                       <Pressable
                         onPress={() => router.push("/(app)/shifts")}
@@ -946,7 +932,8 @@ export default function HomeScreen() {
                   {payouts.length > workerEarningsList.length ? (
                     <View style={styles.carouselFooterRow}>
                       <Text style={styles.carouselFooterText}>
-                        Showing latest {workerEarningsList.length} of {payouts.length}
+                        Showing latest {workerEarningsList.length} of{" "}
+                        {payouts.length}
                       </Text>
                       <Pressable
                         onPress={() => router.push("/(app)/shift-history")}
@@ -1015,7 +1002,9 @@ export default function HomeScreen() {
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel="Previous shift"
-                      onPress={() => scrollBusinessCardTo(businessCarouselIndex - 1)}
+                      onPress={() =>
+                        scrollBusinessCardTo(businessCarouselIndex - 1)
+                      }
                       disabled={!canGoPrevBusinessCard}
                       hitSlop={10}
                       style={({ pressed }) => [
@@ -1069,7 +1058,10 @@ export default function HomeScreen() {
                           <View style={{ width: businessPageWidth }}>
                             <View style={styles.businessItemCard}>
                               <View style={styles.itemTopRow}>
-                                <Text style={styles.itemTitle} numberOfLines={1}>
+                                <Text
+                                  style={styles.itemTitle}
+                                  numberOfLines={1}
+                                >
                                   {shift.title}
                                 </Text>
                                 <Text style={styles.chip}>
@@ -1098,7 +1090,9 @@ export default function HomeScreen() {
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel="Next shift"
-                      onPress={() => scrollBusinessCardTo(businessCarouselIndex + 1)}
+                      onPress={() =>
+                        scrollBusinessCardTo(businessCarouselIndex + 1)
+                      }
                       disabled={!canGoNextBusinessCard}
                       hitSlop={10}
                       style={({ pressed }) => [
@@ -1109,7 +1103,11 @@ export default function HomeScreen() {
                         },
                       ]}
                     >
-                      <Ionicons name="chevron-forward" size={15} color="#0F172A" />
+                      <Ionicons
+                        name="chevron-forward"
+                        size={15}
+                        color="#0F172A"
+                      />
                     </Pressable>
                   </View>
 
@@ -1134,7 +1132,8 @@ export default function HomeScreen() {
                   {shifts.length > businessRecentList.length ? (
                     <View style={styles.carouselFooterRow}>
                       <Text style={styles.carouselFooterText}>
-                        Showing latest {businessRecentList.length} of {shifts.length}
+                        Showing latest {businessRecentList.length} of{" "}
+                        {shifts.length}
                       </Text>
                       <Pressable
                         onPress={() => router.push("/(app)/business-shifts")}
@@ -1367,7 +1366,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     shadowColor: "#000",
-    shadowOpacity: 0.10,
+    shadowOpacity: 0.1,
     shadowRadius: 10,
     elevation: 2,
   },

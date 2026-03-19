@@ -93,9 +93,9 @@ export default function ShiftsScreen() {
   >(null);
   const [ratingModalLoading, setRatingModalLoading] = useState(false);
   const [ratingModalError, setRatingModalError] = useState<string | null>(null);
-  const [ratingModalRatings, setRatingModalRatings] = useState<BusinessRating[]>(
-    [],
-  );
+  const [ratingModalRatings, setRatingModalRatings] = useState<
+    BusinessRating[]
+  >([]);
 
   const isBusiness = profile?.role === "business";
   const router = useRouter();
@@ -284,13 +284,16 @@ export default function ShiftsScreen() {
       new Set(
         shifts
           .map((shift) => shift.businessId)
-          .filter((businessId) => !!businessId && !(businessId in businessRatingById)),
+          .filter(
+            (businessId) => !!businessId && !(businessId in businessRatingById),
+          ),
       ),
     );
 
     if (unresolvedBusinessIds.length === 0) return;
 
-    const updates: Record<string, { average: number; count: number } | null> = {};
+    const updates: Record<string, { average: number; count: number } | null> =
+      {};
     await Promise.all(
       unresolvedBusinessIds.map(async (businessId) => {
         try {
@@ -751,7 +754,9 @@ export default function ShiftsScreen() {
                             <Text style={styles.reviewScore}>{r.rating}/5</Text>
                           </View>
                           {r.comment ? (
-                            <Text style={styles.reviewComment}>{r.comment}</Text>
+                            <Text style={styles.reviewComment}>
+                              {r.comment}
+                            </Text>
                           ) : null}
                         </View>
                       ))

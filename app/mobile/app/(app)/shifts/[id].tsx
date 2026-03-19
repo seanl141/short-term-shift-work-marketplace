@@ -199,10 +199,7 @@ export default function ShiftDetailScreen() {
 
   const businessRatingStats = (() => {
     if (!businessRatings || businessRatings.length === 0) return null;
-    const total = businessRatings.reduce(
-      (sum, r) => sum + (r.rating ?? 0),
-      0,
-    );
+    const total = businessRatings.reduce((sum, r) => sum + (r.rating ?? 0), 0);
     const avg = total / businessRatings.length;
     if (!Number.isFinite(avg)) return null;
     return {
