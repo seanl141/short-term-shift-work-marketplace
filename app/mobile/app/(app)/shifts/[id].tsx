@@ -521,7 +521,13 @@ export default function ShiftDetailScreen() {
               </Text>
             ) : null}
 
-            <ScrollView style={styles.reviewsList}>
+            <ScrollView
+              style={styles.reviewsList}
+              contentContainerStyle={styles.reviewsListContent}
+              nestedScrollEnabled
+              showsVerticalScrollIndicator
+              persistentScrollbar
+            >
               {businessRatings && businessRatings.length > 0 ? (
                 businessRatings.map((r) => (
                   <View key={r.id} style={styles.reviewItem}>
@@ -769,6 +775,10 @@ const styles = StyleSheet.create({
   },
   reviewsList: {
     marginTop: 16,
+    maxHeight: 320,
+  },
+  reviewsListContent: {
+    paddingRight: 6,
   },
   reviewItem: {
     marginBottom: 12,
