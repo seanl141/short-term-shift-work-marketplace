@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useState, useRef } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -12,7 +12,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
-import MapView, { Marker } from "react-native-maps";
+import MapView, { Marker, Callout } from "react-native-maps";
 
 import { getShiftDetails } from "../../../api/shiftDetails";
 import {
@@ -49,6 +49,7 @@ export default function ShiftDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const userId = auth.currentUser?.uid ?? "";
+  const markerRef = useRef<any>(null);
 
   const [details, setDetails] = useState<ShiftDetails | null>(null);
   const [loading, setLoading] = useState(true);
@@ -234,6 +235,13 @@ export default function ShiftDetailScreen() {
                   }}
                   title={business.name}
                   description={business.address ?? shift.location}
+                  onLayout={() => {
+                    // Small delay to ensure the map is ready before showing callout
+                    setTimeout(() => {
+                      markerRef.current?.showCallout();
+                    }, 300);
+                  }}
+                  ref={markerRef}
                 />
               </MapView>
             </View>
