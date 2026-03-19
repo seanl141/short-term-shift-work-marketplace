@@ -1,7 +1,8 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  FlatList,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -61,6 +62,9 @@ export default function HomeScreen() {
   const router = useRouter();
   const user = auth.currentUser;
   const uid = user?.uid ?? "";
+  const businessCarouselRef = useRef<FlatList<Shift> | null>(null);
+  const [businessCarouselWidth, setBusinessCarouselWidth] = useState(0);
+  const businessPageWidth = Math.max(1, businessCarouselWidth);
 
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [shifts, setShifts] = useState<Shift[]>([]);
@@ -79,6 +83,7 @@ export default function HomeScreen() {
   const [connectStatus, setConnectStatus] =
     useState<ConnectAccountStatus | null>(null);
   const [connectBannerDismissed, setConnectBannerDismissed] = useState(false);
+  const [businessCarouselIndex, setBusinessCarouselIndex] = useState(0);
 
   const isWorker = profile?.role === "worker";
   const isBusiness = profile?.role === "business";
@@ -257,6 +262,29 @@ export default function HomeScreen() {
     if (!isWorker) return 0;
     return shifts.length;
   }, [isWorker, shifts]);
+
+  const businessRecentList = useMemo(() => shifts.slice(0, 12), [shifts]);
+  const canGoPrevBusinessCard = businessCarouselIndex > 0;
+  const canGoNextBusinessCard =
+    businessRecentList.length > 0 &&
+    businessCarouselIndex < businessRecentList.length - 1;
+
+  const scrollBusinessCardTo = useCallback(
+    (nextIndex: number) => {
+      if (!businessCarouselRef.current) return;
+      const clamped = Math.max(
+        0,
+        Math.min(nextIndex, Math.max(0, businessRecentList.length - 1)),
+      );
+      businessCarouselRef.current.scrollToIndex({
+        index: clamped,
+        animated: true,
+        viewPosition: 0.5,
+      });
+      setBusinessCarouselIndex(clamped);
+    },
+    [businessRecentList.length],
+  );
 
   if (loading) {
     return (
@@ -630,29 +658,142 @@ export default function HomeScreen() {
                   You have not posted shifts yet.
                 </Text>
               ) : (
-                shifts.slice(0, 12).map((shift) => (
-                  <View key={shift.id} style={styles.itemCard}>
-                    <View style={styles.itemTopRow}>
-                      <Text style={styles.itemTitle} numberOfLines={1}>
-                        {shift.title}
-                      </Text>
-                      <Text style={styles.chip}>
-                        {statusLabel[shift.status] ?? shift.status}
-                      </Text>
+                <>
+                  <View style={styles.carouselRow}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Previous shift"
+                      onPress={() => scrollBusinessCardTo(businessCarouselIndex - 1)}
+                      disabled={!canGoPrevBusinessCard}
+                      hitSlop={10}
+                      style={({ pressed }) => [
+                        styles.carouselNavBtnInline,
+                        styles.carouselNavBtnSide,
+                        (!canGoPrevBusinessCard || pressed) && {
+                          opacity: !canGoPrevBusinessCard ? 0.35 : 0.85,
+                        },
+                      ]}
+                    >
+                      <Ionicons name="chevron-back" size={15} color="#0F172A" />
+                    </Pressable>
+
+                    <View
+                      style={styles.carouselCenter}
+                      onLayout={(e) =>
+                        setBusinessCarouselWidth(e.nativeEvent.layout.width)
+                      }
+                    >
+                      <FlatList
+                        ref={(node) => {
+                          businessCarouselRef.current = node;
+                        }}
+                        data={businessRecentList}
+                        keyExtractor={(item) => item.id}
+                        horizontal
+                        pagingEnabled
+                        decelerationRate="fast"
+                        snapToInterval={businessPageWidth}
+                        snapToAlignment="start"
+                        showsHorizontalScrollIndicator={false}
+                        contentContainerStyle={styles.businessCardsRow}
+                        getItemLayout={(_, index) => ({
+                          length: businessPageWidth,
+                          offset: businessPageWidth * index,
+                          index,
+                        })}
+                        onMomentumScrollEnd={(e) => {
+                          const cardWidth = businessPageWidth;
+                          const index = Math.round(
+                            e.nativeEvent.contentOffset.x / cardWidth,
+                          );
+                          setBusinessCarouselIndex(
+                            Math.max(
+                              0,
+                              Math.min(index, businessRecentList.length - 1),
+                            ),
+                          );
+                        }}
+                        renderItem={({ item: shift }) => (
+                          <View style={{ width: businessPageWidth }}>
+                            <View style={styles.businessItemCard}>
+                              <View style={styles.itemTopRow}>
+                                <Text style={styles.itemTitle} numberOfLines={1}>
+                                  {shift.title}
+                                </Text>
+                                <Text style={styles.chip}>
+                                  {statusLabel[shift.status] ?? shift.status}
+                                </Text>
+                              </View>
+
+                              <Text style={styles.meta} numberOfLines={1}>
+                                {shift.location}
+                              </Text>
+                              <Text style={styles.meta}>
+                                {formatDateTime(shift.startTime)}
+                                {shift.endTime
+                                  ? ` • ${formatDateTime(shift.endTime)}`
+                                  : ""}
+                              </Text>
+                              <Text
+                                style={styles.rate}
+                              >{`€${shift.hourlyRate}/hr`}</Text>
+                            </View>
+                          </View>
+                        )}
+                      />
                     </View>
 
-                    <Text style={styles.meta} numberOfLines={1}>
-                      {shift.location}
-                    </Text>
-                    <Text style={styles.meta}>
-                      {formatDateTime(shift.startTime)}
-                      {shift.endTime
-                        ? ` • ${formatDateTime(shift.endTime)}`
-                        : ""}
-                    </Text>
-                    <Text style={styles.rate}>{`€${shift.hourlyRate}/hr`}</Text>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel="Next shift"
+                      onPress={() => scrollBusinessCardTo(businessCarouselIndex + 1)}
+                      disabled={!canGoNextBusinessCard}
+                      hitSlop={10}
+                      style={({ pressed }) => [
+                        styles.carouselNavBtnInline,
+                        styles.carouselNavBtnSide,
+                        (!canGoNextBusinessCard || pressed) && {
+                          opacity: !canGoNextBusinessCard ? 0.35 : 0.85,
+                        },
+                      ]}
+                    >
+                      <Ionicons name="chevron-forward" size={15} color="#0F172A" />
+                    </Pressable>
                   </View>
-                ))
+
+                  {businessRecentList.length > 1 ? (
+                    <View style={styles.carouselDotsRow}>
+                      {businessRecentList.map((shift, idx) => {
+                        const active = idx === businessCarouselIndex;
+                        return (
+                          <View
+                            // eslint-disable-next-line react/no-array-index-key
+                            key={idx}
+                            style={[
+                              styles.carouselDot,
+                              active && styles.carouselDotActive,
+                            ]}
+                          />
+                        );
+                      })}
+                    </View>
+                  ) : null}
+
+                  {shifts.length > businessRecentList.length ? (
+                    <View style={styles.carouselFooterRow}>
+                      <Text style={styles.carouselFooterText}>
+                        Showing latest {businessRecentList.length} of {shifts.length}
+                      </Text>
+                      <Pressable
+                        onPress={() => router.push("/(app)/business-shifts")}
+                        accessibilityRole="button"
+                        accessibilityLabel="View all shifts"
+                      >
+                        <Text style={styles.carouselFooterLink}>View all</Text>
+                      </Pressable>
+                    </View>
+                  ) : null}
+                </>
               )}
             </View>
           ) : null}
@@ -841,6 +982,79 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 14,
     marginBottom: 10,
+  },
+  businessCardsRow: {
+    paddingRight: 0,
+  },
+  carouselRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  carouselCenter: {
+    flex: 1,
+    minWidth: 0,
+    zIndex: 1,
+  },
+  businessItemCard: {
+    width: "97%",
+    alignSelf: "center",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    backgroundColor: "#F8FAFC",
+    borderRadius: 16,
+    padding: 14,
+  },
+  carouselNavBtnInline: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    alignItems: "center",
+    justifyContent: "center",
+    shadowColor: "#000",
+    shadowOpacity: 0.10,
+    shadowRadius: 10,
+    elevation: 2,
+  },
+  carouselNavBtnSide: {
+    flexShrink: 0,
+    marginHorizontal: -16,
+    zIndex: 2,
+  },
+  carouselDotsRow: {
+    marginTop: 10,
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
+    gap: 6,
+  },
+  carouselDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: "#CBD5E1",
+  },
+  carouselDotActive: {
+    width: 10,
+    borderRadius: 5,
+    backgroundColor: BLUE,
+  },
+  carouselFooterRow: {
+    marginTop: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  carouselFooterText: {
+    color: "#64748B",
+    fontWeight: "700",
+  },
+  carouselFooterLink: {
+    color: BLUE,
+    fontWeight: "900",
   },
   itemTopRow: {
     flexDirection: "row",

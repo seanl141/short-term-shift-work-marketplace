@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -144,6 +144,7 @@ export default function BusinessShiftsScreen() {
   const [workerRatingsError, setWorkerRatingsError] = useState<string | null>(
     null,
   );
+  const isBusiness = profile?.role === "business";
 
   const { initPaymentSheet, presentPaymentSheet } = useStripe();
 
@@ -201,6 +202,12 @@ export default function BusinessShiftsScreen() {
       void load(true);
     }, [load]),
   );
+
+  useEffect(() => {
+    if (!loading && profile && !isBusiness) {
+      router.replace("/(app)/home");
+    }
+  }, [isBusiness, loading, profile, router]);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -448,30 +455,23 @@ export default function BusinessShiftsScreen() {
     }
   }, [ratingModalShift, ratingStars, ratingComment, closeRateModal, load]);
 
-  if (profile?.role !== "business") {
-    return (
-      <SafeAreaView style={styles.safe}>
-        <View style={styles.center}>
-          <Text style={styles.errorText}>
-            Only business accounts can view this page.
-          </Text>
-          <Pressable
-            style={styles.primaryButton}
-            onPress={() => router.replace("/(app)/home")}
-          >
-            <Text style={styles.primaryButtonText}>Back to dashboard</Text>
-          </Pressable>
-        </View>
-      </SafeAreaView>
-    );
-  }
-
   if (loading) {
     return (
       <SafeAreaView style={styles.safe}>
         <View style={styles.center}>
           <ActivityIndicator size="large" color={BLUE} />
           <Text style={styles.loadingText}>Loading shifts…</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (!isBusiness) {
+    return (
+      <SafeAreaView style={styles.safe}>
+        <View style={styles.center}>
+          <ActivityIndicator size="large" color={BLUE} />
+          <Text style={styles.loadingText}>Redirecting…</Text>
         </View>
       </SafeAreaView>
     );
