@@ -64,3 +64,21 @@ export async function getBusinessRatingsForShifts(shiftIds: string[]) {
   const res = await fn({ shiftIds });
   return res.data.ratings;
 }
+
+export async function getBusinessRatingsForBusiness(businessId: string) {
+  const fn = httpsCallable<
+    { businessId: string; limit?: number },
+    { ratings: BusinessRating[] }
+  >(functions, "getBusinessRatingsForBusiness");
+  const res = await fn({ businessId, limit: 50 });
+  return res.data.ratings;
+}
+
+export async function getWorkerRatingsForWorker(workerId: string) {
+  const fn = httpsCallable<
+    { workerId: string; limit?: number },
+    { ratings: ShiftRating[] }
+  >(functions, "getWorkerRatingsForWorker");
+  const res = await fn({ workerId, limit: 50 });
+  return res.data.ratings;
+}

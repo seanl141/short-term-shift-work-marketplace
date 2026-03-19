@@ -20,7 +20,9 @@ import {
   getMyApplications,
 } from "../../../api/applications";
 import { auth } from "../../../lib/firebase";
-import type { ShiftDetails } from "@shiftmarketplace/shared";
+import type { BusinessRating, ShiftDetails } from "@shiftmarketplace/shared";
+import { getBusinessRatingsForBusiness } from "../../../api/ratings";
+import { Modal } from "react-native";
 
 const BLUE = "#1D4ED8";
 
@@ -45,6 +47,33 @@ const formatTime = (iso: string) => {
   });
 };
 
+const getCallableErrorMessage = (error: unknown, fallback: string): string => {
+  if (!error || typeof error !== "object") return fallback;
+  const e = error as {
+    message?: string;
+    details?: unknown;
+    code?: string;
+  };
+
+  if (e.details && typeof e.details === "string") return e.details;
+  if (
+    e.details &&
+    typeof e.details === "object" &&
+    e.details !== null &&
+    "message" in e.details
+  ) {
+    return String((e.details as { message: string }).message);
+  }
+  if (typeof e.message === "string" && e.message.trim().length > 0) {
+    return e.message;
+  }
+  if (typeof e.code === "string" && e.code.trim().length > 0) {
+    return e.code;
+  }
+
+  return fallback;
+};
+
 export default function ShiftDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
@@ -57,6 +86,14 @@ export default function ShiftDetailScreen() {
   const [applicationStatus, setApplicationStatus] = useState<string | null>(
     null,
   );
+  const [businessRatings, setBusinessRatings] = useState<
+    BusinessRating[] | null
+  >(null);
+  const [businessRatingsLoading, setBusinessRatingsLoading] = useState(false);
+  const [businessRatingsError, setBusinessRatingsError] = useState<
+    string | null
+  >(null);
+  const [businessReviewsVisible, setBusinessReviewsVisible] = useState(false);
 
   const goBack = () => {
     if (router.canGoBack()) router.back();
@@ -74,6 +111,21 @@ export default function ShiftDetailScreen() {
       ]);
 
       setDetails(data);
+
+      try {
+        setBusinessRatingsLoading(true);
+        setBusinessRatingsError(null);
+        const ratings = await getBusinessRatingsForBusiness(
+          data.shift.businessId,
+        );
+        setBusinessRatings(ratings);
+      } catch (err: unknown) {
+        setBusinessRatingsError(
+          getCallableErrorMessage(err, "Unable to load business reviews."),
+        );
+      } finally {
+        setBusinessRatingsLoading(false);
+      }
 
       // Check if the worker already applied to this shift
       const existing = myApps.find((a) => a.shiftId === id);
@@ -145,6 +197,20 @@ export default function ShiftDetailScreen() {
   const isRejected = applicationStatus === "rejected";
   const isOwnShift = shift.businessId === userId;
 
+  const businessRatingStats = (() => {
+    if (!businessRatings || businessRatings.length === 0) return null;
+    const total = businessRatings.reduce(
+      (sum, r) => sum + (r.rating ?? 0),
+      0,
+    );
+    const avg = total / businessRatings.length;
+    if (!Number.isFinite(avg)) return null;
+    return {
+      average: avg,
+      count: businessRatings.length,
+    };
+  })();
+
   const applyLabel = applying
     ? "Applying..."
     : isRejected
@@ -212,6 +278,115 @@ export default function ShiftDetailScreen() {
               <Text style={styles.cardValueLight}>{business.address}</Text>
             </>
           ) : null}
+
+          {/* Business rating: always show section so worker can see rating / reviews before applying */}
+          <View style={{ marginTop: 12 }}>
+            <Text style={styles.cardLabel}>Rating</Text>
+            {businessRatingsLoading ? (
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 8,
+                }}
+              >
+                <ActivityIndicator size="small" color={BLUE} />
+                <Text style={styles.cardValueLight}>Loading reviews…</Text>
+              </View>
+            ) : businessRatingsError ? (
+              <Text style={styles.cardValueLight}>{businessRatingsError}</Text>
+            ) : businessRatingStats ? (
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 8,
+                }}
+              >
+                <View
+                  style={{ flexDirection: "row", alignItems: "center", gap: 2 }}
+                >
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <Ionicons
+                      key={n}
+                      name={
+                        businessRatingStats.average >= n - 0.25
+                          ? "star"
+                          : "star-outline"
+                      }
+                      size={16}
+                      color={BLUE}
+                    />
+                  ))}
+                </View>
+                <Text style={styles.cardValueLight}>
+                  {businessRatingStats.average.toFixed(1)} ·{" "}
+                  {businessRatingStats.count} review
+                  {businessRatingStats.count > 1 ? "s" : ""}
+                </Text>
+                <Pressable
+                  style={({ pressed }) => [
+                    {
+                      marginLeft: "auto",
+                      paddingHorizontal: 10,
+                      paddingVertical: 6,
+                      borderRadius: 999,
+                      borderWidth: 1,
+                      borderColor: "#E2E8F0",
+                      backgroundColor: "#FFFFFF",
+                    },
+                    pressed && { opacity: 0.9 },
+                  ]}
+                  onPress={() => setBusinessReviewsVisible(true)}
+                >
+                  <Text
+                    style={{
+                      color: BLUE,
+                      fontWeight: "800",
+                      fontSize: 12,
+                    }}
+                  >
+                    View reviews
+                  </Text>
+                </Pressable>
+              </View>
+            ) : (
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 8,
+                }}
+              >
+                <Text style={styles.cardValueLight}>No reviews yet</Text>
+                <Pressable
+                  style={({ pressed }) => [
+                    {
+                      marginLeft: "auto",
+                      paddingHorizontal: 10,
+                      paddingVertical: 6,
+                      borderRadius: 999,
+                      borderWidth: 1,
+                      borderColor: "#E2E8F0",
+                      backgroundColor: "#FFFFFF",
+                    },
+                    pressed && { opacity: 0.9 },
+                  ]}
+                  onPress={() => setBusinessReviewsVisible(true)}
+                >
+                  <Text
+                    style={{
+                      color: BLUE,
+                      fontWeight: "800",
+                      fontSize: 12,
+                    }}
+                  >
+                    View reviews
+                  </Text>
+                </Pressable>
+              </View>
+            )}
+          </View>
         </View>
 
         {/* Map */}
@@ -330,6 +505,70 @@ export default function ShiftDetailScreen() {
           </View>
         ) : null}
       </ScrollView>
+      <Modal
+        visible={businessReviewsVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setBusinessReviewsVisible(false)}
+      >
+        <Pressable
+          style={styles.modalOverlay}
+          onPress={() => setBusinessReviewsVisible(false)}
+          accessibilityLabel="Close"
+        >
+          <Pressable
+            style={styles.reviewsModal}
+            onPress={(e) => e.stopPropagation()}
+          >
+            <Text style={styles.reviewsTitle}>Business reviews</Text>
+            {businessRatingStats ? (
+              <Text style={styles.reviewsSubtitle}>
+                {businessRatingStats.average.toFixed(1)} / 5 ·{" "}
+                {businessRatingStats.count} review
+                {businessRatingStats.count > 1 ? "s" : ""}
+              </Text>
+            ) : null}
+
+            <ScrollView
+              style={styles.reviewsList}
+              contentContainerStyle={styles.reviewsListContent}
+              nestedScrollEnabled
+              showsVerticalScrollIndicator
+              persistentScrollbar
+            >
+              {businessRatings && businessRatings.length > 0 ? (
+                businessRatings.map((r) => (
+                  <View key={r.id} style={styles.reviewItem}>
+                    <View style={styles.reviewStarsRow}>
+                      {[1, 2, 3, 4, 5].map((n) => (
+                        <Ionicons
+                          key={n}
+                          name={r.rating >= n ? "star" : "star-outline"}
+                          size={14}
+                          color={BLUE}
+                        />
+                      ))}
+                      <Text style={styles.reviewScore}>{r.rating}/5</Text>
+                    </View>
+                    {r.comment ? (
+                      <Text style={styles.reviewComment}>{r.comment}</Text>
+                    ) : null}
+                  </View>
+                ))
+              ) : (
+                <Text style={styles.noReviewsText}>No reviews yet.</Text>
+              )}
+            </ScrollView>
+
+            <Pressable
+              style={styles.reviewsCloseBtn}
+              onPress={() => setBusinessReviewsVisible(false)}
+            >
+              <Text style={styles.reviewsCloseBtnText}>Close</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -514,6 +753,76 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   backButtonText: {
+    color: "#FFFFFF",
+    fontWeight: "900",
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.5)",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 24,
+  },
+  reviewsModal: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    padding: 20,
+    width: "100%",
+    maxWidth: 380,
+    maxHeight: "80%",
+  },
+  reviewsTitle: {
+    fontSize: 18,
+    fontWeight: "900",
+    color: "#0F172A",
+  },
+  reviewsSubtitle: {
+    marginTop: 4,
+    color: "#64748B",
+    fontWeight: "700",
+  },
+  reviewsList: {
+    marginTop: 16,
+    maxHeight: 320,
+  },
+  reviewsListContent: {
+    paddingRight: 6,
+  },
+  reviewItem: {
+    marginBottom: 12,
+    paddingBottom: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: "#E2E8F0",
+  },
+  reviewStarsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  reviewScore: {
+    marginLeft: 4,
+    color: BLUE,
+    fontWeight: "800",
+    fontSize: 13,
+  },
+  reviewComment: {
+    marginTop: 4,
+    color: "#475569",
+    fontWeight: "700",
+    lineHeight: 18,
+  },
+  noReviewsText: {
+    color: "#475569",
+    fontWeight: "700",
+  },
+  reviewsCloseBtn: {
+    marginTop: 16,
+    backgroundColor: "#0F172A",
+    borderRadius: 14,
+    paddingVertical: 12,
+    alignItems: "center",
+  },
+  reviewsCloseBtnText: {
     color: "#FFFFFF",
     fontWeight: "900",
   },

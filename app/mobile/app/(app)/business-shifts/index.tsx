@@ -1,7 +1,8 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  FlatList,
   Modal,
   Pressable,
   RefreshControl,
@@ -22,11 +23,19 @@ import type {
 } from "@shiftmarketplace/shared";
 import {
   acceptApplication,
+  confirmApplicationAcceptance,
   getApplicationsForBusiness,
   rejectApplication,
 } from "../../../api/applications";
-import { rateWorkerForShift, getRatingsForShifts } from "../../../api/ratings";
-import { completeShift, getShifts } from "../../../api/shifts";
+import {
+  rateWorkerForShift,
+  getRatingsForShifts,
+  getWorkerRatingsForWorker,
+} from "../../../api/ratings";
+import {
+  completeShift,
+  getShifts,
+} from "../../../api/shifts";
 import { auth } from "../../../lib/firebase";
 import { getUserProfile } from "../../../lib/profile";
 import { useRouter } from "expo-router";
@@ -128,6 +137,14 @@ export default function BusinessShiftsScreen() {
   const [workerProfilesById, setWorkerProfilesById] = useState<
     Record<string, UserProfile | null>
   >({});
+  const [workerRatingsById, setWorkerRatingsById] = useState<
+    Record<string, ShiftRating[] | null>
+  >({});
+  const [workerRatingsLoading, setWorkerRatingsLoading] = useState(false);
+  const [workerRatingsError, setWorkerRatingsError] = useState<string | null>(
+    null,
+  );
+  const isBusiness = profile?.role === "business";
 
   const { initPaymentSheet, presentPaymentSheet } = useStripe();
 
@@ -185,6 +202,12 @@ export default function BusinessShiftsScreen() {
       void load(true);
     }, [load]),
   );
+
+  useEffect(() => {
+    if (!loading && profile && !isBusiness) {
+      router.replace("/(app)/home");
+    }
+  }, [isBusiness, loading, profile, router]);
 
   const onRefresh = () => {
     setRefreshing(true);
@@ -268,14 +291,23 @@ export default function BusinessShiftsScreen() {
           if (present.error) {
             Alert.alert(
               "Payment not completed",
-              present.error.message ?? "Payment was cancelled or failed.",
+              present.error.message ??
+                "Payment was cancelled or failed. You can accept again later or reject this application.",
             );
+            await load(false);
             return;
           }
 
+          if (data.paymentIntentId) {
+            await confirmApplicationAcceptance({
+              applicationId,
+              paymentIntentId: data.paymentIntentId,
+            });
+          }
+
           Alert.alert(
-            "Payment authorized",
-            `€${(data.amountCents / 100).toFixed(
+            "Accepted",
+            `Worker accepted. €${(data.amountCents / 100).toFixed(
               2,
             )} will be captured when you mark the shift as completed.`,
           );
@@ -335,27 +367,56 @@ export default function BusinessShiftsScreen() {
     [load],
   );
 
-  const openWorkerProfile = useCallback(async (application: ShiftApplication) => {
-    setWorkerProfileModalApp(application);
-    setWorkerProfileError(null);
+  const openWorkerProfile = useCallback(
+    async (application: ShiftApplication) => {
+      setWorkerProfileModalApp(application);
+      setWorkerProfileError(null);
+      setWorkerRatingsError(null);
 
-    if (workerProfilesById[application.workerId] !== undefined) {
-      return;
-    }
+      const workerId = application.workerId;
+      const hasProfile = workerProfilesById[workerId] !== undefined;
+      const hasRatings = workerRatingsById[workerId] !== undefined;
 
-    setWorkerProfileLoading(true);
-    try {
-      const profileData = await getUserProfile(application.workerId);
-      setWorkerProfilesById((prev) => ({
-        ...prev,
-        [application.workerId]: profileData,
-      }));
-    } catch {
-      setWorkerProfileError("Unable to load the worker profile.");
-    } finally {
-      setWorkerProfileLoading(false);
-    }
-  }, [workerProfilesById]);
+      if (hasProfile && hasRatings) {
+        return;
+      }
+
+      setWorkerProfileLoading(true);
+      setWorkerRatingsLoading(true);
+      try {
+        if (!hasProfile) {
+          const profileData = await getUserProfile(workerId);
+          setWorkerProfilesById((prev) => ({
+            ...prev,
+            [workerId]: profileData,
+          }));
+        }
+
+        if (!hasRatings) {
+          const ratings = await getWorkerRatingsForWorker(workerId);
+          setWorkerRatingsById((prev) => ({
+            ...prev,
+            [workerId]: ratings,
+          }));
+        }
+      } catch (err: unknown) {
+        if (!hasProfile) {
+          setWorkerProfileError(
+            getCallableErrorMessage(err, "Unable to load the worker profile."),
+          );
+        }
+        if (!hasRatings) {
+          setWorkerRatingsError(
+            getCallableErrorMessage(err, "Unable to load worker reviews."),
+          );
+        }
+      } finally {
+        setWorkerProfileLoading(false);
+        setWorkerRatingsLoading(false);
+      }
+    },
+    [workerProfilesById, workerRatingsById],
+  );
 
   const closeWorkerProfile = useCallback(() => {
     setWorkerProfileModalApp(null);
@@ -394,30 +455,23 @@ export default function BusinessShiftsScreen() {
     }
   }, [ratingModalShift, ratingStars, ratingComment, closeRateModal, load]);
 
-  if (profile?.role !== "business") {
-    return (
-      <SafeAreaView style={styles.safe}>
-        <View style={styles.center}>
-          <Text style={styles.errorText}>
-            Only business accounts can view this page.
-          </Text>
-          <Pressable
-            style={styles.primaryButton}
-            onPress={() => router.replace("/(app)/home")}
-          >
-            <Text style={styles.primaryButtonText}>Back to dashboard</Text>
-          </Pressable>
-        </View>
-      </SafeAreaView>
-    );
-  }
-
   if (loading) {
     return (
       <SafeAreaView style={styles.safe}>
         <View style={styles.center}>
           <ActivityIndicator size="large" color={BLUE} />
           <Text style={styles.loadingText}>Loading shifts…</Text>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (!isBusiness) {
+    return (
+      <SafeAreaView style={styles.safe}>
+        <View style={styles.center}>
+          <ActivityIndicator size="large" color={BLUE} />
+          <Text style={styles.loadingText}>Redirecting…</Text>
         </View>
       </SafeAreaView>
     );
@@ -470,6 +524,27 @@ export default function BusinessShiftsScreen() {
   const selectedWorkerProfile = workerProfileModalApp
     ? workerProfilesById[workerProfileModalApp.workerId] ?? null
     : null;
+  const selectedWorkerRatings =
+    workerProfileModalApp &&
+    workerRatingsById[workerProfileModalApp.workerId] !== undefined
+      ? workerRatingsById[workerProfileModalApp.workerId] ?? []
+      : [];
+
+  const workerRatingStats =
+    selectedWorkerRatings.length > 0
+      ? (() => {
+          const total = selectedWorkerRatings.reduce(
+            (sum, r) => sum + (r.rating ?? 0),
+            0,
+          );
+          const avg = total / selectedWorkerRatings.length;
+          if (!Number.isFinite(avg)) return null;
+          return {
+            average: avg,
+            count: selectedWorkerRatings.length,
+          };
+        })()
+      : null;
 
   return (
     <SafeAreaView style={styles.safe} edges={["top"]}>
@@ -1106,6 +1181,65 @@ export default function BusinessShiftsScreen() {
               )}
             </View>
 
+            <View style={styles.profileSection}>
+              <Text style={styles.profileSectionTitle}>Reviews</Text>
+
+              {workerRatingsLoading ? (
+                <View style={styles.profileLoadingState}>
+                  <ActivityIndicator size="small" color={BLUE} />
+                  <Text style={styles.profileLoadingText}>
+                    Loading reviews...
+                  </Text>
+                </View>
+              ) : workerRatingsError ? (
+                <Text style={styles.profileError}>{workerRatingsError}</Text>
+              ) : workerRatingStats ? (
+                <>
+                  <Text style={styles.profileBody}>
+                    {workerRatingStats.average.toFixed(1)} / 5 ·{" "}
+                    {workerRatingStats.count} review
+                    {workerRatingStats.count > 1 ? "s" : ""}
+                  </Text>
+                  <View style={styles.reviewsCard}>
+                  <FlatList
+                    data={selectedWorkerRatings}
+                    keyExtractor={(item) => item.id}
+                    style={styles.reviewsList}
+                    contentContainerStyle={styles.reviewsListContent}
+                    nestedScrollEnabled
+                    showsVerticalScrollIndicator
+                    initialNumToRender={6}
+                    windowSize={5}
+                    renderItem={({ item }) => (
+                      <View style={styles.reviewRow}>
+                        <View style={styles.reviewStarsRow}>
+                          {[1, 2, 3, 4, 5].map((n) => (
+                            <Ionicons
+                              key={n}
+                              name={item.rating >= n ? "star" : "star-outline"}
+                              size={14}
+                              color={BLUE}
+                            />
+                          ))}
+                          <Text style={styles.reviewScoreText}>
+                            {item.rating}/5
+                          </Text>
+                        </View>
+                        {item.comment ? (
+                          <Text style={styles.reviewCommentText}>
+                            {item.comment}
+                          </Text>
+                        ) : null}
+                      </View>
+                    )}
+                  />
+                  </View>
+                </>
+              ) : (
+                <Text style={styles.profileBody}>No reviews yet.</Text>
+              )}
+            </View>
+
             <Pressable
               style={styles.profileCloseBtn}
               onPress={closeWorkerProfile}
@@ -1571,6 +1705,43 @@ const styles = StyleSheet.create({
     color: "#475569",
     fontWeight: "700",
     lineHeight: 20,
+  },
+  reviewsCard: {
+    marginTop: 8,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    backgroundColor: "#F8FAFC",
+    borderRadius: 14,
+    padding: 12,
+  },
+  reviewsList: {
+    marginTop: 10,
+    maxHeight: 190,
+  },
+  reviewsListContent: {
+    paddingBottom: 2,
+  },
+  reviewRow: {
+    paddingBottom: 10,
+    marginBottom: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: "#E2E8F0",
+  },
+  reviewStarsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  reviewScoreText: {
+    marginLeft: 4,
+    color: BLUE,
+    fontWeight: "800",
+  },
+  reviewCommentText: {
+    marginTop: 4,
+    color: "#475569",
+    fontWeight: "700",
+    lineHeight: 18,
   },
   skillsWrap: {
     flexDirection: "row",
