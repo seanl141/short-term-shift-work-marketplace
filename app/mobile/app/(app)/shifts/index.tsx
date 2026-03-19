@@ -377,7 +377,9 @@ export default function ShiftsScreen() {
             {item.title}
           </Text>
 
-          <Text style={styles.chip}>{statusLabel[item.status] ?? item.status}</Text>
+          <Text style={styles.chip}>
+            {statusLabel[item.status] ?? item.status}
+          </Text>
         </View>
 
         <Text style={styles.meta} numberOfLines={1}>
@@ -404,8 +406,7 @@ export default function ShiftsScreen() {
             const appStatus = applicationStatusByShiftId[item.id];
             const hasApplied = appStatus != null;
             const isRejected = appStatus === "rejected";
-            const buttonDisabled =
-              applyingShiftId === item.id || hasApplied;
+            const buttonDisabled = applyingShiftId === item.id || hasApplied;
             const label =
               applyingShiftId === item.id
                 ? "Applying..."
@@ -428,6 +429,25 @@ export default function ShiftsScreen() {
                   disabled={buttonDisabled}
                 >
                   <Text style={styles.takeButtonText}>{label}</Text>
+                </Pressable>
+
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.moreDetailsButton,
+                    pressed && { opacity: 0.95 },
+                  ]}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/shifts/[id]",
+                      params: { id: item.id },
+                    })
+                  }
+                >
+                  <Ionicons
+                    name="information-circle-outline"
+                    size={18}
+                    color="#0F172A"
+                  />
                 </Pressable>
 
                 <Pressable
@@ -491,7 +511,6 @@ export default function ShiftsScreen() {
             </Text>
           </View>
 
-          {/* NEW: uniform back button (matches the nicer business style) */}
           <Pressable
             onPress={goBack}
             hitSlop={10}
@@ -717,4 +736,14 @@ const styles = StyleSheet.create({
   },
   emptyTitle: { fontSize: 16, fontWeight: "900", color: "#0F172A" },
   emptySub: { marginTop: 6, color: "#64748B", textAlign: "center" },
+  moreDetailsButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+    backgroundColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+  },
 });

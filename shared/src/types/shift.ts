@@ -53,3 +53,18 @@ export interface ShiftApplication {
   createdAt: string;
   reviewedAt?: string | null;
 }
+
+export interface ShiftLocationCoords {
+  latitude: number;
+  longitude: number;
+}
+
+export interface ShiftDetails {
+  shift: Shift;
+  business: {
+    name: string;
+    description: string | null;
+    address: string | null;
+    location: ShiftLocationCoords | null;
+  };
+}
