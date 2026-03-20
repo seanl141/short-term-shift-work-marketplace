@@ -9,6 +9,12 @@ React Native (Expo) app for the short-term shift marketplace. Two roles: **worke
 
 Auth and Firestore are used for users, shifts, applications, and payouts; Stripe is used for payment authorisation (manual capture) and Connect for worker payouts.
 
+### Worker onboarding updates
+
+- Workers are now strongly prompted to upload a CV during onboarding and can replace it later from the worker profile screen.
+- Skills are selected through searchable chips instead of comma-separated text, and detected PDF CV skills are preselected for review before save.
+- Image CV uploads are stored successfully, but automatic OCR is not implemented yet, so PDF uploads currently provide the best skill suggestions.
+
 ## Prerequisites
 
 Make sure you have:

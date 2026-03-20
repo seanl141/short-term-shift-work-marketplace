@@ -47,6 +47,7 @@ Callables (region `europe-west2`) used by the app:
 - **Shifts**: `createShift`, `getShifts`, `getCalendarShifts`
 - **Applications** (worker applies, business accepts/rejects): `createApplication`, `getApplicationsForBusiness`, `getMyApplications`, `acceptApplication`, `rejectApplication`
 - **Completion & payment**: `completeShift` (captures PaymentIntent, creates payout, optionally transfers to worker)
+- **Worker CV parsing**: `processWorkerCv` (reads the worker CV from Storage, parses PDFs, and stores detected skills on the worker profile)
 - **Ratings**: `rateWorkerForShift` (business rates worker for completed shift), `getRatingsForShifts` (business gets ratings for shift IDs)
 - **Connect & payouts**: `createConnectOnboardingLink`, `getConnectAccountStatus`, `getPayoutsForWorker`
 - **Legacy**: `acceptShift` (direct worker accept without application flow)
@@ -119,6 +120,12 @@ Workers **apply** for shifts; businesses **accept** or **reject** applications. 
 
 - **rateWorkerForShift** – Business rates the worker for a completed shift. Caller must be the shift owner; shift must be `completed` with an `assignedWorkerId`. One rating per shift (returns `already-exists` if the shift was already rated). Input: `{ shiftId, rating, comment? }` where `rating` is 1–5; `comment` is optional (trimmed, max 500 chars). Writes to Firestore collection `ratings`.
 - **getRatingsForShifts** – Returns ratings for the given `shiftIds` that belong to the current user’s business. Used by the Business Dashboard to show “Rated X/5” or “Rate worker” per completed shift. Input: `{ shiftIds: string[] }`. Batches queries (Firestore `in` limit 10) when many IDs are passed.
+
+### Worker CV Parsing
+
+- **processWorkerCv** - Worker-only callable that reads `worker-cvs/{uid}/latest-cv` from Firebase Storage, stores CV metadata on the worker document, extracts text from PDFs with `pdf-parse`, and matches likely skills against the shared worker skill dictionary.
+- The callable writes `parsedSkills`, `cvFileName`, `cvContentType`, `cvSizeBytes`, `cvPath`, `cvUrl`, `cvUploadedAt`, `cvProcessedAt`, `cvParsingStatus`, and `cvParsingError` back to the worker user document.
+- Image CV files are accepted for upload and storage, but automatic OCR is not implemented yet, so PDF uploads currently produce the best skill suggestions.
 
 ### Connect & Payouts
 

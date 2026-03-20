@@ -17,7 +17,7 @@ import type {
   Shift,
   ShiftApplicationStatus,
   UserProfile,
-} from "@shiftmarketplace/shared";
+} from "@/lib/shared";
 import { createApplication, getMyApplications } from "../../api/applications";
 import {
   createConnectOnboardingLink,
@@ -173,7 +173,9 @@ export default function HomeScreen() {
     setConnectLoading(true);
     try {
       const { url } = await createConnectOnboardingLink();
-      await WebBrowser.openBrowserAsync(url, { presentationStyle: 1 });
+      await WebBrowser.openBrowserAsync(url, {
+        presentationStyle: WebBrowser.WebBrowserPresentationStyle.FULL_SCREEN,
+      });
       await loadDashboard(true);
     } catch (err: unknown) {
       const msg =
@@ -205,7 +207,9 @@ export default function HomeScreen() {
         uid,
       )}`;
 
-      await WebBrowser.openBrowserAsync(url, { presentationStyle: 1 });
+      await WebBrowser.openBrowserAsync(url, {
+        presentationStyle: WebBrowser.WebBrowserPresentationStyle.FULL_SCREEN,
+      });
       await loadDashboard(true);
     } catch {
       Alert.alert("Error", "Unable to connect Google Calendar.");

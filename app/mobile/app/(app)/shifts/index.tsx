@@ -18,7 +18,7 @@ import type {
   Shift,
   ShiftApplicationStatus,
   UserProfile,
-} from "@shiftmarketplace/shared";
+} from "@/lib/shared";
 import {
   createApplication,
   getMyApplications,

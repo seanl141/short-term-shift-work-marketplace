@@ -153,6 +153,13 @@ Legacy Notes:
 
 ## App Flows (Overview)
 
+### Worker CV And Skill Suggestions
+
+- Workers are now strongly prompted to upload a CV during onboarding and can replace it later from the worker profile screen.
+- The worker UI no longer uses comma-separated skill text. Skills are selected through searchable chips, and custom skills can only be added when they are not already in the predefined list.
+- After upload, the app calls `processWorkerCv`, stores CV metadata on the worker profile, parses PDFs for text, and preselects any detected skills so the worker can review them before saving.
+- PDF CVs are the primary supported parsing path. Image CV uploads are accepted and stored, but OCR is not implemented yet.
+
 ### Worker
 
 - **Onboarding**: Choose role “worker”, optionally add **experience summary** and **skills** (comma-separated). Used when applying for shifts.
@@ -178,6 +185,14 @@ Legacy Notes:
 3. **Cancel / no-show**: Not implemented (would cancel the PaymentIntent to release the hold).
 
 ## Shared Type Format Updates
+
+Additional worker profile fields now include:
+
+- `parsedSkills`: skills detected from the uploaded CV before final user review
+- `cvFileName`, `cvContentType`, `cvSizeBytes`: stored file metadata
+- `cvPath`, `cvUrl`: Firebase Storage location details for the uploaded CV
+- `cvUploadedAt`, `cvProcessedAt`: upload and parse timestamps
+- `cvParsingStatus`, `cvParsingError`: parsing lifecycle state and any parse failure details
 
 Source of truth: `shared/src/types/user.ts`, `shared/src/types/shift.ts`, and `shared/src/types/rating.ts`.
 
@@ -347,6 +362,15 @@ Output (Response):
     }
 }
 ```
+
+## CV Upload Implementation Notes
+
+- Mobile dependency added: `expo-document-picker`
+- Functions dependency added: `pdf-parse`
+- CV files are stored at `worker-cvs/{uid}/latest-cv` in Firebase Storage.
+- Storage rules only allow the authenticated worker to read or replace their own CV file and restrict uploads to supported formats up to 8 MB.
+- Skill extraction uses keyword matching against the shared worker skill catalog in `shared/src/workerSkills.ts`.
+- Limitation: image CV files are saved successfully, but automatic OCR for images is not implemented yet, so PDF parsing provides the best results today.
 
 ### Get Shifts (Callable)
 

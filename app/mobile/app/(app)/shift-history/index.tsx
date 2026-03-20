@@ -15,7 +15,7 @@ import { useFocusEffect } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import type { Shift, BusinessRating } from "@shiftmarketplace/shared";
+import type { Shift, BusinessRating } from "@/lib/shared";
 import {
   getMyCompletedShifts,
   rateBusinessForShift,

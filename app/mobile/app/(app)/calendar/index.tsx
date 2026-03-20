@@ -11,7 +11,7 @@ import {
 import { useFocusEffect } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Calendar } from "react-native-calendars";
-import type { Shift } from "@shiftmarketplace/shared";
+import type { Shift } from "@/lib/shared";
 import { getShifts } from "@/api/shifts";
 import { auth } from "@/lib/firebase";
 import { Ionicons } from "@expo/vector-icons";

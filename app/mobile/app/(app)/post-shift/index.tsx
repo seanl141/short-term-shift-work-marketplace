@@ -14,7 +14,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import type { CreateShiftInput } from "@shiftmarketplace/shared";
+import type { CreateShiftInput } from "@/lib/shared";
 import { createShift } from "../../../api/shifts";
 
 const BLUE = "#1D4ED8";

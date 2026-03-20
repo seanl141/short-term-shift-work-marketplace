@@ -340,7 +340,6 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
-    borderWidth: 0,
     backgroundColor: "#F8FAFC",
     borderWidth: 1,
     borderColor: BORDER,

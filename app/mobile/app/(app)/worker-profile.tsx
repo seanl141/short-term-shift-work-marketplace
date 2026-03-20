@@ -14,38 +14,42 @@ import {
 import { useFocusEffect } from "@react-navigation/native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import type { UserProfile } from "@shiftmarketplace/shared";
+import {
+  dedupeWorkerSkills,
+  type UserProfile,
+} from "@/lib/shared";
 import { SafeAreaView } from "react-native-safe-area-context";
+import WorkerProfileFields from "../../components/worker/WorkerProfileFields";
 import { auth } from "../../lib/firebase";
-import { getUserProfile, updateWorkerProfile } from "../../lib/profile";
+import {
+  getUserProfile,
+  updateWorkerProfile,
+} from "../../lib/profile";
+import {
+  emptyWorkerCvState,
+  errorMessageFor,
+  type WorkerCvFormState,
+  workerCvStateFromProfile,
+} from "../../lib/workerProfileForm";
+import { uploadAndProcessWorkerCv } from "../../lib/workerCvFlow";
 
 const BLUE = "#1D4ED8";
 
-const errorMessageFor = (error: unknown) => {
-  if (
-    error &&
-    typeof error === "object" &&
-    "message" in error &&
-    typeof error.message === "string"
-  ) {
-    return error.message;
-  }
-
-  return "Unable to save your profile. Please try again.";
-};
-
-export default function WorkerProfileScreen() {
+function WorkerProfileScreen() {
   const router = useRouter();
   const uid = auth.currentUser?.uid ?? "";
 
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [cvBusy, setCvBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
   const [experienceSummary, setExperienceSummary] = useState("");
-  const [skills, setSkills] = useState("");
+  const [selectedSkills, setSelectedSkills] = useState<string[]>([]);
+  const [parsedSkills, setParsedSkills] = useState<string[]>([]);
+  const [cvState, setCvState] = useState<WorkerCvFormState>(emptyWorkerCvState);
 
   const loadProfile = useCallback(async () => {
     if (!uid) {
@@ -68,7 +72,9 @@ export default function WorkerProfileScreen() {
       setFullName(profileData.fullName ?? auth.currentUser?.displayName ?? "");
       setPhone(profileData.phone ?? "");
       setExperienceSummary(profileData.experienceSummary ?? "");
-      setSkills((profileData.skills ?? []).join(", "));
+      setSelectedSkills(dedupeWorkerSkills(profileData.skills ?? []));
+      setParsedSkills(dedupeWorkerSkills(profileData.parsedSkills ?? []));
+      setCvState(workerCvStateFromProfile(profileData));
     } catch {
       setError("Unable to load your profile right now.");
     } finally {
@@ -82,14 +88,56 @@ export default function WorkerProfileScreen() {
     }, [loadProfile]),
   );
 
+  const handleSelectCv = useCallback(async () => {
+    if (!uid) {
+      router.replace("/(auth)/login");
+      return;
+    }
+
+    setError(null);
+    setCvBusy(true);
+
+    try {
+      const processedCv = await uploadAndProcessWorkerCv(uid, (partialState) => {
+        setCvState((prev) => ({
+          ...prev,
+          ...partialState,
+        }));
+      });
+
+      if (!processedCv) {
+        return;
+      }
+
+      setParsedSkills(processedCv.parsedSkills);
+      setSelectedSkills((prev) =>
+        dedupeWorkerSkills([...prev, ...processedCv.parsedSkills]),
+      );
+      setCvState(processedCv.cvState);
+    } catch (cvError) {
+      const message = errorMessageFor(
+        cvError,
+        "Unable to upload your CV right now. Please try again.",
+      );
+      setCvState((prev) => ({
+        ...prev,
+        cvParsingStatus:
+          prev.cvParsingStatus === "processing" || prev.cvParsingStatus === "uploaded"
+            ? "failed"
+            : prev.cvParsingStatus,
+        cvParsingError: message,
+        cvStatusMessage: message,
+      }));
+      setError(message);
+    } finally {
+      setCvBusy(false);
+    }
+  }, [router, uid]);
+
   const handleSave = async () => {
     const trimmedName = fullName.trim();
     const trimmedPhone = phone.trim();
     const trimmedSummary = experienceSummary.trim();
-    const parsedSkills = skills
-      .split(",")
-      .map((skill) => skill.trim())
-      .filter(Boolean);
 
     if (!trimmedName || !trimmedPhone) {
       setError("Please complete your full name and phone number.");
@@ -109,24 +157,49 @@ export default function WorkerProfileScreen() {
         fullName: trimmedName,
         phone: trimmedPhone,
         experienceSummary: trimmedSummary,
-        skills: parsedSkills,
+        skills: selectedSkills,
+        parsedSkills,
+        cvFileName: cvState.cvFileName,
+        cvContentType: cvState.cvContentType,
+        cvSizeBytes: cvState.cvSizeBytes,
+        cvPath: cvState.cvPath,
+        cvUrl: cvState.cvUrl,
+        cvUploadedAt: cvState.cvUploadedAt,
+        cvProcessedAt: cvState.cvProcessedAt,
+        cvParsingStatus: cvState.cvParsingStatus,
+        cvParsingError: cvState.cvParsingError,
       });
 
-      setProfile((prev) =>
-        prev
-          ? {
-              ...prev,
-              fullName: trimmedName,
-              phone: trimmedPhone,
-              experienceSummary: trimmedSummary,
-              skills: parsedSkills,
-            }
-          : prev,
-      );
+      const nextProfile: UserProfile | null = profile
+        ? {
+            ...profile,
+            fullName: trimmedName,
+            phone: trimmedPhone,
+            experienceSummary: trimmedSummary,
+            skills: selectedSkills,
+            parsedSkills,
+            cvFileName: cvState.cvFileName,
+            cvContentType: cvState.cvContentType,
+            cvSizeBytes: cvState.cvSizeBytes,
+            cvPath: cvState.cvPath,
+            cvUrl: cvState.cvUrl,
+            cvUploadedAt: cvState.cvUploadedAt,
+            cvProcessedAt: cvState.cvProcessedAt,
+            cvParsingStatus: cvState.cvParsingStatus,
+            cvParsingError: cvState.cvParsingError,
+          }
+        : profile;
+
+      setProfile(nextProfile);
+      setCvState((prev) => ({
+        ...prev,
+        cvStatusMessage:
+          prev.cvStatusMessage ?? "Your worker profile has been saved.",
+      }));
 
       Alert.alert("Profile updated", "Your worker profile has been saved.");
     } catch (saveError) {
-      setError(errorMessageFor(saveError));
+      setError(errorMessageFor(saveError, "Unable to save your profile."));
     } finally {
       setSaving(false);
     }
@@ -167,7 +240,8 @@ export default function WorkerProfileScreen() {
           <View style={styles.card}>
             <Text style={styles.title}>Worker Profile</Text>
             <Text style={styles.subtitle}>
-              Update the details businesses see when reviewing your profile.
+              Keep your details current so businesses can review your profile,
+              skills, and CV before shortlisting you.
             </Text>
 
             <Text style={styles.label}>Full name</Text>
@@ -200,30 +274,20 @@ export default function WorkerProfileScreen() {
               selectionColor={BLUE}
             />
 
-            <Text style={styles.label}>Experience summary</Text>
-            <TextInput
-              style={[styles.input, styles.textArea]}
-              value={experienceSummary}
-              onChangeText={setExperienceSummary}
-              placeholder="Tell businesses about your experience"
-              placeholderTextColor="#94A3B8"
-              multiline
-              numberOfLines={4}
-              cursorColor={BLUE}
-              selectionColor={BLUE}
-            />
-
-            <Text style={styles.label}>Skills</Text>
-            <TextInput
-              style={[styles.input, styles.textArea]}
-              value={skills}
-              onChangeText={setSkills}
-              placeholder="Comma-separated, e.g. Barista, Customer service"
-              placeholderTextColor="#94A3B8"
-              multiline
-              numberOfLines={3}
-              cursorColor={BLUE}
-              selectionColor={BLUE}
+            <WorkerProfileFields
+              experienceSummary={experienceSummary}
+              onExperienceSummaryChange={setExperienceSummary}
+              selectedSkills={selectedSkills}
+              onSelectedSkillsChange={setSelectedSkills}
+              parsedSkills={parsedSkills}
+              cvFileName={cvState.cvFileName}
+              cvContentType={cvState.cvContentType}
+              cvSizeBytes={cvState.cvSizeBytes}
+              cvParsingStatus={cvState.cvParsingStatus}
+              cvParsingError={cvState.cvParsingError}
+              cvStatusMessage={cvState.cvStatusMessage}
+              cvBusy={cvBusy}
+              onSelectCv={handleSelectCv}
             />
 
             {error ? <Text style={styles.error}>{error}</Text> : null}
@@ -289,6 +353,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.08,
     shadowRadius: 18,
     elevation: 4,
+    gap: 14,
   },
   title: {
     fontSize: 26,
@@ -296,14 +361,12 @@ const styles = StyleSheet.create({
     color: "#0F172A",
   },
   subtitle: {
-    marginTop: 6,
-    marginBottom: 18,
+    marginTop: -8,
     color: "#475569",
     fontSize: 14,
     lineHeight: 20,
   },
   label: {
-    marginBottom: 8,
     color: "#334155",
     fontWeight: "800",
     fontSize: 13,
@@ -314,13 +377,8 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     paddingHorizontal: 14,
     paddingVertical: 12,
-    marginBottom: 14,
     backgroundColor: "#F8FAFC",
     color: "#0F172A",
-  },
-  textArea: {
-    minHeight: 96,
-    textAlignVertical: "top",
   },
   readOnlyField: {
     borderWidth: 1,
@@ -328,7 +386,6 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     paddingHorizontal: 14,
     paddingVertical: 14,
-    marginBottom: 14,
     backgroundColor: "#F8FAFC",
   },
   readOnlyText: {
@@ -338,10 +395,9 @@ const styles = StyleSheet.create({
   error: {
     color: "#DC2626",
     fontWeight: "700",
-    marginBottom: 12,
   },
   saveButton: {
-    marginTop: 6,
+    marginTop: 2,
     backgroundColor: BLUE,
     borderRadius: 14,
     paddingVertical: 14,
@@ -353,3 +409,5 @@ const styles = StyleSheet.create({
     fontSize: 16,
   },
 });
+
+export default WorkerProfileScreen;

@@ -1,5 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import type { UserRole } from "@shiftmarketplace/shared";
+import type { UserRole } from "@/lib/shared";
 
 const KEY = "onboarding:intentRole";
 

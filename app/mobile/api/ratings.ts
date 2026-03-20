@@ -6,7 +6,7 @@ import type {
   RateWorkerForShiftInput,
   BusinessRating,
   RateBusinessForShiftInput,
-} from "@shiftmarketplace/shared";
+} from "@/lib/shared";
 
 export async function rateWorkerForShift(payload: RateWorkerForShiftInput) {
   const fn = httpsCallable<
