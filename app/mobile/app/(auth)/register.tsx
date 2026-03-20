@@ -215,7 +215,6 @@ export default function RegisterScreen() {
             onChangeText={(value) => updateField("email", value)}
           />
 
-          <Text style={styles.label}>Phone number</Text>
           <View style={styles.phoneRow}>
             <Pressable
               style={({ pressed }) => [
