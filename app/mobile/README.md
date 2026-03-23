@@ -22,8 +22,7 @@ Make sure you have:
 ### Frontend Setup
 
 1. Populate `app/mobile/.env` with the following:
-
-   ```
+  ```
    EXPO_PUBLIC_FIREBASE_API_KEY=REMOVED_FIREBASE_KEY
    EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=shiftmarketplace-7a085.firebaseapp.com
    EXPO_PUBLIC_FIREBASE_PROJECT_ID=shiftmarketplace-7a085
@@ -35,43 +34,34 @@ Make sure you have:
 
    EXPO_PUBLIC_USE_EMULATORS=false
    EXPO_PUBLIC_EMULATOR_HOST=10.0.2.2
-   ```
-
+  ```
 2. Install dependencies
-
-   ```
+  ```
    cd shared
    npm install
    cd ../functions
    npm install
    cd ../app/mobile
    npm install
-   ```
-
+  ```
 3. Build shared types & cloud functions (from repo root)
-
-   ```
+  ```
    cd ..
    npm run shared:build
    npm run functions:build
-   ```
-
+  ```
 4. Build local development client
-
-   ```
-   cd app/mobile
+  ```
+   cd mobile
    npx expo run:android
-   ```
-
+  ```
 5. Install APK on emulator/device (should occur automatically if Emulator is running before executing npx expo run:android)
-
-   ```
+  ```
    adb install <downloaded-apk>
-   ```
-
+  ```
 6. Start Metro bundler
-   ```
+  ```
    npx expo start --dev-client
-   ```
+  ```
 
 App should now load successfully.

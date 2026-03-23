@@ -2,17 +2,19 @@ import { useCallback, useState, useRef } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Linking,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  UIManager,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useFocusEffect } from "@react-navigation/native";
 import { Ionicons } from "@expo/vector-icons";
-import MapView, { Marker, Callout } from "react-native-maps";
+import MapView, { Marker } from "react-native-maps";
 
 import { getShiftDetails } from "../../../api/shiftDetails";
 import {
@@ -73,6 +75,14 @@ const getCallableErrorMessage = (error: unknown, fallback: string): string => {
 
   return fallback;
 };
+
+function isNativeMapViewAvailable(): boolean {
+  try {
+    return Boolean(UIManager.getViewManagerConfig?.("AIRMap"));
+  } catch {
+    return false;
+  }
+}
 
 export default function ShiftDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -193,6 +203,7 @@ export default function ShiftDetailScreen() {
 
   const { shift, business } = details;
   const coords = business.location;
+  const canRenderNativeMap = isNativeMapViewAvailable();
   const hasApplied = applicationStatus != null;
   const isRejected = applicationStatus === "rejected";
   const isOwnShift = shift.businessId === userId;
@@ -387,7 +398,7 @@ export default function ShiftDetailScreen() {
         </View>
 
         {/* Map */}
-        {coords ? (
+        {coords && canRenderNativeMap ? (
           <View style={styles.card}>
             <Text style={styles.cardLabel}>Location</Text>
             <View style={styles.mapContainer}>
@@ -418,6 +429,24 @@ export default function ShiftDetailScreen() {
               </MapView>
             </View>
             <Text style={styles.locationText}>{shift.location}</Text>
+          </View>
+        ) : coords ? (
+          <View style={styles.card}>
+            <Text style={styles.cardLabel}>Location</Text>
+            <Text style={styles.cardValueLight}>{shift.location}</Text>
+            <Pressable
+              style={({ pressed }) => [
+                styles.openMapButton,
+                pressed && { opacity: 0.92 },
+              ]}
+              onPress={() => {
+                const url = `https://www.google.com/maps/search/?api=1&query=${coords.latitude},${coords.longitude}`;
+                void Linking.openURL(url);
+              }}
+            >
+              <Ionicons name="navigate-outline" size={14} color={BLUE} />
+              <Text style={styles.openMapButtonText}>Open in Maps</Text>
+            </Pressable>
           </View>
         ) : (
           <View style={styles.card}>
@@ -686,6 +715,24 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: "#475569",
     marginTop: 4,
+  },
+  openMapButton: {
+    marginTop: 10,
+    alignSelf: "flex-start",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    borderWidth: 1,
+    borderColor: "#DBEAFE",
+    backgroundColor: "#EFF6FF",
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+  },
+  openMapButtonText: {
+    color: BLUE,
+    fontWeight: "900",
+    fontSize: 12,
   },
 
   // Rate

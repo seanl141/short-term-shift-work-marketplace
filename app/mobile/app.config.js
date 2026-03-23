@@ -1,4 +1,7 @@
-require("dotenv").config();
+const path = require("path");
+
+// Always load app/mobile/.env (Gradle/Expo may run this file with cwd != app/mobile)
+require("dotenv").config({ path: path.resolve(__dirname, ".env") });
 
 module.exports = {
     expo: {
