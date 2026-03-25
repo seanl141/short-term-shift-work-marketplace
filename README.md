@@ -51,8 +51,7 @@ App should now open and load successfully.
 ### Building frontend client from source
 
 1. Populate `app/mobile/.env` with the following:
-
-   ```
+  ```
    EXPO_PUBLIC_FIREBASE_API_KEY=REMOVED_FIREBASE_KEY
    EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=shiftmarketplace-7a085.firebaseapp.com
    EXPO_PUBLIC_FIREBASE_PROJECT_ID=shiftmarketplace-7a085
@@ -66,44 +65,35 @@ App should now open and load successfully.
    EXPO_PUBLIC_EMULATOR_HOST=10.0.2.2
 
    GOOGLE_MAPS_API_KEY=REMOVED_GOOGLE_MAPS_KEY
-   ```
-
+  ```
 2. Install dependencies
-
-   ```
+  ```
    cd shared
    npm install
    cd ../functions
    npm install
    cd ../app/mobile
    npm install
-   ```
-
+  ```
 3. Build shared types & cloud functions (from repo root)
-
-   ```
+  ```
    cd ..
    npm run shared:build
    npm run functions:build
-   ```
-
+  ```
 4. Build local development client
-
-   ```
-   cd app/mobile
+  ```
+   cd mobile
    npx expo run:android
-   ```
-
+  ```
 5. Install APK on emulator/device (should occur automatically if Emulator is running before executing npx expo run:android)
-
-   ```
+  ```
    adb install <downloaded-apk>
-   ```
-
+  ```
 6. Start Metro bundler
-   ```
+  ```
    npx expo start --dev-client
-   ```
+  ```
 
 App should now load successfully.
 
@@ -161,7 +151,7 @@ Legacy Notes:
 
 - **Onboarding**: Choose role “worker”, optionally add **experience summary** and **skills** (comma-separated). Used when applying for shifts.
 - **Browse shifts**: Open shifts list; **Apply for shift** creates an application (no direct “take”); already-applied shifts show “Applied”.
-- **Calendar**: Shows only _your_ accepted shifts per day; card shows title, business, location, start–end time, rate.
+- **Calendar**: Shows only *your* accepted shifts per day; card shows title, business, location, start–end time, rate.
 - **Receive payouts**: **Set up payment account** opens Stripe Connect onboarding. Status is only “Payment account connected” after Stripe reports `details_submitted`; the setup card is hidden once verified.
 - **Recent earnings**: Home shows payouts (shift title, amount, Paid/Pending) from completed shifts.
 
@@ -290,6 +280,7 @@ interface CreateShiftInput {
 
 ### Main Cloud Functions (Callable, region europe-west2)
 
+
 | Function                      | Purpose                                                                          |
 | ----------------------------- | -------------------------------------------------------------------------------- |
 | `createShift`                 | Business posts a new shift                                                       |
@@ -307,6 +298,7 @@ interface CreateShiftInput {
 | `getPayoutsForWorker`         | Worker gets their payout history                                                 |
 | `acceptShift`                 | (Legacy) Worker directly accepts a shift without application flow                |
 | `geocode`                     | Geocoding helper                                                                 |
+
 
 ## More Docs
 
@@ -438,3 +430,4 @@ Output (Response):
     }
 }
 ```
+

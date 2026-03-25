@@ -30,6 +30,7 @@ export { googleOAuthCallback } from "./google/googleOAuthCallback";
 export { rateWorkerForShift } from "./ratings/rateWorkerForShift";
 export { getRatingsForShifts } from "./ratings/getRatingsForShifts";
 export { getMyCompletedShifts } from "./shifts/getMyCompletedShifts";
+export { getShiftsByIds } from "./shifts/getShiftsByIds";
 export { rateBusinessForShift } from "./ratings/rateBusinessForShift";
 export { getBusinessRatingsForShifts } from "./ratings/getBusinessRatingsForShifts";
 export { getBusinessRatingsForBusiness } from "./ratings/getBusinessRatingsForBusiness";

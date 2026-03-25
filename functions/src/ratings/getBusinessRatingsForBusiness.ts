@@ -15,6 +15,13 @@ export const getBusinessRatingsForBusiness = onCall(async (request) => {
       ? businessId.trim()
       : request.auth.uid;
 
+  if (targetBusinessId !== request.auth.uid) {
+    throw new HttpsError(
+      "permission-denied",
+      "You can only view your own received ratings.",
+    );
+  }
+
   const db = getFirestore();
 
   const safeLimit =

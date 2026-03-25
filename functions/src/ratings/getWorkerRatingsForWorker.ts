@@ -14,6 +14,13 @@ export const getWorkerRatingsForWorker = onCall(async (request) => {
     throw new HttpsError("invalid-argument", "workerId is required.");
   }
 
+  if (workerId !== request.auth.uid) {
+    throw new HttpsError(
+      "permission-denied",
+      "You can only view your own received ratings.",
+    );
+  }
+
   const db = getFirestore();
 
   const safeLimit =

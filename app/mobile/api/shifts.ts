@@ -52,3 +52,12 @@ export async function getShiftPaymentClientSecret(payload: { shiftId: string }) 
   const res = await fn(payload);
   return res.data;
 }
+
+export async function getShiftsByIds(shiftIds: string[]) {
+  const fn = httpsCallable<{ shiftIds: string[] }, { shifts: Shift[] }>(
+    functions,
+    "getShiftsByIds",
+  );
+  const res = await fn({ shiftIds });
+  return res.data.shifts;
+}

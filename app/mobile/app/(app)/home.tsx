@@ -434,6 +434,22 @@ export default function HomeScreen() {
                 <Text style={styles.primaryButtonText}>Browse all shifts</Text>
               </Pressable>
 
+              <Pressable
+                style={({ pressed }) => [
+                  styles.secondaryButton,
+                  styles.profileButton,
+                  pressed && { opacity: 0.95 },
+                ]}
+                onPress={() => router.push("/(app)/worker-profile")}
+              >
+                <Ionicons
+                  name="person-circle-outline"
+                  size={20}
+                  color="#0F172A"
+                />
+                <Text style={styles.secondaryButtonText}>Worker Profile</Text>
+              </Pressable>
+
               {/* ── Navigation row: Calendar + Shift History ── */}
               <View style={styles.navRow}>
                 <Pressable
@@ -481,17 +497,12 @@ export default function HomeScreen() {
               <Pressable
                 style={({ pressed }) => [
                   styles.secondaryButton,
-                  styles.profileButton,
                   pressed && { opacity: 0.95 },
                 ]}
-                onPress={() => router.push("/(app)/worker-profile")}
+                onPress={() => router.push("/(app)/received-reviews")}
               >
-                <Ionicons
-                  name="person-circle-outline"
-                  size={20}
-                  color="#0F172A"
-                />
-                <Text style={styles.secondaryButtonText}>Worker Profile</Text>
+                <Ionicons name="star-outline" size={20} color="#0F172A" />
+                <Text style={styles.secondaryButtonText}>Received reviews</Text>
               </Pressable>
 
               {!connectStatus?.detailsSubmitted ? (
@@ -988,6 +999,18 @@ export default function HomeScreen() {
                   {unreadCount > 0 ? <View style={styles.unreadDot} /> : null}
                 </View>
                 <Text style={styles.secondaryButtonText}>Messages</Text>
+              </Pressable>
+
+              <Pressable
+                style={({ pressed }) => [
+                  styles.secondaryButton,
+                  pressed && { opacity: 0.95 },
+                  { marginBottom: 10 },
+                ]}
+                onPress={() => router.push("/(app)/received-reviews")}
+              >
+                <Ionicons name="star-outline" size={20} color="#0F172A" />
+                <Text style={styles.secondaryButtonText}>Received reviews</Text>
               </Pressable>
 
               <Text style={styles.sectionTitle}>Your recent shifts</Text>
