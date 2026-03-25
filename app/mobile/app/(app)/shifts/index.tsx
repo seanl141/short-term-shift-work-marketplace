@@ -35,7 +35,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useUnreadShifts } from "../../../lib/useUnreadShifts";
 
 const BLUE = "#1D4ED8";
-const SORT_OPTIONS = ["Newest", "Rate Low", "Rate High"] as const;
+const SORT_OPTIONS = ["Newest", "Pay ↑", "Pay ↓"] as const;
 
 const statusLabel: Record<string, string> = {
   posted: "Open",
@@ -64,6 +64,76 @@ const formatTime = (iso: string) => {
   });
 };
 
+// "HH:MM" (24h) -> minutes since midnight
+const parseTimeOfDay = (value: string): number | null => {
+  const v = value.trim();
+  if (!v) return null;
+  const m = /^(\d{1,2}):(\d{2})$/.exec(v);
+  if (!m) return null;
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  if (!Number.isFinite(hh) || !Number.isFinite(mm)) return null;
+  if (hh < 0 || hh > 23) return null;
+  if (mm < 0 || mm > 59) return null;
+  return hh * 60 + mm;
+};
+
+const minutesSinceMidnight = (iso: string): number | null => {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.getHours() * 60 + d.getMinutes();
+};
+
+// Turns user input into a friendly HH:MM as they type.
+// Examples: "9" -> "9", "93" -> "93", "930" -> "09:30", "0930" -> "09:30"
+const formatTimeTyping = (input: string): string => {
+  const digits = input.replace(/\D/g, "").slice(0, 4);
+  if (digits.length <= 2) return digits;
+  const hh = digits.slice(0, 2);
+  const mm = digits.slice(2);
+  return `${hh}:${mm}`;
+};
+
+// Normalizes to a strict HH:MM if possible, otherwise returns "" (clears).
+// Accepts "H", "HH", "HMM", "HHMM", "H:MM", "HH:MM".
+const finalizeTime = (input: string): string => {
+  const trimmed = input.trim();
+  if (!trimmed) return "";
+
+  const colonMatch = /^(\d{1,2}):(\d{1,2})$/.exec(trimmed);
+  let hhStr = "";
+  let mmStr = "";
+  if (colonMatch) {
+    hhStr = colonMatch[1];
+    mmStr = colonMatch[2];
+  } else {
+    const digits = trimmed.replace(/\D/g, "").slice(0, 4);
+    if (digits.length === 1) {
+      hhStr = digits;
+      mmStr = "00";
+    } else if (digits.length === 2) {
+      hhStr = digits;
+      mmStr = "00";
+    } else if (digits.length === 3) {
+      hhStr = digits.slice(0, 1);
+      mmStr = digits.slice(1);
+    } else if (digits.length === 4) {
+      hhStr = digits.slice(0, 2);
+      mmStr = digits.slice(2);
+    } else {
+      return "";
+    }
+  }
+
+  const hh = Number(hhStr);
+  const mm = Number(mmStr);
+  if (!Number.isFinite(hh) || !Number.isFinite(mm)) return "";
+  if (hh < 0 || hh > 23) return "";
+  if (mm < 0 || mm > 59) return "";
+  return `${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`;
+};
+
 export default function ShiftsScreen() {
   const userId = auth.currentUser?.uid ?? "";
   const [profile, setProfile] = useState<UserProfile | null>(null);
@@ -78,6 +148,22 @@ export default function ShiftsScreen() {
   const [search, setSearch] = useState("");
   const [activeSort, setActiveSort] =
     useState<(typeof SORT_OPTIONS)[number]>("Newest");
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [minRateText, setMinRateText] = useState("");
+  const [maxRateText, setMaxRateText] = useState("");
+  const [whenFilter, setWhenFilter] = useState<
+    "any" | "today" | "tomorrow" | "this_week"
+  >("any");
+  const [startTimeFromText, setStartTimeFromText] = useState(""); // HH:MM
+  const [startTimeToText, setStartTimeToText] = useState(""); // HH:MM
+  const [minDurationHoursText, setMinDurationHoursText] = useState("");
+  const [maxDurationHoursText, setMaxDurationHoursText] = useState("");
+  const [applicationStatusFilter, setApplicationStatusFilter] = useState<
+    "all" | "open" | "applied" | "rejected"
+  >("all");
+  const [minBusinessRating, setMinBusinessRating] = useState<number | null>(
+    null,
+  ); // null = any
 
   const [businessNameById, setBusinessNameById] = useState<
     Record<string, string>
@@ -337,6 +423,11 @@ export default function ShiftsScreen() {
     const query = search.trim().toLowerCase();
     let result = [...shifts];
 
+    const minRate = Number(minRateText);
+    const maxRate = Number(maxRateText);
+    const hasMin = minRateText.trim().length > 0 && Number.isFinite(minRate);
+    const hasMax = maxRateText.trim().length > 0 && Number.isFinite(maxRate);
+
     if (query) {
       result = result.filter((shift) => {
         const businessName = resolveBusinessName(shift).toLowerCase();
@@ -348,24 +439,200 @@ export default function ShiftsScreen() {
       });
     }
 
+    if (hasMin) {
+      result = result.filter((s) => (s.hourlyRate ?? 0) >= minRate);
+    }
+    if (hasMax) {
+      result = result.filter((s) => (s.hourlyRate ?? 0) <= maxRate);
+    }
+
+    if (whenFilter !== "any") {
+      const now = new Date();
+      const startOfToday = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate(),
+        0,
+        0,
+        0,
+        0,
+      ).getTime();
+      const startOfTomorrow = startOfToday + 24 * 60 * 60 * 1000;
+      const startOfDayAfterTomorrow = startOfTomorrow + 24 * 60 * 60 * 1000;
+      const endOfThisWeek = startOfToday + 7 * 24 * 60 * 60 * 1000;
+
+      const range =
+        whenFilter === "today"
+          ? [startOfToday, startOfTomorrow]
+          : whenFilter === "tomorrow"
+            ? [startOfTomorrow, startOfDayAfterTomorrow]
+            : [startOfToday, endOfThisWeek];
+
+      result = result.filter((s) => {
+        const t = Date.parse(s.startTime);
+        if (Number.isNaN(t)) return false;
+        return t >= range[0] && t < range[1];
+      });
+    }
+
+    // Start time-of-day range (HH:MM)
+    const startFrom = parseTimeOfDay(startTimeFromText);
+    const startTo = parseTimeOfDay(startTimeToText);
+    if (startFrom != null || startTo != null) {
+      result = result.filter((s) => {
+        const mins = minutesSinceMidnight(s.startTime);
+        if (mins == null) return false;
+        if (startFrom != null && mins < startFrom) return false;
+        if (startTo != null && mins > startTo) return false;
+        return true;
+      });
+    }
+
+    // Shift duration range (hours)
+    const minDur = Number(minDurationHoursText);
+    const maxDur = Number(maxDurationHoursText);
+    const hasMinDur =
+      minDurationHoursText.trim().length > 0 && Number.isFinite(minDur);
+    const hasMaxDur =
+      maxDurationHoursText.trim().length > 0 && Number.isFinite(maxDur);
+    if (hasMinDur || hasMaxDur) {
+      result = result.filter((s) => {
+        const a = Date.parse(s.startTime);
+        const b = Date.parse(s.endTime);
+        if (Number.isNaN(a) || Number.isNaN(b) || b <= a) return false;
+        const hours = (b - a) / (1000 * 60 * 60);
+        if (hasMinDur && hours < minDur) return false;
+        if (hasMaxDur && hours > maxDur) return false;
+        return true;
+      });
+    }
+
+    // Application status filter (worker browsing only)
+    if (!isBusiness && applicationStatusFilter !== "all") {
+      result = result.filter((s) => {
+        const appStatus = applicationStatusByShiftId[s.id] ?? null;
+        if (applicationStatusFilter === "open") return appStatus == null;
+        if (applicationStatusFilter === "applied") return appStatus === "pending";
+        return appStatus === "rejected";
+      });
+    }
+
+    // Business rating filter (worker browsing only)
+    if (!isBusiness && minBusinessRating != null) {
+      result = result.filter((s) => {
+        const stats = businessRatingById[s.businessId] ?? null;
+        if (!stats) return false;
+        return (stats.average ?? 0) >= minBusinessRating;
+      });
+    }
+
     if (activeSort === "Newest") {
       result.sort(
         (a, b) =>
           new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
       );
-    } else if (activeSort === "Rate Low") {
+    } else if (activeSort === "Pay ↑") {
       result.sort((a, b) => a.hourlyRate - b.hourlyRate);
     } else {
       result.sort((a, b) => b.hourlyRate - a.hourlyRate);
     }
 
     return result;
-  }, [activeSort, resolveBusinessName, search, shifts]);
+  }, [
+    activeSort,
+    applicationStatusByShiftId,
+    applicationStatusFilter,
+    businessRatingById,
+    isBusiness,
+    maxDurationHoursText,
+    maxRateText,
+    minBusinessRating,
+    minDurationHoursText,
+    minRateText,
+    resolveBusinessName,
+    search,
+    shifts,
+    startTimeFromText,
+    startTimeToText,
+    whenFilter,
+  ]);
 
   const onRefresh = () => {
     setRefreshing(true);
     void loadShifts(false);
   };
+
+  const minRate = Number(minRateText);
+  const maxRate = Number(maxRateText);
+  const hasMinRate =
+    minRateText.trim().length > 0 && Number.isFinite(minRate);
+  const hasMaxRate =
+    maxRateText.trim().length > 0 && Number.isFinite(maxRate);
+
+  const hasActiveFilters =
+    activeSort !== "Newest" ||
+    hasMinRate ||
+    hasMaxRate ||
+    whenFilter !== "any" ||
+    startTimeFromText.trim().length > 0 ||
+    startTimeToText.trim().length > 0 ||
+    minDurationHoursText.trim().length > 0 ||
+    maxDurationHoursText.trim().length > 0 ||
+    (!isBusiness && applicationStatusFilter !== "all") ||
+    (!isBusiness && minBusinessRating != null);
+  const activeFilterSummary = useMemo(() => {
+    const parts: string[] = [];
+    if (hasMinRate || hasMaxRate) {
+      const minLabel = hasMinRate ? String(minRate) : "—";
+      const maxLabel = hasMaxRate ? String(maxRate) : "—";
+      parts.push(`€${minLabel}–€${maxLabel}/hr`);
+    }
+    if (whenFilter === "today") parts.push("Today");
+    if (whenFilter === "tomorrow") parts.push("Tomorrow");
+    if (whenFilter === "this_week") parts.push("This week");
+    if (startTimeFromText.trim() || startTimeToText.trim()) {
+      const a = startTimeFromText.trim() || "—";
+      const b = startTimeToText.trim() || "—";
+      parts.push(`${a}–${b}`);
+    }
+    if (minDurationHoursText.trim() || maxDurationHoursText.trim()) {
+      const a = minDurationHoursText.trim()
+        ? `${minDurationHoursText.trim()}h`
+        : "—";
+      const b = maxDurationHoursText.trim()
+        ? `${maxDurationHoursText.trim()}h`
+        : "—";
+      parts.push(`${a}–${b}`);
+    }
+    if (!isBusiness && applicationStatusFilter !== "all") {
+      const label =
+        applicationStatusFilter === "open"
+          ? "Open"
+          : applicationStatusFilter === "applied"
+            ? "Applied"
+            : "Rejected";
+      parts.push(label);
+    }
+    if (!isBusiness && minBusinessRating != null) {
+      parts.push(`Biz ≥${minBusinessRating.toFixed(1)}★`);
+    }
+    if (activeSort !== "Newest") parts.push(activeSort);
+    return parts.length ? parts.join(" · ") : "All";
+  }, [
+    activeSort,
+    applicationStatusFilter,
+    hasMaxRate,
+    hasMinRate,
+    isBusiness,
+    maxDurationHoursText,
+    maxRate,
+    minBusinessRating,
+    minDurationHoursText,
+    minRate,
+    startTimeFromText,
+    startTimeToText,
+    whenFilter,
+  ]);
 
   const onApplyForShift = async (shiftId: string) => {
     setApplyingShiftId(shiftId);
@@ -617,38 +884,381 @@ export default function ShiftsScreen() {
       </View>
 
       <View style={styles.controls}>
-        <TextInput
-          style={styles.searchInput}
-          placeholder="Search title, location, business"
-          placeholderTextColor="#94A3B8"
-          value={search}
-          onChangeText={setSearch}
-          cursorColor={BLUE}
-          selectionColor={BLUE}
-        />
-
-        <View style={styles.sortRow}>
-          {SORT_OPTIONS.map((option) => (
-            <Pressable
-              key={option}
-              style={[
-                styles.sortChip,
-                activeSort === option && styles.sortChipActive,
-              ]}
-              onPress={() => setActiveSort(option)}
-            >
-              <Text
-                style={[
-                  styles.sortChipText,
-                  activeSort === option && styles.sortChipTextActive,
-                ]}
+        <View style={styles.toolsWrap}>
+          <View style={styles.searchBox}>
+            <Ionicons name="search-outline" size={16} color="#64748B" />
+            <TextInput
+              style={styles.searchInput}
+              placeholder="Search title, location, business"
+              placeholderTextColor="#94A3B8"
+              value={search}
+              onChangeText={setSearch}
+              cursorColor={BLUE}
+              selectionColor={BLUE}
+              returnKeyType="search"
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+            {search ? (
+              <Pressable
+                onPress={() => setSearch("")}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel="Clear search"
               >
-                {option}
-              </Text>
+                <Ionicons name="close-circle" size={16} color="#94A3B8" />
+              </Pressable>
+            ) : null}
+          </View>
+
+          <View style={styles.filtersCard}>
+            <Pressable
+              onPress={() => setFilterOpen(true)}
+              style={({ pressed }) => [
+                styles.filterButton,
+                pressed && { opacity: 0.97 },
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel="Open filters"
+            >
+              <View style={styles.filterIconWrap}>
+                <Ionicons name="options-outline" size={18} color="#0F172A" />
+                {hasActiveFilters ? <View style={styles.activeDot} /> : null}
+              </View>
+
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <View style={styles.filterButtonTopRow}>
+                  <Text style={styles.filterButtonTitle}>Filters</Text>
+                  <View style={styles.filterRightRow}>
+                    {hasActiveFilters ? (
+                      <Pressable
+                        onPress={() => {
+                          setActiveSort("Newest");
+                          setMinRateText("");
+                          setMaxRateText("");
+                          setWhenFilter("any");
+                          setStartTimeFromText("");
+                          setStartTimeToText("");
+                          setMinDurationHoursText("");
+                          setMaxDurationHoursText("");
+                          setApplicationStatusFilter("all");
+                          setMinBusinessRating(null);
+                        }}
+                        hitSlop={10}
+                        style={({ pressed }) => [
+                          styles.clearInline,
+                          pressed && { opacity: 0.8 },
+                        ]}
+                        accessibilityRole="button"
+                        accessibilityLabel="Clear filters"
+                      >
+                        <Text style={styles.clearInlineText}>Clear</Text>
+                      </Pressable>
+                    ) : null}
+
+                    <View style={styles.countBadge}>
+                      <Text style={styles.countBadgeText}>
+                        {filteredShifts.length}/{shifts.length}
+                      </Text>
+                    </View>
+
+                    <Ionicons name="chevron-down" size={18} color="#64748B" />
+                  </View>
+                </View>
+                {hasActiveFilters ? (
+                  <Text style={styles.filterButtonSub} numberOfLines={1}>
+                    {activeFilterSummary}
+                  </Text>
+                ) : null}
+              </View>
             </Pressable>
-          ))}
+          </View>
         </View>
       </View>
+
+      <Modal
+        visible={filterOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setFilterOpen(false)}
+      >
+        <Pressable
+          style={styles.modalOverlay}
+          onPress={() => setFilterOpen(false)}
+          accessibilityLabel="Close filters"
+        >
+          <Pressable style={styles.filterModal} onPress={(e) => e.stopPropagation()}>
+            <View style={styles.modalHeaderRow}>
+              <Text style={styles.filterModalTitle}>Filters</Text>
+              <Pressable
+                onPress={() => setFilterOpen(false)}
+                style={({ pressed }) => [styles.closeBtn, pressed && { opacity: 0.85 }]}
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+              >
+                <Ionicons name="close" size={18} color="#0F172A" />
+              </Pressable>
+            </View>
+
+            <ScrollView
+              style={styles.filterModalScroll}
+              contentContainerStyle={styles.filterModalScrollContent}
+              showsVerticalScrollIndicator={false}
+            >
+              <Text style={styles.sectionLabel}>Sort</Text>
+              <View style={styles.filterChipsWrap}>
+                {SORT_OPTIONS.map((option) => (
+                  <Pressable
+                    key={option}
+                    onPress={() => setActiveSort(option)}
+                    style={({ pressed }) => [
+                      styles.filterChip,
+                      activeSort === option && styles.filterChipActive,
+                      pressed && { opacity: 0.9 },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.filterChipText,
+                        activeSort === option && styles.filterChipTextActive,
+                      ]}
+                    >
+                      {option}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+
+              <View style={styles.modalDivider} />
+
+              <Text style={styles.sectionLabel}>Rate range (€/hr)</Text>
+              <View style={styles.rateRow}>
+                <View style={styles.rateField}>
+                  <Text style={styles.rateLabel}>Min</Text>
+                  <TextInput
+                    value={minRateText}
+                    onChangeText={setMinRateText}
+                    placeholder="e.g. 12"
+                    placeholderTextColor="#94A3B8"
+                    keyboardType="numeric"
+                    style={styles.rateInput}
+                  />
+                </View>
+                <View style={styles.rateField}>
+                  <Text style={styles.rateLabel}>Max</Text>
+                  <TextInput
+                    value={maxRateText}
+                    onChangeText={setMaxRateText}
+                    placeholder="e.g. 20"
+                    placeholderTextColor="#94A3B8"
+                    keyboardType="numeric"
+                    style={styles.rateInput}
+                  />
+                </View>
+              </View>
+
+              <View style={styles.modalDivider} />
+
+              <Text style={styles.sectionLabel}>When</Text>
+              <View style={styles.filterChipsWrap}>
+                {(
+                  [
+                    ["any", "Any"],
+                    ["today", "Today"],
+                    ["tomorrow", "Tomorrow"],
+                    ["this_week", "This week"],
+                  ] as const
+                ).map(([k, label]) => (
+                  <Pressable
+                    key={k}
+                    onPress={() => setWhenFilter(k)}
+                    style={({ pressed }) => [
+                      styles.filterChip,
+                      whenFilter === k && styles.filterChipActive,
+                      pressed && { opacity: 0.9 },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.filterChipText,
+                        whenFilter === k && styles.filterChipTextActive,
+                      ]}
+                    >
+                      {label}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+
+              <View style={styles.modalDivider} />
+
+              <Text style={styles.sectionLabel}>Start time range (HH:MM)</Text>
+              <View style={styles.rateRow}>
+                <View style={styles.rateField}>
+                  <Text style={styles.rateLabel}>From</Text>
+                  <TextInput
+                    value={startTimeFromText}
+                    onChangeText={(t) => setStartTimeFromText(formatTimeTyping(t))}
+                    placeholder="09:00"
+                    placeholderTextColor="#94A3B8"
+                    keyboardType="numbers-and-punctuation"
+                    style={styles.rateInput}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    onBlur={() =>
+                      setStartTimeFromText((prev) => finalizeTime(prev))
+                    }
+                  />
+                </View>
+                <View style={styles.rateField}>
+                  <Text style={styles.rateLabel}>To</Text>
+                  <TextInput
+                    value={startTimeToText}
+                    onChangeText={(t) => setStartTimeToText(formatTimeTyping(t))}
+                    placeholder="17:00"
+                    placeholderTextColor="#94A3B8"
+                    keyboardType="numbers-and-punctuation"
+                    style={styles.rateInput}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    onBlur={() =>
+                      setStartTimeToText((prev) => finalizeTime(prev))
+                    }
+                  />
+                </View>
+              </View>
+
+              <View style={styles.modalDivider} />
+
+              <Text style={styles.sectionLabel}>Shift duration (hours)</Text>
+              <View style={styles.rateRow}>
+                <View style={styles.rateField}>
+                  <Text style={styles.rateLabel}>Min</Text>
+                  <TextInput
+                    value={minDurationHoursText}
+                    onChangeText={setMinDurationHoursText}
+                    placeholder="e.g. 4"
+                    placeholderTextColor="#94A3B8"
+                    keyboardType="numeric"
+                    style={styles.rateInput}
+                  />
+                </View>
+                <View style={styles.rateField}>
+                  <Text style={styles.rateLabel}>Max</Text>
+                  <TextInput
+                    value={maxDurationHoursText}
+                    onChangeText={setMaxDurationHoursText}
+                    placeholder="e.g. 8"
+                    placeholderTextColor="#94A3B8"
+                    keyboardType="numeric"
+                    style={styles.rateInput}
+                  />
+                </View>
+              </View>
+
+              {!isBusiness ? (
+                <>
+                  <View style={styles.modalDivider} />
+
+                  <Text style={styles.sectionLabel}>Application status</Text>
+                  <View style={styles.filterChipsWrap}>
+                    {(
+                      [
+                        ["all", "All"],
+                        ["open", "Open"],
+                        ["applied", "Applied"],
+                        ["rejected", "Rejected"],
+                      ] as const
+                    ).map(([k, label]) => (
+                      <Pressable
+                        key={k}
+                        onPress={() => setApplicationStatusFilter(k)}
+                        style={({ pressed }) => [
+                          styles.filterChip,
+                          applicationStatusFilter === k &&
+                            styles.filterChipActive,
+                          pressed && { opacity: 0.9 },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.filterChipText,
+                            applicationStatusFilter === k &&
+                              styles.filterChipTextActive,
+                          ]}
+                        >
+                          {label}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+
+                  <View style={styles.modalDivider} />
+
+                  <Text style={styles.sectionLabel}>Business rating</Text>
+                  <View style={styles.filterChipsWrap}>
+                    {(
+                      [
+                        [null, "Any"],
+                        [3.0, "3.0+"],
+                        [3.5, "3.5+"],
+                        [4.0, "4.0+"],
+                        [4.5, "4.5+"],
+                      ] as const
+                    ).map(([v, label]) => (
+                      <Pressable
+                        key={label}
+                        onPress={() => setMinBusinessRating(v)}
+                        style={({ pressed }) => [
+                          styles.filterChip,
+                          minBusinessRating === v && styles.filterChipActive,
+                          pressed && { opacity: 0.9 },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.filterChipText,
+                            minBusinessRating === v &&
+                              styles.filterChipTextActive,
+                          ]}
+                        >
+                          {label}
+                        </Text>
+                      </Pressable>
+                    ))}
+                  </View>
+                </>
+              ) : null}
+            </ScrollView>
+
+            <View style={styles.modalFooter}>
+              <Pressable
+                onPress={() => {
+                  setActiveSort("Newest");
+                  setMinRateText("");
+                  setMaxRateText("");
+                  setWhenFilter("any");
+                  setStartTimeFromText("");
+                  setStartTimeToText("");
+                  setMinDurationHoursText("");
+                  setMaxDurationHoursText("");
+                  setApplicationStatusFilter("all");
+                  setMinBusinessRating(null);
+                }}
+                style={({ pressed }) => [styles.clearBtn, pressed && { opacity: 0.95 }]}
+              >
+                <Text style={styles.clearBtnText}>Clear</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => setFilterOpen(false)}
+                style={({ pressed }) => [styles.applyBtn, pressed && { opacity: 0.95 }]}
+              >
+                <Text style={styles.applyBtnText}>Done</Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
 
       {filteredShifts.length === 0 ? (
         <View style={styles.empty}>
@@ -816,36 +1426,164 @@ const styles = StyleSheet.create({
     padding: 16,
     paddingTop: 12,
   },
+  toolsWrap: {
+    gap: 10,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    borderRadius: 16,
+    padding: 10,
+  },
+  searchBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    borderWidth: 1,
+    borderColor: "#D8E1EE",
+    backgroundColor: "#F8FAFF",
+    borderRadius: 12,
+    paddingHorizontal: 10,
+    paddingVertical: 12,
+    minHeight: 46,
+  },
   searchInput: {
+    flex: 1,
+    color: "#0F172A",
+    fontWeight: "700",
+    fontSize: 14,
+    paddingVertical: 0,
+  },
+  filtersCard: { marginTop: 2 },
+  filterButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
     borderWidth: 1,
     borderColor: "#E2E8F0",
     backgroundColor: "#FFFFFF",
     borderRadius: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    color: "#0F172A",
-    fontWeight: "700",
+    paddingHorizontal: 12,
+    paddingVertical: 10,
   },
-  sortRow: {
+  filterIconWrap: { width: 22, height: 22, alignItems: "center", justifyContent: "center" },
+  activeDot: {
+    position: "absolute",
+    right: -1,
+    top: -1,
+    width: 8,
+    height: 8,
+    borderRadius: 999,
+    backgroundColor: BLUE,
+    borderWidth: 2,
+    borderColor: "#FFFFFF",
+  },
+  filterButtonTopRow: {
     flexDirection: "row",
-    gap: 8,
-    marginTop: 10,
-    flexWrap: "wrap",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
   },
-  sortChip: {
+  filterButtonTitle: { fontWeight: "900", color: "#0F172A", fontSize: 13 },
+  filterRightRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  countBadge: {
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    backgroundColor: "#F8FAFC",
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  countBadgeText: { fontWeight: "900", color: "#334155", fontSize: 11 },
+  filterButtonSub: {
+    marginTop: 2,
+    color: "#64748B",
+    fontWeight: "800",
+    fontSize: 10,
+  },
+  clearInline: { paddingHorizontal: 6, paddingVertical: 4, borderRadius: 10 },
+  clearInlineText: { fontWeight: "900", color: BLUE, fontSize: 12 },
+  filterModal: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 18,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    width: "100%",
+    maxWidth: 520,
+    alignSelf: "center",
+  },
+  filterModalScroll: { maxHeight: 520 },
+  filterModalScrollContent: { paddingBottom: 6 },
+  modalHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 6,
+  },
+  filterModalTitle: { fontSize: 15, fontWeight: "900", color: "#0F172A" },
+  closeBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    backgroundColor: "#F8FAFC",
+  },
+  sectionLabel: {
+    marginTop: 10,
+    marginBottom: 6,
+    color: "#64748B",
+    fontWeight: "900",
+    fontSize: 11,
+  },
+  filterChipsWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  modalDivider: { height: 1, backgroundColor: "#E2E8F0", marginTop: 12 },
+  filterChip: {
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    backgroundColor: "#F8FAFC",
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 999,
+  },
+  filterChipActive: { backgroundColor: BLUE, borderColor: BLUE },
+  filterChipText: { fontWeight: "900", color: "#0F172A", fontSize: 12 },
+  filterChipTextActive: { color: "#FFFFFF" },
+  rateRow: { flexDirection: "row", gap: 10, marginTop: 2 },
+  rateField: { flex: 1, gap: 6 },
+  rateLabel: { color: "#64748B", fontWeight: "900", fontSize: 11 },
+  rateInput: {
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    backgroundColor: "#F8FAFC",
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    color: "#0F172A",
+    fontWeight: "800",
+  },
+  modalFooter: { flexDirection: "row", gap: 10, marginTop: 14 },
+  clearBtn: {
+    flex: 1,
     borderWidth: 1,
     borderColor: "#E2E8F0",
     backgroundColor: "#FFFFFF",
-    borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+    borderRadius: 14,
+    paddingVertical: 12,
+    alignItems: "center",
   },
-  sortChipActive: {
-    backgroundColor: "#EEF2FF",
-    borderColor: BLUE,
+  clearBtnText: { fontWeight: "900", color: "#0F172A" },
+  applyBtn: {
+    flex: 1,
+    backgroundColor: BLUE,
+    borderRadius: 14,
+    paddingVertical: 12,
+    alignItems: "center",
   },
-  sortChipText: { color: "#475569", fontWeight: "900" },
-  sortChipTextActive: { color: "#0F172A" },
+  applyBtnText: { fontWeight: "900", color: "#FFFFFF" },
+  noReviewsText: { marginTop: 10, color: "#64748B", fontWeight: "800" },
 
   list: { paddingHorizontal: 16, paddingBottom: 24 },
 

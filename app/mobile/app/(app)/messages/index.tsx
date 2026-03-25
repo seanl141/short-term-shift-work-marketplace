@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Modal,
   Pressable,
   RefreshControl,
   StyleSheet,
@@ -73,6 +74,7 @@ export default function MessagesListScreen() {
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [groupMode, setGroupMode] = useState<GroupMode>("latest");
   const [userRole, setUserRole] = useState<UserRole>(null);
+  const [filterOpen, setFilterOpen] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -255,6 +257,14 @@ export default function MessagesListScreen() {
 
   const groupedLabel = userRole === "worker" ? "Grouped by business" : "Grouped by shift";
 
+  const hasActiveFilters = unreadOnly || groupMode !== "latest";
+  const activeFilterSummary = useMemo(() => {
+    const parts: string[] = [];
+    if (unreadOnly) parts.push(`Unread (${unreadCount})`);
+    if (groupMode !== "latest") parts.push(groupedLabel);
+    return parts.length ? parts.join(" · ") : "All";
+  }, [groupMode, groupedLabel, unreadCount, unreadOnly]);
+
   const renderChatRow = (item: ChatRow) => {
     const title = namesByUid[item.otherUid] ?? `User ${item.otherUid.slice(0, 6)}`;
     const time = formatChatTime(item.updatedAtMs);
@@ -393,22 +403,110 @@ export default function MessagesListScreen() {
               ) : null}
             </View>
 
-            <View style={styles.filtersRow}>
-              <View style={styles.filterInlineRow}>
-                <Text style={styles.filterInlineLabel}>Scope</Text>
-                <View style={styles.segmentCompact}>
+            <View style={styles.filtersCard}>
+              <Pressable
+                onPress={() => setFilterOpen(true)}
+                style={({ pressed }) => [
+                  styles.filterButton,
+                  pressed && { opacity: 0.97 },
+                ]}
+                accessibilityRole="button"
+                accessibilityLabel="Open filters"
+              >
+                <View style={styles.filterIconWrap}>
+                  <Ionicons name="options-outline" size={18} color={INK} />
+                  {hasActiveFilters ? <View style={styles.activeDot} /> : null}
+                </View>
+
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <View style={styles.filterButtonTopRow}>
+                    <Text style={styles.filterButtonTitle}>Filters</Text>
+                    <View style={styles.filterRightRow}>
+                      {hasActiveFilters ? (
+                        <Pressable
+                          onPress={() => {
+                            setUnreadOnly(false);
+                            setGroupMode("latest");
+                          }}
+                          hitSlop={10}
+                          style={({ pressed }) => [
+                            styles.clearInline,
+                            pressed && { opacity: 0.8 },
+                          ]}
+                          accessibilityRole="button"
+                          accessibilityLabel="Clear filters"
+                        >
+                          <Text style={styles.clearInlineText}>Clear</Text>
+                        </Pressable>
+                      ) : null}
+
+                      <View style={styles.countBadge}>
+                        <Text style={styles.countBadgeText}>
+                          {filteredRows.length}/{rows.length}
+                        </Text>
+                      </View>
+
+                      <Ionicons
+                        name="chevron-down"
+                        size={18}
+                        color="#64748B"
+                      />
+                    </View>
+                  </View>
+                  {hasActiveFilters ? (
+                    <Text style={styles.filterButtonSub} numberOfLines={1}>
+                      {activeFilterSummary}
+                    </Text>
+                  ) : null}
+                </View>
+              </Pressable>
+            </View>
+          </View>
+
+          <Modal
+            visible={filterOpen}
+            transparent
+            animationType="fade"
+            onRequestClose={() => setFilterOpen(false)}
+          >
+            <Pressable
+              style={styles.modalOverlay}
+              onPress={() => setFilterOpen(false)}
+              accessibilityLabel="Close filters"
+            >
+              <Pressable
+                style={styles.modalCard}
+                onPress={(e) => e.stopPropagation()}
+              >
+                <View style={styles.modalHeader}>
+                  <Text style={styles.modalTitle}>Filters</Text>
+                  <Pressable
+                    onPress={() => setFilterOpen(false)}
+                    style={({ pressed }) => [
+                      styles.closeBtn,
+                      pressed && { opacity: 0.85 },
+                    ]}
+                    accessibilityRole="button"
+                    accessibilityLabel="Close"
+                  >
+                    <Ionicons name="close" size={18} color={INK} />
+                  </Pressable>
+                </View>
+
+                <Text style={styles.sectionLabel}>Scope</Text>
+                <View style={styles.chipsWrap}>
                   <Pressable
                     onPress={() => setUnreadOnly(false)}
                     style={({ pressed }) => [
-                      styles.segmentItemCompact,
-                      !unreadOnly && styles.segmentItemActive,
-                      pressed && { opacity: 0.95 },
+                      styles.chip,
+                      !unreadOnly && styles.chipActive,
+                      pressed && { opacity: 0.9 },
                     ]}
                   >
                     <Text
                       style={[
-                        styles.segmentText,
-                        !unreadOnly && styles.segmentTextActive,
+                        styles.chipText,
+                        !unreadOnly && styles.chipTextActive,
                       ]}
                     >
                       All
@@ -417,65 +515,89 @@ export default function MessagesListScreen() {
                   <Pressable
                     onPress={() => setUnreadOnly(true)}
                     style={({ pressed }) => [
-                      styles.segmentItemCompact,
-                      unreadOnly && styles.segmentItemActive,
-                      pressed && { opacity: 0.95 },
+                      styles.chip,
+                      unreadOnly && styles.chipActive,
+                      pressed && { opacity: 0.9 },
                     ]}
                   >
                     <Text
                       style={[
-                        styles.segmentText,
-                        unreadOnly && styles.segmentTextActive,
+                        styles.chipText,
+                        unreadOnly && styles.chipTextActive,
                       ]}
                     >
                       Unread ({unreadCount})
                     </Text>
                   </Pressable>
                 </View>
-              </View>
 
-              <View style={styles.filterInlineRow}>
-                <Text style={styles.filterInlineLabel}>View</Text>
-                <View style={styles.segmentCompact}>
+                <View style={styles.modalDivider} />
+
+                <Text style={styles.sectionLabel}>View</Text>
+                <View style={styles.chipsWrap}>
                   <Pressable
                     onPress={() => setGroupMode("latest")}
                     style={({ pressed }) => [
-                      styles.segmentItemCompact,
-                      groupMode === "latest" && styles.segmentItemSoftActive,
-                      pressed && { opacity: 0.95 },
+                      styles.chip,
+                      groupMode === "latest" && styles.chipActive,
+                      pressed && { opacity: 0.9 },
                     ]}
                   >
                     <Text
                       style={[
-                        styles.segmentText,
-                        groupMode === "latest" && styles.segmentTextSoftActive,
+                        styles.chipText,
+                        groupMode === "latest" && styles.chipTextActive,
                       ]}
                     >
                       Latest
                     </Text>
                   </Pressable>
-
                   <Pressable
                     onPress={() => setGroupMode("grouped")}
                     style={({ pressed }) => [
-                      styles.segmentItemCompact,
-                      groupMode === "grouped" && styles.segmentItemSoftActive,
-                      pressed && { opacity: 0.95 },
+                      styles.chip,
+                      groupMode === "grouped" && styles.chipActive,
+                      pressed && { opacity: 0.9 },
                     ]}
                   >
                     <Text
                       style={[
-                        styles.segmentText,
-                        groupMode === "grouped" && styles.segmentTextSoftActive,
+                        styles.chipText,
+                        groupMode === "grouped" && styles.chipTextActive,
                       ]}
+                      numberOfLines={1}
                     >
                       {groupedLabel}
                     </Text>
                   </Pressable>
                 </View>
-              </View>
-            </View>
-          </View>
+
+                <View style={styles.modalFooter}>
+                  <Pressable
+                    onPress={() => {
+                      setUnreadOnly(false);
+                      setGroupMode("latest");
+                    }}
+                    style={({ pressed }) => [
+                      styles.clearBtn,
+                      pressed && { opacity: 0.95 },
+                    ]}
+                  >
+                    <Text style={styles.clearBtnText}>Clear</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => setFilterOpen(false)}
+                    style={({ pressed }) => [
+                      styles.applyBtn,
+                      pressed && { opacity: 0.95 },
+                    ]}
+                  >
+                    <Text style={styles.applyBtnText}>Done</Text>
+                  </Pressable>
+                </View>
+              </Pressable>
+            </Pressable>
+          </Modal>
 
           {groupedListItems.length === 0 ? (
             <View style={styles.centered}>
@@ -550,39 +672,140 @@ const styles = StyleSheet.create({
     backgroundColor: "#F8FAFF",
     borderRadius: 12,
     paddingHorizontal: 10,
-    paddingVertical: 8,
+    paddingVertical: 12,
+    minHeight: 46,
   },
-  searchInput: { flex: 1, color: INK, fontWeight: "700", fontSize: 13, paddingVertical: 0 },
-  filtersRow: { gap: 6 },
-  filterInlineRow: {
+  searchInput: {
+    flex: 1,
+    color: INK,
+    fontWeight: "700",
+    fontSize: 14,
+    paddingVertical: 0,
+  },
+  filtersCard: { marginTop: 2 },
+  filterButton: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
-  },
-  filterInlineLabel: {
-    width: 42,
-    color: "#64748B",
-    fontWeight: "800",
-    fontSize: 11,
-  },
-  segmentCompact: { flexDirection: "row", gap: 6, flex: 1 },
-  segmentItemCompact: {
-    flex: 1,
+    gap: 10,
     borderWidth: 1,
-    borderColor: "#D8E1EE",
-    backgroundColor: SURFACE,
-    borderRadius: 10,
-    paddingHorizontal: 8,
-    paddingVertical: 6,
-    minHeight: 32,
+    borderColor: BORDER,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  filterIconWrap: {
+    width: 22,
+    height: 22,
     alignItems: "center",
     justifyContent: "center",
   },
-  segmentItemActive: { borderColor: "#BFDBFE", backgroundColor: "#EFF6FF" },
-  segmentItemSoftActive: { borderColor: "#BFDBFE", backgroundColor: "#EEF4FF" },
-  segmentText: { color: "#475569", fontWeight: "800", fontSize: 11 },
-  segmentTextActive: { color: BLUE },
-  segmentTextSoftActive: { color: BLUE },
+  activeDot: {
+    position: "absolute",
+    right: -1,
+    top: -1,
+    width: 8,
+    height: 8,
+    borderRadius: 999,
+    backgroundColor: BLUE,
+    borderWidth: 2,
+    borderColor: "#FFFFFF",
+  },
+  filterButtonTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  filterButtonTitle: { fontWeight: "900", color: INK, fontSize: 13 },
+  filterRightRow: { flexDirection: "row", alignItems: "center", gap: 10 },
+  countBadge: {
+    borderWidth: 1,
+    borderColor: BORDER,
+    backgroundColor: "#F8FAFC",
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
+  },
+  countBadgeText: { fontWeight: "900", color: "#334155", fontSize: 11 },
+  filterButtonSub: {
+    marginTop: 2,
+    color: "#64748B",
+    fontWeight: "800",
+    fontSize: 10,
+  },
+  clearInline: { paddingHorizontal: 6, paddingVertical: 4, borderRadius: 10 },
+  clearInlineText: { fontWeight: "900", color: BLUE, fontSize: 12 },
+
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(0,0,0,0.45)",
+    justifyContent: "flex-end",
+    padding: 16,
+  },
+  modalCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 18,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: BORDER,
+  },
+  modalHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 6,
+  },
+  modalTitle: { fontSize: 15, fontWeight: "900", color: INK },
+  closeBtn: {
+    width: 30,
+    height: 30,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: BORDER,
+    backgroundColor: "#F8FAFC",
+  },
+  sectionLabel: {
+    marginTop: 10,
+    marginBottom: 6,
+    color: "#64748B",
+    fontWeight: "900",
+    fontSize: 11,
+  },
+  modalDivider: { height: 1, backgroundColor: BORDER, marginTop: 12 },
+  chipsWrap: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
+  chip: {
+    borderWidth: 1,
+    borderColor: BORDER,
+    backgroundColor: "#F8FAFC",
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderRadius: 999,
+  },
+  chipActive: { backgroundColor: BLUE, borderColor: BLUE },
+  chipText: { fontWeight: "900", color: INK, fontSize: 12 },
+  chipTextActive: { color: "#FFFFFF" },
+  modalFooter: { flexDirection: "row", gap: 10, marginTop: 14 },
+  clearBtn: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: BORDER,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 14,
+    paddingVertical: 12,
+    alignItems: "center",
+  },
+  clearBtnText: { fontWeight: "900", color: INK },
+  applyBtn: {
+    flex: 1,
+    backgroundColor: BLUE,
+    borderRadius: 14,
+    paddingVertical: 12,
+    alignItems: "center",
+  },
+  applyBtnText: { fontWeight: "900", color: "#FFFFFF" },
   groupHeader: {
     marginTop: 10,
     marginBottom: 8,
