@@ -105,6 +105,7 @@ export default function AppLayout() {
         options={{ headerBackVisible: false, gestureEnabled: false }}
       />
       <Stack.Screen name="worker-profile" />
+      <Stack.Screen name="earnings/index" />
       <Stack.Screen name="messages/index" />
       <Stack.Screen name="messages/[chatId]" />
       <Stack.Screen name="messages/new" />

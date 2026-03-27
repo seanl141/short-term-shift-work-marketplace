@@ -940,21 +940,23 @@ export default function HomeScreen() {
                     </View>
                   ) : null}
 
-                  {payouts.length > workerEarningsList.length ? (
-                    <View style={styles.carouselFooterRow}>
-                      <Text style={styles.carouselFooterText}>
-                        Showing latest {workerEarningsList.length} of{" "}
-                        {payouts.length}
-                      </Text>
-                      <Pressable
-                        onPress={() => router.push("/(app)/shift-history")}
-                        accessibilityRole="button"
-                        accessibilityLabel="View all earnings"
-                      >
-                        <Text style={styles.carouselFooterLink}>View all</Text>
-                      </Pressable>
-                    </View>
-                  ) : null}
+                  <View style={styles.carouselFooterRow}>
+                    <Text
+                      numberOfLines={2}
+                      style={[styles.carouselFooterText, { flex: 1, marginRight: 12 }]}
+                    >
+                      {payouts.length > workerEarningsList.length
+                        ? `Showing latest ${workerEarningsList.length} of ${payouts.length}`
+                        : `${payouts.length} payment${payouts.length !== 1 ? "s" : ""}`}
+                    </Text>
+                    <Pressable
+                      onPress={() => router.push("/(app)/earnings")}
+                      accessibilityRole="button"
+                      accessibilityLabel="View all earnings"
+                    >
+                      <Text style={styles.carouselFooterLink}>View all</Text>
+                    </Pressable>
+                  </View>
                 </>
               ) : null}
             </View>
