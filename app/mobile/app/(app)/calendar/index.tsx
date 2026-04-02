@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   View,
   Text,
@@ -55,6 +55,7 @@ export default function CalendarScreen() {
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const hasAutoSelected = useRef(false);
 
   const router = useRouter();
 
@@ -73,13 +74,33 @@ export default function CalendarScreen() {
         const myShifts = data.filter((s) => s.assignedWorkerId === uid);
         setShifts(myShifts);
 
+        const now = new Date();
         const markings: Record<string, { marked: boolean; dotColor: string }> =
           {};
         myShifts.forEach((shift) => {
           const date = shift.startTime.split("T")[0];
-          markings[date] = { marked: true, dotColor: BLUE };
+          const isUpcoming = new Date(shift.startTime) >= now;
+          markings[date] = {
+            marked: true,
+            dotColor: isUpcoming ? BLUE : "#94A3B8",
+          };
         });
         setMarkedDates(markings);
+
+        // Auto-select the nearest upcoming shift date on first load only
+        if (!hasAutoSelected.current) {
+          hasAutoSelected.current = true;
+          const upcoming = myShifts
+            .filter((s) => new Date(s.startTime) >= now)
+            .sort(
+              (a, b) =>
+                new Date(a.startTime).getTime() -
+                new Date(b.startTime).getTime(),
+            );
+          if (upcoming.length > 0) {
+            setSelectedDate(upcoming[0].startTime.split("T")[0]);
+          }
+        }
       } catch {
         setShifts([]);
         setMarkedDates({});
@@ -210,7 +231,9 @@ export default function CalendarScreen() {
                 </View>
 
                 <Text style={styles.cardLabel}>Business</Text>
-                <Text style={styles.cardValue}>{shift.businessName || "—"}</Text>
+                <Text style={styles.cardValue}>
+                  {shift.businessName || "—"}
+                </Text>
 
                 <Text style={styles.cardLabel}>Location</Text>
                 <Text style={styles.cardValue}>{shift.location || "—"}</Text>

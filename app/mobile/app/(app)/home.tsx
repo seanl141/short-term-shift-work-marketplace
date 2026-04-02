@@ -77,6 +77,7 @@ export default function HomeScreen() {
     Record<string, ShiftApplicationStatus>
   >({});
 
+  const [acceptedShifts, setAcceptedShifts] = useState<Shift[]>([]);
   const [payouts, setPayouts] = useState<PayoutItem[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -120,12 +121,14 @@ export default function HomeScreen() {
         }
 
         if (role === "worker") {
-          const [openShifts, myApps, myPayouts, status] = await Promise.all([
-            getShifts({ status: "posted", limit: 30 }),
-            getMyApplications(),
-            getPayoutsForWorker(),
-            getConnectAccountStatus(),
-          ]);
+          const [openShifts, myApps, myPayouts, status, acceptedData] =
+            await Promise.all([
+              getShifts({ status: "posted", limit: 30 }),
+              getMyApplications(),
+              getPayoutsForWorker(),
+              getConnectAccountStatus(),
+              getShifts({ status: "accepted", limit: 100 }),
+            ]);
 
           setShifts(openShifts);
 
@@ -135,6 +138,9 @@ export default function HomeScreen() {
 
           setPayouts(myPayouts);
           setConnectStatus(status);
+          setAcceptedShifts(
+            acceptedData.filter((s) => s.assignedWorkerId === uid),
+          );
           return;
         }
 
@@ -304,6 +310,20 @@ export default function HomeScreen() {
     return base.map((x) => x.shift);
   }, [shifts, applicationStatusByShiftId]);
   const workerEarningsList = useMemo(() => payouts.slice(0, 10), [payouts]);
+
+  const upcomingAcceptedShifts = useMemo(() => {
+    if (!isWorker) return [];
+    const now = Date.now();
+    return acceptedShifts
+      .filter((s) => new Date(s.startTime).getTime() > now)
+      .sort(
+        (a, b) =>
+          new Date(a.startTime).getTime() - new Date(b.startTime).getTime(),
+      )
+      .slice(0, 5);
+  }, [isWorker, acceptedShifts]);
+
+  const nextUpcomingShift = upcomingAcceptedShifts[0] ?? null;
 
   const workerJobsCarouselRef = useRef<FlatList<Shift> | null>(null);
   const [workerJobsCarouselWidth, setWorkerJobsCarouselWidth] = useState(0);
@@ -476,6 +496,35 @@ export default function HomeScreen() {
                 </Pressable>
               </View>
 
+              {/* ── Upcoming shift notification banner ── */}
+              {nextUpcomingShift ? (
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.upcomingBanner,
+                    pressed && { opacity: 0.92 },
+                  ]}
+                  onPress={() => router.push("/(app)/calendar")}
+                  accessibilityRole="button"
+                  accessibilityLabel="View upcoming shift in calendar"
+                >
+                  <View style={styles.upcomingBannerIcon}>
+                    <Ionicons name="checkmark-circle" size={22} color={BLUE} />
+                  </View>
+                  <View style={styles.upcomingBannerContent}>
+                    <Text style={styles.upcomingBannerTitle}>
+                      {upcomingAcceptedShifts.length === 1
+                        ? "Upcoming shift"
+                        : `${upcomingAcceptedShifts.length} upcoming shifts`}
+                    </Text>
+                    <Text style={styles.upcomingBannerSub} numberOfLines={1}>
+                      {nextUpcomingShift.title} ·{" "}
+                      {formatDateTime(nextUpcomingShift.startTime)}
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={16} color={BLUE} />
+                </Pressable>
+              ) : null}
+
               <Pressable
                 style={({ pressed }) => [
                   styles.secondaryButton,
@@ -608,6 +657,84 @@ export default function HomeScreen() {
                   </>
                 )}
               </View>
+
+              {/* ── Upcoming accepted shifts section ── */}
+              {upcomingAcceptedShifts.length > 0 ? (
+                <>
+                  <Text style={styles.sectionTitle}>Your upcoming shifts</Text>
+                  {upcomingAcceptedShifts.map((shift) => (
+                    <Pressable
+                      key={shift.id}
+                      style={({ pressed }) => [
+                        styles.acceptedCard,
+                        pressed && { opacity: 0.93 },
+                      ]}
+                      onPress={() => router.push("/(app)/calendar")}
+                      accessibilityRole="button"
+                      accessibilityLabel={`View ${shift.title} in calendar`}
+                    >
+                      <View style={styles.acceptedCardHeader}>
+                        <Text
+                          style={styles.acceptedCardTitle}
+                          numberOfLines={1}
+                        >
+                          {shift.title}
+                        </Text>
+                        <Text style={styles.acceptedCardRate}>
+                          €{shift.hourlyRate}/hr
+                        </Text>
+                      </View>
+                      <View style={styles.acceptedCardRow}>
+                        <Ionicons
+                          name="business-outline"
+                          size={14}
+                          color={BLUE}
+                        />
+                        <Text style={styles.acceptedCardMeta} numberOfLines={1}>
+                          {shift.businessName || "—"}
+                        </Text>
+                      </View>
+                      <View style={styles.acceptedCardRow}>
+                        <Ionicons
+                          name="location-outline"
+                          size={14}
+                          color={BLUE}
+                        />
+                        <Text style={styles.acceptedCardMeta} numberOfLines={1}>
+                          {shift.location || "—"}
+                        </Text>
+                      </View>
+                      <View style={styles.acceptedCardRow}>
+                        <Ionicons
+                          name="calendar-outline"
+                          size={14}
+                          color={BLUE}
+                        />
+                        <Text style={styles.acceptedCardMeta}>
+                          {formatDateTime(shift.startTime)}
+                          {shift.endTime
+                            ? ` – ${formatDateTime(shift.endTime)}`
+                            : ""}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  ))}
+                  <Pressable
+                    style={({ pressed }) => [
+                      styles.viewCalendarLink,
+                      pressed && { opacity: 0.8 },
+                    ]}
+                    onPress={() => router.push("/(app)/calendar")}
+                    accessibilityRole="button"
+                    accessibilityLabel="View all shifts in calendar"
+                  >
+                    <Ionicons name="calendar-outline" size={14} color={BLUE} />
+                    <Text style={styles.viewCalendarLinkText}>
+                      View all in Calendar
+                    </Text>
+                  </Pressable>
+                </>
+              ) : null}
 
               <Text style={styles.sectionTitle}>Jobs available to take</Text>
 
@@ -944,7 +1071,10 @@ export default function HomeScreen() {
                   <View style={styles.carouselFooterRow}>
                     <Text
                       numberOfLines={2}
-                      style={[styles.carouselFooterText, { flex: 1, marginRight: 12 }]}
+                      style={[
+                        styles.carouselFooterText,
+                        { flex: 1, marginRight: 12 },
+                      ]}
                     >
                       {payouts.length > workerEarningsList.length
                         ? `Showing latest ${workerEarningsList.length} of ${payouts.length}`
@@ -1508,4 +1638,94 @@ const styles = StyleSheet.create({
     borderColor: "#0F172A",
   },
   connectButtonOutlineText: { color: "#0F172A" },
+
+  /* ── Upcoming shift notification banner ── */
+  upcomingBanner: {
+    marginTop: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    backgroundColor: "#EFF6FF",
+    borderWidth: 1,
+    borderColor: "#BFDBFE",
+    borderRadius: 14,
+    padding: 12,
+  },
+  upcomingBannerIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: "#DBEAFE",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  upcomingBannerContent: {
+    flex: 1,
+  },
+  upcomingBannerTitle: {
+    fontSize: 14,
+    fontWeight: "900",
+    color: "#1E3A8A",
+  },
+  upcomingBannerSub: {
+    marginTop: 2,
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#1D4ED8",
+  },
+
+  /* ── Accepted shift cards ── */
+  acceptedCard: {
+    borderWidth: 1.5,
+    borderColor: "#BFDBFE",
+    backgroundColor: "#EFF6FF",
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 10,
+  },
+  acceptedCardHeader: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    gap: 10,
+    marginBottom: 8,
+  },
+  acceptedCardTitle: {
+    flex: 1,
+    fontSize: 16,
+    fontWeight: "900",
+    color: "#0F172A",
+  },
+  acceptedCardRate: {
+    fontSize: 14,
+    fontWeight: "900",
+    color: BLUE,
+  },
+  acceptedCardRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginTop: 4,
+  },
+  acceptedCardMeta: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#475569",
+  },
+
+  /* ── View all in Calendar link ── */
+  viewCalendarLink: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    marginTop: 4,
+    marginBottom: 6,
+  },
+  viewCalendarLinkText: {
+    color: BLUE,
+    fontWeight: "900",
+    fontSize: 14,
+  },
 });
