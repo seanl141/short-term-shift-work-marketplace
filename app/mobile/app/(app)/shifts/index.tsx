@@ -777,22 +777,6 @@ export default function ShiftsScreen() {
             return (
               <View style={styles.workerActions}>
                 <Pressable
-                  style={[
-                    styles.takeButton,
-                    buttonDisabled && styles.takeButtonDisabled,
-                    isRejected && styles.takeButtonRejected,
-                  ]}
-                  onPress={() => onApplyForShift(item.id)}
-                  disabled={buttonDisabled}
-                >
-                  <Text style={styles.takeButtonText}>{label}</Text>
-                </Pressable>
-
-                <Pressable
-                  style={({ pressed }) => [
-                    styles.moreDetailsButton,
-                    pressed && { opacity: 0.95 },
-                  ]}
                   onPress={() =>
                     router.push({
                       pathname: "/shifts/[id]",
@@ -800,39 +784,64 @@ export default function ShiftsScreen() {
                     })
                   }
                 >
-                  <Ionicons
-                    name="information-circle-outline"
-                    size={18}
-                    color="#0F172A"
-                  />
-                </Pressable>
+                  <Pressable
+                    style={[
+                      styles.takeButton,
+                      buttonDisabled && styles.takeButtonDisabled,
+                      isRejected && styles.takeButtonRejected,
+                    ]}
+                    onPress={() => onApplyForShift(item.id)}
+                    disabled={buttonDisabled}
+                  >
+                    <Text style={styles.takeButtonText}>{label}</Text>
+                  </Pressable>
 
-                <Pressable
-                  style={({ pressed }) => [
-                    styles.messageIconButton,
-                    pressed && { opacity: 0.95 },
-                  ]}
-                  onPress={() =>
-                    router.push({
-                      pathname: "/(app)/messages/new",
-                      params: {
-                        otherUid: item.businessId,
-                        shiftId: item.id,
-                        shiftTitle: item.title,
-                      },
-                    })
-                  }
-                >
-                  <View style={styles.iconWithBadgeOnCard}>
+                  <Pressable
+                    style={({ pressed }) => [
+                      styles.moreDetailsButton,
+                      pressed && { opacity: 0.95 },
+                    ]}
+                    onPress={() =>
+                      router.push({
+                        pathname: "/shifts/[id]",
+                        params: { id: item.id },
+                      })
+                    }
+                  >
                     <Ionicons
-                      name="chatbubble-ellipses-outline"
+                      name="information-circle-outline"
                       size={18}
                       color="#0F172A"
                     />
-                    {unreadShiftIds.has(item.id) ? (
-                      <View style={styles.unreadDotOnCard} />
-                    ) : null}
-                  </View>
+                  </Pressable>
+
+                  <Pressable
+                    style={({ pressed }) => [
+                      styles.messageIconButton,
+                      pressed && { opacity: 0.95 },
+                    ]}
+                    onPress={() =>
+                      router.push({
+                        pathname: "/(app)/messages/new",
+                        params: {
+                          otherUid: item.businessId,
+                          shiftId: item.id,
+                          shiftTitle: item.title,
+                        },
+                      })
+                    }
+                  >
+                    <View style={styles.iconWithBadgeOnCard}>
+                      <Ionicons
+                        name="chatbubble-ellipses-outline"
+                        size={18}
+                        color="#0F172A"
+                      />
+                      {unreadShiftIds.has(item.id) ? (
+                        <View style={styles.unreadDotOnCard} />
+                      ) : null}
+                    </View>
+                  </Pressable>
                 </Pressable>
               </View>
             );
