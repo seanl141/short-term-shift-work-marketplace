@@ -17,6 +17,10 @@ import { Ionicons } from "@expo/vector-icons";
 import { router, useLocalSearchParams } from "expo-router";
 import type { CreateShiftInput } from "@shiftmarketplace/shared";
 import {
+  getShiftStartTimeBounds,
+  validateShiftStartTimeWindow,
+} from "@shiftmarketplace/shared";
+import {
   createShift,
   getShiftsByIds,
   updatePostedShift,
@@ -92,18 +96,41 @@ function to24Hour(hour12: number, isPM: boolean) {
   return h === 12 ? 0 : h;
 }
 
+function initialScheduleForNewShift(): { start: Date; end: Date } {
+  const { min, max } = getShiftStartTimeBounds();
+  const wantStart = Date.now() + 2 * 60 * 60 * 1000;
+  const startMs = Math.min(Math.max(wantStart, min.getTime()), max.getTime());
+  const start = new Date(startMs);
+  const end = new Date(startMs + 2 * 60 * 60 * 1000);
+  return { start, end };
+}
+
+function dayFullyOutsideShiftWindow(
+  viewYear: number,
+  viewMonth: number,
+  day: number,
+  win: { min: Date; max: Date },
+): boolean {
+  const sod = new Date(viewYear, viewMonth, day, 0, 0, 0, 0);
+  const eod = new Date(viewYear, viewMonth, day, 23, 59, 59, 999);
+  return eod.getTime() < win.min.getTime() || sod.getTime() > win.max.getTime();
+}
+
 function DateTimeModal({
   visible,
   title,
   value,
   onCancel,
   onConfirm,
+  timeWindow,
 }: {
   visible: boolean;
   title: string;
   value: PickerValue;
   onCancel: () => void;
   onConfirm: (next: PickerValue) => void;
+  /** When set (start picker only), restricts date/time to the business posting window. */
+  timeWindow?: { min: Date; max: Date };
 }) {
   // Month being viewed in the calendar
   const [viewYear, setViewYear] = useState(value.getFullYear());
@@ -196,6 +223,13 @@ function DateTimeModal({
     const m = clampInt(parseInt(minText, 10), 0, 59);
     const hour24 = to24Hour(h12, isPM);
     const next = setTimeParts(selected, hour24, m);
+    if (timeWindow) {
+      const v = validateShiftStartTimeWindow(next.toISOString());
+      if (!v.ok) {
+        Alert.alert("Invalid start time", v.message);
+        return;
+      }
+    }
     onConfirm(next);
   };
 
@@ -243,6 +277,14 @@ function DateTimeModal({
                   }
                   const candidate = new Date(viewYear, viewMonth, cell.day);
                   const isSelected = sameDay(candidate, selected);
+                  const dayDisabled =
+                    !!timeWindow &&
+                    dayFullyOutsideShiftWindow(
+                      viewYear,
+                      viewMonth,
+                      cell.day,
+                      timeWindow,
+                    );
                   return (
                     <Pressable
                       key={cell.key}
@@ -250,13 +292,19 @@ function DateTimeModal({
                         modalStyles.dayCell,
                         modalStyles.dayBtn,
                         isSelected && modalStyles.daySelected,
+                        dayDisabled && modalStyles.dayDisabled,
                       ]}
-                      onPress={() => selectDay(cell.day!)}
+                      onPress={() => {
+                        if (dayDisabled) return;
+                        selectDay(cell.day!);
+                      }}
+                      disabled={dayDisabled}
                     >
                       <Text
                         style={[
                           modalStyles.dayText,
                           isSelected && modalStyles.dayTextSelected,
+                          dayDisabled && modalStyles.dayTextDisabled,
                         ]}
                       >
                         {cell.day}
@@ -348,6 +396,9 @@ function DateTimeModal({
 
             <Text style={modalStyles.helper}>
               Tip: tap the hour/minute and type. Minutes are 00–59.
+              {timeWindow
+                ? " Start must be at least 1 hour and at most 48 hours from now."
+                : ""}
             </Text>
           </View>
 
@@ -383,15 +434,20 @@ export default function PostShiftScreen() {
     requiredSkills: "",
   });
 
-  const [startTime, setStartTime] = useState<Date>(new Date());
-  const [endTime, setEndTime] = useState<Date>(() => {
-    const d = new Date();
-    d.setHours(d.getHours() + 2);
-    return d;
-  });
+  const [startTime, setStartTime] = useState<Date>(
+    () => initialScheduleForNewShift().start,
+  );
+  const [endTime, setEndTime] = useState<Date>(
+    () => initialScheduleForNewShift().end,
+  );
 
   const [startOpen, setStartOpen] = useState(false);
   const [endOpen, setEndOpen] = useState(false);
+
+  const shiftStartWindow = useMemo(
+    () => getShiftStartTimeBounds(),
+    [startOpen],
+  );
 
   useEffect(() => {
     if (!editShiftId) {
@@ -448,6 +504,12 @@ export default function PostShiftScreen() {
 
     if (endTime <= startTime) {
       Alert.alert("Invalid Times", "End time must be after start time.");
+      return;
+    }
+
+    const startCheck = validateShiftStartTimeWindow(startTime.toISOString());
+    if (!startCheck.ok) {
+      Alert.alert("Invalid start time", startCheck.message);
       return;
     }
 
@@ -516,8 +578,8 @@ export default function PostShiftScreen() {
                 </Text>
                 <Text style={styles.subTitle}>
                   {isEditMode
-                    ? "You can change details while the shift is open and there are no pending or accepted applicants."
-                    : "Fill urgent work fast — add the details below."}
+                    ? "You can change details while the shift is open and there are no pending or accepted applicants. Start time must stay between 1 and 48 hours from now."
+                    : "Start time must be between 1 and 48 hours from when you post. Add the details below."}
                 </Text>
               </View>
             </View>
@@ -560,6 +622,10 @@ export default function PostShiftScreen() {
             />
 
             <Text style={[styles.label, { marginTop: 6 }]}>Schedule</Text>
+            <Text style={styles.scheduleHint}>
+              Start: at least 1 hour and at most 48 hours from now. End must be
+              after start.
+            </Text>
 
             <Pressable
               style={({ pressed }) => [styles.pickerRow, pressed && { opacity: 0.92 }]}
@@ -637,6 +703,7 @@ export default function PostShiftScreen() {
           visible={startOpen && (!isEditMode || !prefillLoading)}
           title="Start time"
           value={startTime}
+          timeWindow={shiftStartWindow}
           onCancel={() => setStartOpen(false)}
           onConfirm={(next) => {
             setStartOpen(false);
@@ -709,6 +776,14 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     color: "#0F172A",
     fontWeight: "900",
+  },
+  scheduleHint: {
+    marginTop: -4,
+    marginBottom: 10,
+    color: "#64748B",
+    fontWeight: "700",
+    fontSize: 13,
+    lineHeight: 18,
   },
   input: {
     borderWidth: 1,
@@ -832,8 +907,10 @@ const modalStyles = StyleSheet.create({
   dayCell: { width: `${100 / 7}%` as any, padding: 6, alignItems: "center", justifyContent: "center" },
   dayBtn: { borderRadius: 12 },
   daySelected: { backgroundColor: BLUE },
+  dayDisabled: { opacity: 0.32 },
   dayText: { color: "#0F172A", fontWeight: "900" },
   dayTextSelected: { color: "#FFFFFF" },
+  dayTextDisabled: { color: "#94A3B8" },
 
   timeRow: {
     flexDirection: "row",

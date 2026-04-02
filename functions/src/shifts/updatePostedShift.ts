@@ -1,6 +1,10 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { getFirestore } from "firebase-admin/firestore";
-import type { Shift, UpdatePostedShiftInput } from "@shiftmarketplace/shared";
+import {
+  type Shift,
+  type UpdatePostedShiftInput,
+  validateShiftStartTimeWindow,
+} from "@shiftmarketplace/shared";
 
 export const updatePostedShift = onCall(async (request) => {
   if (!request.auth) {
@@ -37,6 +41,11 @@ export const updatePostedShift = onCall(async (request) => {
       "invalid-argument",
       "End time must be after start time.",
     );
+  }
+
+  const startWindow = validateShiftStartTimeWindow(data.startTime);
+  if (!startWindow.ok) {
+    throw new HttpsError("invalid-argument", startWindow.message);
   }
 
   const db = getFirestore();

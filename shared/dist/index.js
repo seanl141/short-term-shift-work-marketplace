@@ -17,4 +17,5 @@ Object.defineProperty(exports, "__esModule", { value: true });
 __exportStar(require("./types/user"), exports);
 __exportStar(require("./types/shift"), exports);
 __exportStar(require("./types/rating"), exports);
+__exportStar(require("./shiftStartWindow"), exports);
 //# sourceMappingURL=index.js.map

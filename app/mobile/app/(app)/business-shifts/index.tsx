@@ -33,6 +33,7 @@ import {
   getWorkerRatingsForWorker,
 } from "../../../api/ratings";
 import {
+  businessCancelAcceptedShift,
   completeShift,
   getShifts,
   reportWorkerNoShow,
@@ -66,6 +67,17 @@ const formatDateTime = (iso: string) => {
     minute: "2-digit",
   });
 };
+
+const MIN_MS_BEFORE_START_BUSINESS_CANCEL = 2 * 60 * 60 * 1000;
+
+function canBusinessCancelAcceptedShift(shift: Shift): boolean {
+  if (shift.status !== "accepted" && shift.status !== "in_progress") {
+    return false;
+  }
+  const startMs = new Date(shift.startTime).getTime();
+  if (Number.isNaN(startMs)) return false;
+  return startMs - Date.now() >= MIN_MS_BEFORE_START_BUSINESS_CANCEL;
+}
 
 function getCallableErrorMessage(err: unknown, fallback: string): string {
   if (err == null) return fallback;
@@ -111,13 +123,20 @@ function getCallableErrorMessage(err: unknown, fallback: string): string {
   return joined || fallback;
 }
 
-type FilterTab = "all" | "open" | "in_progress" | "no_show" | "completed";
+type FilterTab =
+  | "all"
+  | "open"
+  | "in_progress"
+  | "no_show"
+  | "cancelled"
+  | "completed";
 
 const FILTER_TABS: { key: FilterTab; label: string }[] = [
   { key: "all", label: "All" },
   { key: "open", label: "Open" },
   { key: "in_progress", label: "In progress" },
   { key: "no_show", label: "No-show" },
+  { key: "cancelled", label: "Cancelled" },
   { key: "completed", label: "Completed" },
 ];
 
@@ -153,6 +172,9 @@ export default function BusinessShiftsScreen() {
   const [noShowModalShift, setNoShowModalShift] = useState<Shift | null>(null);
   const [noShowNote, setNoShowNote] = useState("");
   const [reportingNoShowId, setReportingNoShowId] = useState<string | null>(
+    null,
+  );
+  const [cancellingShiftId, setCancellingShiftId] = useState<string | null>(
     null,
   );
   const [ratingsByShiftId, setRatingsByShiftId] = useState<
@@ -285,10 +307,10 @@ export default function BusinessShiftsScreen() {
     [shifts],
   );
 
-  const completedShifts = useMemo(
+  const cancelledShifts = useMemo(
     () =>
       shifts
-        .filter((s) => s.status === "completed")
+        .filter((s) => s.status === "cancelled")
         .sort(
           (a, b) =>
             new Date(b.acceptedAt ?? b.createdAt).getTime() -
@@ -297,39 +319,78 @@ export default function BusinessShiftsScreen() {
     [shifts],
   );
 
-  const noShowShifts = useMemo(
-    () =>
-      shifts
-        .filter((s) => s.status === "cancelled_no_show")
-        .sort(
-          (a, b) =>
-            new Date(b.workerNoShowReportedAt ?? b.createdAt).getTime() -
-            new Date(a.workerNoShowReportedAt ?? a.createdAt).getTime(),
-        ),
-    [shifts],
-  );
+  /** Completed + worker no-show (merged list & KPI). */
+  const completedAndNoShowShifts = useMemo(() => {
+    const merged = shifts.filter(
+      (s) => s.status === "completed" || s.status === "cancelled_no_show",
+    );
+    merged.sort((a, b) => {
+      const ta =
+        a.status === "cancelled_no_show"
+          ? new Date(a.workerNoShowReportedAt ?? a.createdAt).getTime()
+          : new Date(a.acceptedAt ?? a.createdAt).getTime();
+      const tb =
+        b.status === "cancelled_no_show"
+          ? new Date(b.workerNoShowReportedAt ?? b.createdAt).getTime()
+          : new Date(b.acceptedAt ?? b.createdAt).getTime();
+      return tb - ta;
+    });
+    return merged;
+  }, [shifts]);
 
   const filteredOpen = useMemo(() => openShifts, [openShifts]);
   const filteredInProgress = useMemo(
     () => inProgressShifts,
     [inProgressShifts],
   );
-  const filteredCompleted = useMemo(() => completedShifts, [completedShifts]);
-  const filteredNoShow = useMemo(() => noShowShifts, [noShowShifts]);
+  const filteredCancelled = useMemo(() => cancelledShifts, [cancelledShifts]);
+
+  /** List for the Completed section: merged on All; scoped on Completed / No-show filters. */
+  const displayedCompletedBucket = useMemo(() => {
+    if (activeFilter === "completed") {
+      return shifts
+        .filter((s) => s.status === "completed")
+        .sort(
+          (a, b) =>
+            new Date(b.acceptedAt ?? b.createdAt).getTime() -
+            new Date(a.acceptedAt ?? a.createdAt).getTime(),
+        );
+    }
+    if (activeFilter === "no_show") {
+      return shifts
+        .filter((s) => s.status === "cancelled_no_show")
+        .sort(
+          (a, b) =>
+            new Date(b.workerNoShowReportedAt ?? b.createdAt).getTime() -
+            new Date(a.workerNoShowReportedAt ?? a.createdAt).getTime(),
+        );
+    }
+    return completedAndNoShowShifts;
+  }, [activeFilter, shifts, completedAndNoShowShifts]);
+
+  const completedSectionTitle =
+    activeFilter === "no_show" ? "Worker no-shows" : "Completed";
 
   const kpiActive = useMemo(() => openShifts.length, [openShifts]);
   const kpiInProgress = useMemo(
     () => inProgressShifts.length,
     [inProgressShifts],
   );
-  const kpiNoShow = useMemo(() => noShowShifts.length, [noShowShifts]);
-  const kpiCompleted = useMemo(() => completedShifts.length, [completedShifts]);
+  const kpiCancelled = useMemo(() => cancelledShifts.length, [cancelledShifts]);
+  const kpiCompleted = useMemo(
+    () => completedAndNoShowShifts.length,
+    [completedAndNoShowShifts],
+  );
 
   const showOpen = activeFilter === "all" || activeFilter === "open";
   const showInProgress =
     activeFilter === "all" || activeFilter === "in_progress";
-  const showNoShow = activeFilter === "all" || activeFilter === "no_show";
-  const showCompleted = activeFilter === "all" || activeFilter === "completed";
+  const showCancelled =
+    activeFilter === "all" || activeFilter === "cancelled";
+  const showCompleted =
+    activeFilter === "all" ||
+    activeFilter === "completed" ||
+    activeFilter === "no_show";
 
   const handleAccept = useCallback(
     async (applicationId: string) => {
@@ -466,6 +527,48 @@ export default function BusinessShiftsScreen() {
     }
   }, [noShowModalShift, noShowNote, closeNoShowModal, load]);
 
+  const confirmBusinessCancelShift = useCallback(
+    (shift: Shift) => {
+      Alert.alert(
+        "Cancel this shift?",
+        "The assigned worker will see this shift as cancelled. Any card authorization will be released. You can only do this more than 2 hours before the scheduled start.",
+        [
+          { text: "Not now", style: "cancel" },
+          {
+            text: "Cancel shift",
+            style: "destructive",
+            onPress: () => {
+              void (async () => {
+                setCancellingShiftId(shift.id);
+                try {
+                  const result = await businessCancelAcceptedShift({
+                    shiftId: shift.id,
+                  });
+                  Alert.alert(
+                    "Shift cancelled",
+                    result?.message ?? "The shift has been cancelled.",
+                  );
+                  await load(false);
+                } catch (err: unknown) {
+                  Alert.alert(
+                    "Error",
+                    getCallableErrorMessage(
+                      err,
+                      "Could not cancel this shift.",
+                    ),
+                  );
+                } finally {
+                  setCancellingShiftId(null);
+                }
+              })();
+            },
+          },
+        ],
+      );
+    },
+    [load],
+  );
+
   const openWorkerProfile = useCallback(
     async (application: ShiftApplication) => {
       setWorkerProfileModalApp(application);
@@ -597,6 +700,7 @@ export default function BusinessShiftsScreen() {
     const isOpen = status === "posted";
     const isInProgress = status === "accepted" || status === "in_progress";
     const isNoShow = status === "cancelled_no_show";
+    const isCancelled = status === "cancelled";
 
     return (
       <View
@@ -605,6 +709,7 @@ export default function BusinessShiftsScreen() {
           isOpen && styles.chipOpen,
           isInProgress && styles.chipProgress,
           isCompleted && styles.chipCompleted,
+          isCancelled && styles.chipCancelledSoft,
           isNoShow && styles.chipNoShow,
         ]}
       >
@@ -614,6 +719,7 @@ export default function BusinessShiftsScreen() {
             isOpen && styles.chipTextOpen,
             isInProgress && styles.chipTextProgress,
             isCompleted && styles.chipTextCompleted,
+            isCancelled && styles.chipTextCancelledSoft,
             isNoShow && styles.chipTextNoShow,
           ]}
         >
@@ -690,19 +796,27 @@ export default function BusinessShiftsScreen() {
         {/* KPI cards */}
         <View style={styles.kpiRow}>
           <View style={styles.kpiCard}>
-            <Text style={styles.kpiLabel}>Open shifts</Text>
+            <Text style={styles.kpiLabel} numberOfLines={2}>
+              Open shifts
+            </Text>
             <Text style={styles.kpiValue}>{kpiActive}</Text>
           </View>
           <View style={styles.kpiCard}>
-            <Text style={styles.kpiLabel}>In progress</Text>
+            <Text style={styles.kpiLabel} numberOfLines={2}>
+              In progress
+            </Text>
             <Text style={styles.kpiValue}>{kpiInProgress}</Text>
           </View>
           <View style={styles.kpiCard}>
-            <Text style={styles.kpiLabel}>No-show</Text>
-            <Text style={styles.kpiValue}>{kpiNoShow}</Text>
+            <Text style={styles.kpiLabel} numberOfLines={2}>
+              Cancelled
+            </Text>
+            <Text style={styles.kpiValue}>{kpiCancelled}</Text>
           </View>
           <View style={styles.kpiCard}>
-            <Text style={styles.kpiLabel}>Completed</Text>
+            <Text style={styles.kpiLabel} numberOfLines={2}>
+              Completed
+            </Text>
             <Text style={styles.kpiValue}>{kpiCompleted}</Text>
           </View>
         </View>
@@ -1042,6 +1156,25 @@ export default function BusinessShiftsScreen() {
                     </Pressable>
                   ) : null}
 
+                  {canBusinessCancelAcceptedShift(shift) ? (
+                    <Pressable
+                      style={({ pressed }) => [
+                        styles.cancelAcceptedShiftBtn,
+                        pressed &&
+                          cancellingShiftId !== shift.id && { opacity: 0.95 },
+                        cancellingShiftId === shift.id && { opacity: 0.6 },
+                      ]}
+                      onPress={() => confirmBusinessCancelShift(shift)}
+                      disabled={cancellingShiftId === shift.id}
+                    >
+                      <Text style={styles.cancelAcceptedShiftBtnText}>
+                        {cancellingShiftId === shift.id
+                          ? "Cancelling…"
+                          : "Cancel shift (2h+ before start)"}
+                      </Text>
+                    </Pressable>
+                  ) : null}
+
                   <Pressable
                     style={({ pressed }) => [
                       styles.noShowBtn,
@@ -1065,24 +1198,26 @@ export default function BusinessShiftsScreen() {
         ) : null}
 
         {/* NO-SHOW */}
-        {showNoShow ? (
+        {/* CANCELLED (business-cancelled accepted shifts) */}
+        {showCancelled ? (
           <View style={styles.section}>
             <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>Worker no-shows</Text>
-              <Text style={styles.sectionCount}>{filteredNoShow.length}</Text>
+              <Text style={styles.sectionTitle}>Cancelled</Text>
+              <Text style={styles.sectionCount}>
+                {filteredCancelled.length}
+              </Text>
             </View>
 
-            {filteredNoShow.length === 0 ? (
+            {filteredCancelled.length === 0 ? (
               <View style={styles.emptyCard}>
-                <Text style={styles.emptyTitle}>No no-show reports</Text>
+                <Text style={styles.emptyTitle}>No cancelled shifts</Text>
                 <Text style={styles.emptyText}>
-                  If a worker does not attend, use “Report worker no-show” on an
-                  in-progress shift. Your card hold will be released when
-                  possible.
+                  Shifts you cancel before start (with an assigned worker) will
+                  stay listed here with full details.
                 </Text>
               </View>
             ) : (
-              filteredNoShow.map((shift) => (
+              filteredCancelled.map((shift) => (
                 <View key={shift.id} style={styles.card}>
                   <View style={styles.cardTop}>
                     <View style={{ flex: 1 }}>
@@ -1141,74 +1276,48 @@ export default function BusinessShiftsScreen() {
                     </View>
                   ) : null}
 
-                  {shift.description?.trim() ? (
-                    <Text
-                      style={styles.shiftCardDescription}
-                      numberOfLines={4}
-                    >
-                      {shift.description.trim()}
-                    </Text>
-                  ) : null}
-
-                  {shift.requiredSkills && shift.requiredSkills.length > 0 ? (
-                    <View style={[styles.skillsWrap, styles.shiftSkillsOnCard]}>
-                      {shift.requiredSkills.map((skill) => (
-                        <View key={skill} style={styles.skillPill}>
-                          <Text style={styles.skillPillText}>{skill}</Text>
-                        </View>
-                      ))}
-                    </View>
-                  ) : null}
-
                   <View style={styles.divider} />
-
-                  <Text style={styles.noShowSectionLabel}>No-show report</Text>
-                  {shift.acceptedAt ? (
-                    <Text style={styles.noShowMeta}>
-                      Worker accepted{" "}
-                      {formatDateTime(shift.acceptedAt)}
-                    </Text>
-                  ) : null}
-                  {shift.workerNoShowReportedAt ? (
-                    <Text style={styles.noShowMeta}>
-                      Reported{" "}
-                      {formatDateTime(shift.workerNoShowReportedAt)}
-                    </Text>
-                  ) : null}
-                  {shift.workerNoShowNote ? (
-                    <>
-                      <Text style={styles.noShowNoteLabel}>Your notes</Text>
-                      <Text style={styles.noShowNote}>
-                        {shift.workerNoShowNote}
-                      </Text>
-                    </>
-                  ) : null}
+                  <Text style={styles.cancelledShiftNote}>
+                    You cancelled this shift before it ran. The worker was
+                    notified; any card hold was released when possible.
+                  </Text>
                 </View>
               ))
             )}
           </View>
         ) : null}
 
-        {/* COMPLETED */}
+        {/* COMPLETED (All = merged; Completed / No-show = filtered) */}
         {showCompleted ? (
           <View style={styles.section}>
             <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>Completed</Text>
+              <Text style={styles.sectionTitle}>{completedSectionTitle}</Text>
               <Text style={styles.sectionCount}>
-                {filteredCompleted.length}
+                {displayedCompletedBucket.length}
               </Text>
             </View>
 
-            {filteredCompleted.length === 0 ? (
+            {displayedCompletedBucket.length === 0 ? (
               <View style={styles.emptyCard}>
-                <Text style={styles.emptyTitle}>No completed shifts</Text>
+                <Text style={styles.emptyTitle}>
+                  {activeFilter === "no_show"
+                    ? "No no-show reports"
+                    : activeFilter === "completed"
+                      ? "No completed shifts"
+                      : "Nothing here yet"}
+                </Text>
                 <Text style={styles.emptyText}>
-                  Completed shifts will appear here once you mark them as done.
+                  {activeFilter === "no_show"
+                    ? "If a worker does not attend, use “Report worker no-show” on an in-progress shift. Your card hold will be released when possible."
+                    : activeFilter === "completed"
+                      ? "Completed shifts will appear here once you mark them as done."
+                      : "Shifts you mark as completed appear here. Worker no-shows you report are listed in this section too."}
                 </Text>
               </View>
             ) : (
-              filteredCompleted.map((shift) => {
+              displayedCompletedBucket.map((shift) => {
                 const existingRating = ratingsByShiftId[shift.id];
+                const isNoShowShift = shift.status === "cancelled_no_show";
                 return (
                   <View key={shift.id} style={styles.card}>
                     <View style={styles.cardTop}>
@@ -1268,46 +1377,105 @@ export default function BusinessShiftsScreen() {
                       </View>
                     ) : null}
 
-                    <View style={styles.divider} />
-
-                    {existingRating ? (
-                      <View style={styles.ratedRow}>
-                        <View style={styles.ratedStarsRow}>
-                          {[1, 2, 3, 4, 5].map((n) => (
-                            <Ionicons
-                              key={n}
-                              name={
-                                existingRating.rating >= n
-                                  ? "star"
-                                  : "star-outline"
-                              }
-                              size={16}
-                              color={
-                                existingRating.rating >= n ? BLUE : "#CBD5E1"
-                              }
-                            />
-                          ))}
-                        </View>
-                        <Text style={styles.ratedText}>
-                          {existingRating.rating}/5
-                        </Text>
-                        {existingRating.comment ? (
-                          <Text style={styles.ratedComment} numberOfLines={2}>
-                            {`"${existingRating.comment}"`}
+                    {isNoShowShift ? (
+                      <>
+                        {shift.description?.trim() ? (
+                          <Text
+                            style={styles.shiftCardDescription}
+                            numberOfLines={4}
+                          >
+                            {shift.description.trim()}
                           </Text>
                         ) : null}
-                      </View>
+                        {shift.requiredSkills &&
+                        shift.requiredSkills.length > 0 ? (
+                          <View
+                            style={[styles.skillsWrap, styles.shiftSkillsOnCard]}
+                          >
+                            {shift.requiredSkills.map((skill) => (
+                              <View key={skill} style={styles.skillPill}>
+                                <Text style={styles.skillPillText}>{skill}</Text>
+                              </View>
+                            ))}
+                          </View>
+                        ) : null}
+                        <View style={styles.divider} />
+                        <Text style={styles.noShowSectionLabel}>
+                          No-show report
+                        </Text>
+                        {shift.acceptedAt ? (
+                          <Text style={styles.noShowMeta}>
+                            Worker accepted{" "}
+                            {formatDateTime(shift.acceptedAt)}
+                          </Text>
+                        ) : null}
+                        {shift.workerNoShowReportedAt ? (
+                          <Text style={styles.noShowMeta}>
+                            Reported{" "}
+                            {formatDateTime(shift.workerNoShowReportedAt)}
+                          </Text>
+                        ) : null}
+                        {shift.workerNoShowNote ? (
+                          <>
+                            <Text style={styles.noShowNoteLabel}>Your notes</Text>
+                            <Text style={styles.noShowNote}>
+                              {shift.workerNoShowNote}
+                            </Text>
+                          </>
+                        ) : null}
+                      </>
                     ) : (
-                      <Pressable
-                        style={({ pressed }) => [
-                          styles.rateBtn,
-                          pressed && { opacity: 0.95 },
-                        ]}
-                        onPress={() => openRateModal(shift)}
-                      >
-                        <Ionicons name="star-outline" size={16} color={BLUE} />
-                        <Text style={styles.rateBtnText}>Rate worker</Text>
-                      </Pressable>
+                      <>
+                        <View style={styles.divider} />
+                        {existingRating ? (
+                          <View style={styles.ratedRow}>
+                            <View style={styles.ratedStarsRow}>
+                              {[1, 2, 3, 4, 5].map((n) => (
+                                <Ionicons
+                                  key={n}
+                                  name={
+                                    existingRating.rating >= n
+                                      ? "star"
+                                      : "star-outline"
+                                  }
+                                  size={16}
+                                  color={
+                                    existingRating.rating >= n
+                                      ? BLUE
+                                      : "#CBD5E1"
+                                  }
+                                />
+                              ))}
+                            </View>
+                            <Text style={styles.ratedText}>
+                              {existingRating.rating}/5
+                            </Text>
+                            {existingRating.comment ? (
+                              <Text
+                                style={styles.ratedComment}
+                                numberOfLines={2}
+                              >
+                                {`"${existingRating.comment}"`}
+                              </Text>
+                            ) : null}
+                          </View>
+                        ) : (
+                          <Pressable
+                            style={({ pressed }) => [
+                              styles.rateBtn,
+                              pressed && { opacity: 0.95 },
+                            ]}
+                            onPress={() => openRateModal(shift)}
+                          >
+                            <Ionicons
+                              name="star-outline"
+                              size={16}
+                              color={BLUE}
+                            />
+                            <Text style={styles.rateBtnText}>Rate worker</Text>
+                          </Pressable>
+                        )}
+                      </>
                     )}
                   </View>
                 );
@@ -1667,28 +1835,51 @@ const styles = StyleSheet.create({
 
   kpiRow: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 12,
-    marginTop: 6,
-    marginBottom: 14,
+    flexWrap: "nowrap",
+    gap: 10,
+    marginTop: 8,
+    marginBottom: 20,
+    paddingBottom: 4,
+    borderBottomWidth: 1,
+    borderBottomColor: "#EEF2F6",
   },
   kpiCard: {
-    flexGrow: 1,
-    minWidth: "45%",
-    flexBasis: 0,
+    flex: 1,
+    minWidth: 0,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
-    backgroundColor: "#FFFFFF",
-    borderRadius: 16,
-    padding: 12,
+    borderColor: "#E8EDF3",
+    backgroundColor: "#FAFBFD",
+    borderRadius: 18,
+    paddingVertical: 16,
+    paddingHorizontal: 8,
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: 88,
+    shadowColor: "#64748B",
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 1,
   },
-  kpiLabel: { color: "#64748B", fontWeight: "900", fontSize: 12 },
-  kpiValue: { marginTop: 6, fontSize: 20, fontWeight: "900", color: "#0F172A" },
+  kpiLabel: {
+    color: "#475569",
+    fontWeight: "900",
+    fontSize: 12,
+    textAlign: "center",
+    letterSpacing: 0.2,
+  },
+  kpiValue: {
+    marginTop: 8,
+    fontSize: 24,
+    fontWeight: "900",
+    color: BLUE,
+    textAlign: "center",
+  },
 
   tabRowScroll: {
     flexDirection: "row",
-    gap: 10,
-    paddingBottom: 4,
+    gap: 8,
+    paddingBottom: 3,
     marginBottom: 14,
     alignItems: "center",
   },
@@ -1696,17 +1887,17 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#E2E8F0",
     backgroundColor: "#FFFFFF",
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderRadius: 14,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 12,
     alignItems: "center",
   },
   tabActive: {
     borderColor: "#DBEAFE",
     backgroundColor: "#EFF6FF",
   },
-  tabText: { color: "#475569", fontWeight: "900" },
-  tabTextActive: { color: BLUE },
+  tabText: { color: "#475569", fontWeight: "800", fontSize: 13 },
+  tabTextActive: { color: BLUE, fontSize: 13, fontWeight: "900" },
 
   section: { marginTop: 6, marginBottom: 8 },
   sectionHeader: {
@@ -1788,6 +1979,19 @@ const styles = StyleSheet.create({
 
   chipNoShow: { backgroundColor: "#FFF1F2", borderColor: "#FECACA" },
   chipTextNoShow: { color: "#B91C1C" },
+
+  chipCancelledSoft: {
+    backgroundColor: "#F8FAFC",
+    borderColor: "#E2E8F0",
+  },
+  chipTextCancelledSoft: { color: "#64748B" },
+
+  cancelledShiftNote: {
+    fontSize: 13,
+    color: "#64748B",
+    fontWeight: "700",
+    lineHeight: 19,
+  },
 
   editPostedShiftBtn: {
     flexDirection: "row",
@@ -1910,6 +2114,17 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   completeBtnText: { color: "#FFFFFF", fontWeight: "900" },
+
+  cancelAcceptedShiftBtn: {
+    marginTop: 10,
+    borderWidth: 1,
+    borderColor: "#FDBA74",
+    backgroundColor: "#FFF7ED",
+    borderRadius: 14,
+    paddingVertical: 12,
+    alignItems: "center",
+  },
+  cancelAcceptedShiftBtnText: { color: "#C2410C", fontWeight: "900" },
 
   noShowBtn: {
     marginTop: 10,

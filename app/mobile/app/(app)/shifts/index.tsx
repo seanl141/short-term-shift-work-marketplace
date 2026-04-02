@@ -515,7 +515,9 @@ export default function ShiftsScreen() {
         if (applicationStatusFilter === "open") return appStatus == null;
         if (applicationStatusFilter === "applied")
           return appStatus === "pending";
-        return appStatus === "rejected";
+        return (
+          appStatus === "rejected" || appStatus === "cancelled_by_business"
+        );
       });
     }
 
@@ -772,24 +774,29 @@ export default function ShiftsScreen() {
             const appStatus = applicationStatusByShiftId[item.id];
             const hasApplied = appStatus != null;
             const isRejected = appStatus === "rejected";
+            const isBusinessCancelled =
+              appStatus === "cancelled_by_business";
             const buttonDisabled = applyingShiftId === item.id || hasApplied;
             const label =
               applyingShiftId === item.id
                 ? "Applying..."
-                : isRejected
-                  ? "Rejected"
-                  : appStatus === "pending"
-                    ? "Applied"
-                    : appStatus === "accepted"
-                      ? "Accepted"
-                      : "Apply for shift";
+                : isBusinessCancelled
+                  ? "Cancelled by employer"
+                  : isRejected
+                    ? "Rejected"
+                    : appStatus === "pending"
+                      ? "Applied"
+                      : appStatus === "accepted"
+                        ? "Accepted"
+                        : "Apply for shift";
             return (
               <View style={styles.workerActions}>
                 <Pressable
                   style={[
                     styles.takeButton,
                     buttonDisabled && styles.takeButtonDisabled,
-                    isRejected && styles.takeButtonRejected,
+                    (isRejected || isBusinessCancelled) &&
+                      styles.takeButtonRejected,
                   ]}
                   onPress={() => onApplyForShift(item.id)}
                   disabled={buttonDisabled}

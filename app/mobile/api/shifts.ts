@@ -67,6 +67,15 @@ export async function reportWorkerNoShow(payload: {
   return res.data;
 }
 
+export async function businessCancelAcceptedShift(payload: { shiftId: string }) {
+  const fn = httpsCallable<
+    { shiftId: string },
+    { success: boolean; message: string; shiftId: string }
+  >(functions, "businessCancelAcceptedShift");
+  const res = await fn(payload);
+  return res.data;
+}
+
 export async function getShiftPaymentClientSecret(payload: { shiftId: string }) {
   const fn = httpsCallable<
     { shiftId: string },

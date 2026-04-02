@@ -27,11 +27,12 @@ import { useChatUnread } from "../../../lib/useChatUnread";
 
 const BLUE = "#1D4ED8";
 
-type HistoryFilterTab = "all" | "completed" | "no_show";
+type HistoryFilterTab = "all" | "completed" | "cancelled" | "no_show";
 
 const HISTORY_FILTER_TABS: { key: HistoryFilterTab; label: string }[] = [
   { key: "all", label: "All" },
   { key: "completed", label: "Completed" },
+  { key: "cancelled", label: "Cancelled" },
   { key: "no_show", label: "No-show" },
 ];
 
@@ -210,6 +211,8 @@ export default function ShiftHistoryScreen() {
     if (historyFilter === "all") return shifts;
     if (historyFilter === "completed")
       return shifts.filter((s) => s.status === "completed");
+    if (historyFilter === "cancelled")
+      return shifts.filter((s) => s.status === "cancelled");
     return shifts.filter((s) => s.status === "cancelled_no_show");
   }, [shifts, historyFilter]);
 
@@ -285,8 +288,9 @@ export default function ShiftHistoryScreen() {
           <View style={styles.emptyCard}>
             <Text style={styles.emptyTitle}>No shift history yet</Text>
             <Text style={styles.emptyText}>
-              Completed shifts and employer no-show reports will appear here.
-              You can rate businesses for completed shifts only.
+              Completed shifts, shifts cancelled by the employer before start,
+              and no-show reports will appear here. You can rate businesses for
+              completed shifts only.
             </Text>
             <Pressable
               style={({ pressed }) => [
@@ -335,12 +339,16 @@ export default function ShiftHistoryScreen() {
                 <Text style={styles.emptyTitle}>
                   {historyFilter === "completed"
                     ? "No completed shifts"
-                    : "No no-show reports"}
+                    : historyFilter === "cancelled"
+                      ? "No cancelled shifts"
+                      : "No no-show reports"}
                 </Text>
                 <Text style={styles.emptyText}>
                   {historyFilter === "completed"
-                    ? "Nothing matches this filter. Try No-show or All."
-                    : "Nothing matches this filter. Try Completed or All."}
+                    ? "Nothing matches this filter. Try Cancelled, No-show, or All."
+                    : historyFilter === "cancelled"
+                      ? "Nothing matches this filter. The employer cancels a shift before it starts. Try Completed or All."
+                      : "Nothing matches this filter. Try Completed or All."}
                 </Text>
                 <Pressable
                   style={({ pressed }) => [
@@ -356,6 +364,7 @@ export default function ShiftHistoryScreen() {
               filteredShifts.map((shift) => {
             const existingRating = ratingsByShiftId[shift.id];
             const isNoShow = shift.status === "cancelled_no_show";
+            const isEmployerCancelled = shift.status === "cancelled";
 
             let hoursWorked: number | null = null;
             if (shift.startTime && shift.endTime) {
@@ -368,9 +377,11 @@ export default function ShiftHistoryScreen() {
 
             const wageDetailLine =
               `€${shift.hourlyRate}/hr` +
-              (!isNoShow && hoursWorked != null
+              (!isNoShow &&
+              !isEmployerCancelled &&
+              hoursWorked != null
                 ? ` · ${hoursWorked.toFixed(1)}h · €${(hoursWorked * shift.hourlyRate).toFixed(2)}`
-                : isNoShow
+                : isNoShow || isEmployerCancelled
                   ? " · not paid"
                   : "");
             const hasBusinessChat = Boolean(shift.businessId?.trim());
@@ -392,6 +403,10 @@ export default function ShiftHistoryScreen() {
                   {isNoShow ? (
                     <View style={styles.chipNoShow}>
                       <Text style={styles.chipTextNoShow}>No-Show</Text>
+                    </View>
+                  ) : isEmployerCancelled ? (
+                    <View style={styles.chipCancelled}>
+                      <Text style={styles.chipTextCancelled}>Cancelled</Text>
                     </View>
                   ) : (
                     <View style={styles.chipCompleted}>
@@ -505,6 +520,14 @@ export default function ShiftHistoryScreen() {
                         </Text>
                       </>
                     ) : null}
+                  </>
+                ) : isEmployerCancelled ? (
+                  <>
+                    <View style={styles.divider} />
+                    <Text style={styles.employerCancelledMeta}>
+                      The employer cancelled this shift before it started. You
+                      were not paid for it.
+                    </Text>
                   </>
                 ) : (
                   <>
@@ -864,6 +887,24 @@ const styles = StyleSheet.create({
     borderColor: "#E2E8F0",
   },
   chipTextCompleted: { fontSize: 12, fontWeight: "900", color: "#334155" },
+
+  chipCancelled: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: "#F1F5F9",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  chipTextCancelled: { fontSize: 12, fontWeight: "900", color: "#64748B" },
+
+  employerCancelledMeta: {
+    marginTop: 4,
+    fontSize: 13,
+    color: "#64748B",
+    fontWeight: "700",
+    lineHeight: 18,
+  },
 
   chipNoShow: {
     borderRadius: 999,

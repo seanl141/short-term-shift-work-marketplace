@@ -207,6 +207,7 @@ export default function ShiftDetailScreen() {
   const canRenderNativeMap = isNativeMapViewAvailable();
   const hasApplied = applicationStatus != null;
   const isRejected = applicationStatus === "rejected";
+  const isBusinessCancelled = applicationStatus === "cancelled_by_business";
   const isOwnShift = shift.businessId === userId;
 
   const businessRatingStats = (() => {
@@ -222,13 +223,15 @@ export default function ShiftDetailScreen() {
 
   const applyLabel = applying
     ? "Applying..."
-    : isRejected
-      ? "Rejected"
-      : applicationStatus === "pending"
-        ? "Applied"
-        : applicationStatus === "accepted"
-          ? "Accepted"
-          : "Apply for shift";
+    : isBusinessCancelled
+      ? "Cancelled by employer"
+      : isRejected
+        ? "Rejected"
+        : applicationStatus === "pending"
+          ? "Applied"
+          : applicationStatus === "accepted"
+            ? "Accepted"
+            : "Apply for shift";
 
   // ── Main content ───────────────────────────────────────────────
   return (
@@ -499,7 +502,8 @@ export default function ShiftDetailScreen() {
               style={[
                 styles.applyButton,
                 (hasApplied || applying) && styles.applyButtonDisabled,
-                isRejected && styles.applyButtonRejected,
+                (isRejected || isBusinessCancelled) &&
+                  styles.applyButtonRejected,
               ]}
               onPress={onApply}
               disabled={hasApplied || applying}
