@@ -20,6 +20,7 @@ import type {
   UserProfile,
 } from "@shiftmarketplace/shared";
 import { createApplication, getMyApplications } from "../../api/applications";
+import { clearOnboardingIntentRole } from "../../lib/onboardingIntent";
 import {
   createConnectOnboardingLink,
   getConnectAccountStatus,
@@ -294,6 +295,11 @@ export default function HomeScreen() {
 
   const handleLogout = async () => {
     await signOut(auth);
+    try {
+      await clearOnboardingIntentRole();
+    } catch {
+      // ignore storage errors
+    }
     router.replace("/(auth)/login");
   };
 
