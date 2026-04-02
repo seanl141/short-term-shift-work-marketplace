@@ -512,7 +512,8 @@ export default function ShiftsScreen() {
       result = result.filter((s) => {
         const appStatus = applicationStatusByShiftId[s.id] ?? null;
         if (applicationStatusFilter === "open") return appStatus == null;
-        if (applicationStatusFilter === "applied") return appStatus === "pending";
+        if (applicationStatusFilter === "applied")
+          return appStatus === "pending";
         return appStatus === "rejected";
       });
     }
@@ -564,10 +565,8 @@ export default function ShiftsScreen() {
 
   const minRate = Number(minRateText);
   const maxRate = Number(maxRateText);
-  const hasMinRate =
-    minRateText.trim().length > 0 && Number.isFinite(minRate);
-  const hasMaxRate =
-    maxRateText.trim().length > 0 && Number.isFinite(maxRate);
+  const hasMinRate = minRateText.trim().length > 0 && Number.isFinite(minRate);
+  const hasMaxRate = maxRateText.trim().length > 0 && Number.isFinite(maxRate);
 
   const hasActiveFilters =
     activeSort !== "Newest" ||
@@ -696,7 +695,16 @@ export default function ShiftsScreen() {
       <TouchableOpacity
         style={styles.itemCard}
         activeOpacity={isBusiness ? 0.85 : 1}
-        onPress={isBusiness ? () => void onBusinessShiftPress(item) : undefined}
+        onPress={() => {
+          if (isBusiness) {
+            void onBusinessShiftPress(item);
+          } else {
+            router.push({
+              pathname: "/shifts/[id]",
+              params: { id: item.id },
+            });
+          }
+        }}
       >
         <View style={styles.itemTopRow}>
           <Text style={styles.itemTitle} numberOfLines={1}>
@@ -777,6 +785,22 @@ export default function ShiftsScreen() {
             return (
               <View style={styles.workerActions}>
                 <Pressable
+                  style={[
+                    styles.takeButton,
+                    buttonDisabled && styles.takeButtonDisabled,
+                    isRejected && styles.takeButtonRejected,
+                  ]}
+                  onPress={() => onApplyForShift(item.id)}
+                  disabled={buttonDisabled}
+                >
+                  <Text style={styles.takeButtonText}>{label}</Text>
+                </Pressable>
+
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.moreDetailsButton,
+                    pressed && { opacity: 0.95 },
+                  ]}
                   onPress={() =>
                     router.push({
                       pathname: "/shifts/[id]",
@@ -784,64 +808,39 @@ export default function ShiftsScreen() {
                     })
                   }
                 >
-                  <Pressable
-                    style={[
-                      styles.takeButton,
-                      buttonDisabled && styles.takeButtonDisabled,
-                      isRejected && styles.takeButtonRejected,
-                    ]}
-                    onPress={() => onApplyForShift(item.id)}
-                    disabled={buttonDisabled}
-                  >
-                    <Text style={styles.takeButtonText}>{label}</Text>
-                  </Pressable>
+                  <Ionicons
+                    name="information-circle-outline"
+                    size={18}
+                    color="#0F172A"
+                  />
+                </Pressable>
 
-                  <Pressable
-                    style={({ pressed }) => [
-                      styles.moreDetailsButton,
-                      pressed && { opacity: 0.95 },
-                    ]}
-                    onPress={() =>
-                      router.push({
-                        pathname: "/shifts/[id]",
-                        params: { id: item.id },
-                      })
-                    }
-                  >
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.messageIconButton,
+                    pressed && { opacity: 0.95 },
+                  ]}
+                  onPress={() =>
+                    router.push({
+                      pathname: "/(app)/messages/new",
+                      params: {
+                        otherUid: item.businessId,
+                        shiftId: item.id,
+                        shiftTitle: item.title,
+                      },
+                    })
+                  }
+                >
+                  <View style={styles.iconWithBadgeOnCard}>
                     <Ionicons
-                      name="information-circle-outline"
+                      name="chatbubble-ellipses-outline"
                       size={18}
                       color="#0F172A"
                     />
-                  </Pressable>
-
-                  <Pressable
-                    style={({ pressed }) => [
-                      styles.messageIconButton,
-                      pressed && { opacity: 0.95 },
-                    ]}
-                    onPress={() =>
-                      router.push({
-                        pathname: "/(app)/messages/new",
-                        params: {
-                          otherUid: item.businessId,
-                          shiftId: item.id,
-                          shiftTitle: item.title,
-                        },
-                      })
-                    }
-                  >
-                    <View style={styles.iconWithBadgeOnCard}>
-                      <Ionicons
-                        name="chatbubble-ellipses-outline"
-                        size={18}
-                        color="#0F172A"
-                      />
-                      {unreadShiftIds.has(item.id) ? (
-                        <View style={styles.unreadDotOnCard} />
-                      ) : null}
-                    </View>
-                  </Pressable>
+                    {unreadShiftIds.has(item.id) ? (
+                      <View style={styles.unreadDotOnCard} />
+                    ) : null}
+                  </View>
                 </Pressable>
               </View>
             );
@@ -996,12 +995,18 @@ export default function ShiftsScreen() {
           onPress={() => setFilterOpen(false)}
           accessibilityLabel="Close filters"
         >
-          <Pressable style={styles.filterModal} onPress={(e) => e.stopPropagation()}>
+          <Pressable
+            style={styles.filterModal}
+            onPress={(e) => e.stopPropagation()}
+          >
             <View style={styles.modalHeaderRow}>
               <Text style={styles.filterModalTitle}>Filters</Text>
               <Pressable
                 onPress={() => setFilterOpen(false)}
-                style={({ pressed }) => [styles.closeBtn, pressed && { opacity: 0.85 }]}
+                style={({ pressed }) => [
+                  styles.closeBtn,
+                  pressed && { opacity: 0.85 },
+                ]}
                 accessibilityRole="button"
                 accessibilityLabel="Close"
               >
@@ -1107,7 +1112,9 @@ export default function ShiftsScreen() {
                   <Text style={styles.rateLabel}>From</Text>
                   <TextInput
                     value={startTimeFromText}
-                    onChangeText={(t) => setStartTimeFromText(formatTimeTyping(t))}
+                    onChangeText={(t) =>
+                      setStartTimeFromText(formatTimeTyping(t))
+                    }
                     placeholder="09:00"
                     placeholderTextColor="#94A3B8"
                     keyboardType="numbers-and-punctuation"
@@ -1123,7 +1130,9 @@ export default function ShiftsScreen() {
                   <Text style={styles.rateLabel}>To</Text>
                   <TextInput
                     value={startTimeToText}
-                    onChangeText={(t) => setStartTimeToText(formatTimeTyping(t))}
+                    onChangeText={(t) =>
+                      setStartTimeToText(formatTimeTyping(t))
+                    }
                     placeholder="17:00"
                     placeholderTextColor="#94A3B8"
                     keyboardType="numbers-and-punctuation"
@@ -1254,13 +1263,19 @@ export default function ShiftsScreen() {
                   setApplicationStatusFilter("all");
                   setMinBusinessRating(null);
                 }}
-                style={({ pressed }) => [styles.clearBtn, pressed && { opacity: 0.95 }]}
+                style={({ pressed }) => [
+                  styles.clearBtn,
+                  pressed && { opacity: 0.95 },
+                ]}
               >
                 <Text style={styles.clearBtnText}>Clear</Text>
               </Pressable>
               <Pressable
                 onPress={() => setFilterOpen(false)}
-                style={({ pressed }) => [styles.applyBtn, pressed && { opacity: 0.95 }]}
+                style={({ pressed }) => [
+                  styles.applyBtn,
+                  pressed && { opacity: 0.95 },
+                ]}
               >
                 <Text style={styles.applyBtnText}>Done</Text>
               </Pressable>
@@ -1474,7 +1489,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
-  filterIconWrap: { width: 22, height: 22, alignItems: "center", justifyContent: "center" },
+  filterIconWrap: {
+    width: 22,
+    height: 22,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   activeDot: {
     position: "absolute",
     right: -1,
