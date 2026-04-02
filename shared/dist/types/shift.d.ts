@@ -36,6 +36,10 @@ export interface CreateShiftInput {
     endTime: string;
     requiredSkills: string[];
 }
+/** Business may update a posted shift only while there are no pending/accepted applications. */
+export interface UpdatePostedShiftInput extends CreateShiftInput {
+    shiftId: string;
+}
 export type ShiftApplicationStatus = "pending" | "accepted" | "rejected";
 export interface ShiftApplication {
     id: string;

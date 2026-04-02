@@ -764,6 +764,12 @@ export default function BusinessShiftsScreen() {
                 const shiftApps = (
                   applicationsByShiftId[shift.id] ?? []
                 ).filter((a) => a.status === "pending");
+                const canEditPostedShift = !(
+                  applicationsByShiftId[shift.id] ?? []
+                ).some(
+                  (a) =>
+                    a.status === "pending" || a.status === "accepted",
+                );
 
                 return (
                   <View key={shift.id} style={styles.card}>
@@ -778,6 +784,32 @@ export default function BusinessShiftsScreen() {
                     </View>
 
                     <View style={styles.divider} />
+
+                    {canEditPostedShift ? (
+                      <Pressable
+                        style={({ pressed }) => [
+                          styles.editPostedShiftBtn,
+                          pressed && { opacity: 0.92 },
+                        ]}
+                        onPress={() =>
+                          router.push({
+                            pathname: "/(app)/post-shift",
+                            params: { editShiftId: shift.id },
+                          })
+                        }
+                        accessibilityRole="button"
+                        accessibilityLabel="Edit shift details"
+                      >
+                        <Ionicons
+                          name="create-outline"
+                          size={18}
+                          color={BLUE}
+                        />
+                        <Text style={styles.editPostedShiftBtnText}>
+                          Edit shift details
+                        </Text>
+                      </Pressable>
+                    ) : null}
 
                     <View style={styles.appsHeader}>
                       <Text style={styles.appsTitle}>Applications</Text>
@@ -1756,6 +1788,24 @@ const styles = StyleSheet.create({
 
   chipNoShow: { backgroundColor: "#FFF1F2", borderColor: "#FECACA" },
   chipTextNoShow: { color: "#B91C1C" },
+
+  editPostedShiftBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    marginBottom: 12,
+    paddingVertical: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "#DBEAFE",
+    backgroundColor: "#EFF6FF",
+  },
+  editPostedShiftBtnText: {
+    fontWeight: "900",
+    color: BLUE,
+    fontSize: 14,
+  },
 
   appsHeader: {
     flexDirection: "row",

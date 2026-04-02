@@ -1,5 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   Modal,
   Platform,
@@ -13,9 +14,13 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import type { CreateShiftInput } from "@shiftmarketplace/shared";
-import { createShift } from "../../../api/shifts";
+import {
+  createShift,
+  getShiftsByIds,
+  updatePostedShift,
+} from "../../../api/shifts";
 
 const BLUE = "#1D4ED8";
 
@@ -362,7 +367,13 @@ function DateTimeModal({
 }
 
 export default function PostShiftScreen() {
+  const params = useLocalSearchParams<{ editShiftId?: string }>();
+  const editShiftId =
+    typeof params.editShiftId === "string" ? params.editShiftId.trim() : "";
+  const isEditMode = Boolean(editShiftId);
+
   const [loading, setLoading] = useState(false);
+  const [prefillLoading, setPrefillLoading] = useState(isEditMode);
 
   const [form, setForm] = useState({
     title: "",
@@ -381,6 +392,47 @@ export default function PostShiftScreen() {
 
   const [startOpen, setStartOpen] = useState(false);
   const [endOpen, setEndOpen] = useState(false);
+
+  useEffect(() => {
+    if (!editShiftId) {
+      setPrefillLoading(false);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const shifts = await getShiftsByIds([editShiftId]);
+        const s = shifts[0];
+        if (cancelled) return;
+        if (!s || s.status !== "posted") {
+          Alert.alert("Unavailable", "This shift cannot be edited.");
+          router.back();
+          return;
+        }
+        setForm({
+          title: s.title ?? "",
+          description: s.description ?? "",
+          location: s.location ?? "",
+          hourlyRate: String(s.hourlyRate ?? ""),
+          requiredSkills: s.requiredSkills?.length
+            ? s.requiredSkills.join(", ")
+            : "",
+        });
+        setStartTime(new Date(s.startTime));
+        setEndTime(new Date(s.endTime));
+      } catch {
+        if (!cancelled) {
+          Alert.alert("Error", "Could not load this shift.");
+          router.back();
+        }
+      } finally {
+        if (!cancelled) setPrefillLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [editShiftId]);
 
   const submit = async () => {
     if (!form.title.trim() || !form.location.trim() || !form.hourlyRate.trim()) {
@@ -416,11 +468,22 @@ export default function PostShiftScreen() {
           : [],
       };
 
-      await createShift(payload);
-      Alert.alert("Success", "Shift posted successfully!");
+      if (isEditMode) {
+        await updatePostedShift({ shiftId: editShiftId, ...payload });
+        Alert.alert("Success", "Shift updated.");
+      } else {
+        await createShift(payload);
+        Alert.alert("Success", "Shift posted successfully!");
+      }
       router.back();
-    } catch (err: any) {
-      Alert.alert("Error", err?.message || "Failed to post shift.");
+    } catch (err: unknown) {
+      const msg =
+        err && typeof err === "object" && "message" in err
+          ? String((err as { message: string }).message)
+          : isEditMode
+            ? "Failed to update shift."
+            : "Failed to post shift.";
+      Alert.alert("Error", msg);
     } finally {
       setLoading(false);
     }
@@ -448,13 +511,26 @@ export default function PostShiftScreen() {
                 <Ionicons name="chevron-back" size={22} color="#0F172A" />
               </Pressable>
               <View style={{ flex: 1 }}>
-                <Text style={styles.title}>Post a Shift</Text>
+                <Text style={styles.title}>
+                  {isEditMode ? "Edit shift" : "Post a Shift"}
+                </Text>
                 <Text style={styles.subTitle}>
-                  Fill urgent work fast — add the details below.
+                  {isEditMode
+                    ? "You can change details while the shift is open and there are no pending or accepted applicants."
+                    : "Fill urgent work fast — add the details below."}
                 </Text>
               </View>
             </View>
 
+            {prefillLoading ? (
+              <View style={styles.prefillSpinner}>
+                <ActivityIndicator size="large" color={BLUE} />
+                <Text style={styles.prefillSpinnerText}>Loading shift…</Text>
+              </View>
+            ) : null}
+
+            {(!isEditMode || !prefillLoading) && (
+              <>
             <Text style={styles.label}>Job title *</Text>
             <TextInput
               style={styles.input}
@@ -535,20 +611,30 @@ export default function PostShiftScreen() {
 
             <Pressable
               onPress={submit}
-              disabled={loading}
+              disabled={loading || prefillLoading}
               style={({ pressed }) => [
                 styles.submit,
-                pressed && !loading && { opacity: 0.95 },
-                loading && { opacity: 0.6 },
+                pressed && !loading && !prefillLoading && { opacity: 0.95 },
+                (loading || prefillLoading) && { opacity: 0.6 },
               ]}
             >
-              <Text style={styles.submitText}>{loading ? "Posting..." : "Post shift"}</Text>
+              <Text style={styles.submitText}>
+                {loading
+                  ? isEditMode
+                    ? "Saving..."
+                    : "Posting..."
+                  : isEditMode
+                    ? "Save changes"
+                    : "Post shift"}
+              </Text>
             </Pressable>
+              </>
+            )}
           </View>
         </ScrollView>
 
         <DateTimeModal
-          visible={startOpen}
+          visible={startOpen && (!isEditMode || !prefillLoading)}
           title="Start time"
           value={startTime}
           onCancel={() => setStartOpen(false)}
@@ -565,7 +651,7 @@ export default function PostShiftScreen() {
         />
 
         <DateTimeModal
-          visible={endOpen}
+          visible={endOpen && (!isEditMode || !prefillLoading)}
           title="End time"
           value={endTime}
           onCancel={() => setEndOpen(false)}
@@ -611,6 +697,12 @@ const styles = StyleSheet.create({
   },
   title: { fontSize: 26, fontWeight: "900", color: "#0F172A" },
   subTitle: { marginTop: 6, color: "#475569", fontWeight: "700" },
+  prefillSpinner: {
+    paddingVertical: 28,
+    alignItems: "center",
+    gap: 12,
+  },
+  prefillSpinnerText: { color: "#64748B", fontWeight: "700" },
 
   label: {
     marginTop: 16,

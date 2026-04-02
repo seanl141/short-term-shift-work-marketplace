@@ -1,6 +1,10 @@
 import { httpsCallable } from "firebase/functions";
 import { functions } from "../lib/firebase";
-import { CreateShiftInput, Shift } from "@shiftmarketplace/shared";
+import {
+  CreateShiftInput,
+  Shift,
+  UpdatePostedShiftInput,
+} from "@shiftmarketplace/shared";
 
 type GetShiftsArgs = {
   status?: string;
@@ -23,6 +27,15 @@ export async function createShift(payload: CreateShiftInput) {
     CreateShiftInput,
     { shift: Shift; success: boolean }
   >(functions, "createShift");
+  const res = await fn(payload);
+  return res.data;
+}
+
+export async function updatePostedShift(payload: UpdatePostedShiftInput) {
+  const fn = httpsCallable<
+    UpdatePostedShiftInput,
+    { shift: Shift; success: boolean }
+  >(functions, "updatePostedShift");
   const res = await fn(payload);
   return res.data;
 }
