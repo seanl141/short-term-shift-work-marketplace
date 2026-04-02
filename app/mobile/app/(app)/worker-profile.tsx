@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
+  Modal,
   Platform,
   Pressable,
   ScrollView,
@@ -18,8 +19,24 @@ import type { UserProfile } from "@shiftmarketplace/shared";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { auth } from "../../lib/firebase";
 import { getUserProfile, updateWorkerProfile } from "../../lib/profile";
+import { getMyNoShowCount30d } from "../../api/shifts";
 
 const BLUE = "#1D4ED8";
+
+/** Warning colors only — layout matches other profile fields */
+const NO_SHOW_THEME = {
+  label: "#92400E",
+  value: "#B45309",
+  icon: "#B45309",
+  fieldBg: "#FFF7ED",
+  fieldBorder: "#FDBA74",
+} as const;
+
+const NO_SHOW_HELP_TITLE = "No-Show Records (Last 30 days)";
+const NO_SHOW_HELP_BODY =
+  "This number is how many times, in the last 30 days, an employer reported that you did not attend a shift you had already been accepted for.";
+const NO_SHOW_HELP_BUSINESS =
+  "The same rolling 30-day count is shown to businesses when you apply, so they can make informed hiring decisions.";
 
 const errorMessageFor = (error: unknown) => {
   if (
@@ -46,6 +63,8 @@ export default function WorkerProfileScreen() {
   const [phone, setPhone] = useState("");
   const [experienceSummary, setExperienceSummary] = useState("");
   const [skills, setSkills] = useState("");
+  const [noShowCount30d, setNoShowCount30d] = useState(0);
+  const [noShowHelpVisible, setNoShowHelpVisible] = useState(false);
 
   const loadProfile = useCallback(async () => {
     if (!uid) {
@@ -57,13 +76,17 @@ export default function WorkerProfileScreen() {
     setError(null);
 
     try {
-      const profileData = await getUserProfile(uid);
+      const [profileData, recentNoShows] = await Promise.all([
+        getUserProfile(uid),
+        getMyNoShowCount30d().catch(() => 0),
+      ]);
 
       if (!profileData || profileData.role !== "worker") {
         router.replace("/(app)/home");
         return;
       }
 
+      setNoShowCount30d(typeof recentNoShows === "number" ? recentNoShows : 0);
       setProfile(profileData);
       setFullName(profileData.fullName ?? auth.currentUser?.displayName ?? "");
       setPhone(profileData.phone ?? "");
@@ -226,6 +249,34 @@ export default function WorkerProfileScreen() {
               selectionColor={BLUE}
             />
 
+            <View style={styles.labelWithHelpRow}>
+              <Text style={styles.noShowLabelInline}>
+                No-Show Records (Last 30 days)
+              </Text>
+              <Pressable
+                style={({ pressed }) => [{ opacity: pressed ? 0.7 : 1 }]}
+                onPress={() => setNoShowHelpVisible(true)}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                accessibilityRole="button"
+                accessibilityLabel="What are no-show records?"
+              >
+                <Ionicons
+                  name="help-circle-outline"
+                  size={18}
+                  color={NO_SHOW_THEME.icon}
+                />
+              </Pressable>
+            </View>
+            <View
+              style={[styles.readOnlyField, styles.noShowReadOnlyField]}
+              accessibilityRole="text"
+              accessibilityLabel={`No-show records in the last 30 days: ${noShowCount30d}`}
+            >
+              <Text style={[styles.readOnlyText, styles.noShowReadOnlyText]}>
+                {noShowCount30d}
+              </Text>
+            </View>
+
             {error ? <Text style={styles.error}>{error}</Text> : null}
 
             <Pressable
@@ -244,6 +295,79 @@ export default function WorkerProfileScreen() {
           </View>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      <Modal
+        visible={noShowHelpVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setNoShowHelpVisible(false)}
+      >
+        <Pressable
+          style={styles.helpModalOverlay}
+          onPress={() => setNoShowHelpVisible(false)}
+          accessibilityRole="button"
+          accessibilityLabel="Dismiss"
+        >
+          <Pressable
+            style={styles.helpModalCard}
+            onPress={(e) => e.stopPropagation()}
+            accessibilityViewIsModal
+          >
+            <View style={styles.helpModalTopRow}>
+              <View style={styles.helpModalIconBadge}>
+                <Ionicons
+                  name="help-circle-outline"
+                  size={26}
+                  color={BLUE}
+                />
+              </View>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.helpModalCloseBtn,
+                  pressed && { opacity: 0.75 },
+                ]}
+                onPress={() => setNoShowHelpVisible(false)}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+              >
+                <Ionicons name="close" size={22} color="#64748B" />
+              </Pressable>
+            </View>
+
+            <Text style={styles.helpModalTitle}>{NO_SHOW_HELP_TITLE}</Text>
+
+            <ScrollView
+              style={styles.helpModalScroll}
+              showsVerticalScrollIndicator={false}
+              bounces={false}
+            >
+              <Text style={styles.helpModalBody}>{NO_SHOW_HELP_BODY}</Text>
+              <View style={styles.helpModalCallout}>
+                <Ionicons
+                  name="briefcase-outline"
+                  size={20}
+                  color={BLUE}
+                  style={styles.helpModalCalloutIcon}
+                />
+                <Text style={styles.helpModalCalloutText}>
+                  {NO_SHOW_HELP_BUSINESS}
+                </Text>
+              </View>
+            </ScrollView>
+
+            <Pressable
+              style={({ pressed }) => [
+                styles.helpModalPrimaryBtn,
+                pressed && { opacity: 0.92 },
+              ]}
+              onPress={() => setNoShowHelpVisible(false)}
+            >
+              <Text style={styles.helpModalPrimaryBtnText}>Got it</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -297,10 +421,30 @@ const styles = StyleSheet.create({
   },
   subtitle: {
     marginTop: 6,
-    marginBottom: 18,
+    marginBottom: 14,
     color: "#475569",
     fontSize: 14,
     lineHeight: 20,
+  },
+  labelWithHelpRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 4,
+    marginBottom: 8,
+    maxWidth: "100%",
+  },
+  noShowLabelInline: {
+    color: NO_SHOW_THEME.label,
+    fontWeight: "800",
+    fontSize: 13,
+  },
+  noShowReadOnlyField: {
+    borderColor: NO_SHOW_THEME.fieldBorder,
+    backgroundColor: NO_SHOW_THEME.fieldBg,
+  },
+  noShowReadOnlyText: {
+    color: NO_SHOW_THEME.value,
   },
   label: {
     marginBottom: 8,
@@ -348,6 +492,104 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   saveButtonText: {
+    color: "#FFFFFF",
+    fontWeight: "900",
+    fontSize: 16,
+  },
+
+  helpModalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(15, 23, 42, 0.45)",
+    justifyContent: "center",
+    alignItems: "center",
+    padding: 24,
+  },
+  helpModalCard: {
+    width: "100%",
+    maxWidth: 360,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 20,
+    paddingHorizontal: 20,
+    paddingTop: 18,
+    paddingBottom: 20,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    shadowColor: "#0F172A",
+    shadowOffset: { width: 0, height: 12 },
+    shadowOpacity: 0.12,
+    shadowRadius: 24,
+    elevation: 8,
+  },
+  helpModalTopRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    marginBottom: 12,
+  },
+  helpModalIconBadge: {
+    width: 48,
+    height: 48,
+    borderRadius: 14,
+    backgroundColor: "#EFF6FF",
+    borderWidth: 1,
+    borderColor: "#DBEAFE",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  helpModalCloseBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    backgroundColor: "#F1F5F9",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  helpModalTitle: {
+    fontSize: 20,
+    fontWeight: "900",
+    color: "#0F172A",
+    letterSpacing: -0.3,
+    marginTop: 4,
+    marginBottom: 16,
+  },
+  helpModalScroll: {
+    maxHeight: 220,
+    marginBottom: 18,
+  },
+  helpModalBody: {
+    fontSize: 15,
+    lineHeight: 23,
+    color: "#475569",
+    fontWeight: "600",
+  },
+  helpModalCallout: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 12,
+    marginTop: 16,
+    padding: 14,
+    borderRadius: 14,
+    backgroundColor: "#EFF6FF",
+    borderWidth: 1,
+    borderColor: "#DBEAFE",
+  },
+  helpModalCalloutIcon: {
+    marginTop: 1,
+  },
+  helpModalCalloutText: {
+    flex: 1,
+    fontSize: 14,
+    lineHeight: 21,
+    color: "#1E3A8A",
+    fontWeight: "700",
+  },
+  helpModalPrimaryBtn: {
+    backgroundColor: BLUE,
+    borderRadius: 14,
+    paddingVertical: 14,
+    alignItems: "center",
+  },
+  helpModalPrimaryBtnText: {
     color: "#FFFFFF",
     fontWeight: "900",
     fontSize: 16,

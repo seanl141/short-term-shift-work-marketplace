@@ -35,6 +35,7 @@ import {
 import {
   completeShift,
   getShifts,
+  reportWorkerNoShow,
 } from "../../../api/shifts";
 import { auth } from "../../../lib/firebase";
 import { getUserProfile } from "../../../lib/profile";
@@ -51,6 +52,7 @@ const statusLabel: Record<string, string> = {
   in_progress: "In progress",
   completed: "Completed",
   cancelled: "Cancelled",
+  cancelled_no_show: "Worker no-show",
 };
 
 const formatDateTime = (iso: string) => {
@@ -66,28 +68,56 @@ const formatDateTime = (iso: string) => {
 };
 
 function getCallableErrorMessage(err: unknown, fallback: string): string {
-  if (!err || typeof err !== "object") return fallback;
-  const e = err as { message?: string; details?: unknown };
-  if (e.details && typeof e.details === "string") return e.details;
-  if (
-    e.details &&
-    typeof e.details === "object" &&
-    e.details !== null &&
-    "message" in e.details
-  ) {
-    return String((e.details as { message: string }).message);
+  if (err == null) return fallback;
+  if (typeof err === "string") return err.trim() || fallback;
+
+  const e = err as {
+    code?: string;
+    message?: string;
+    details?: unknown;
+    customData?: { message?: string } | Record<string, unknown>;
+  };
+
+  const parts: string[] = [];
+
+  if (typeof e.code === "string" && e.code.length > 0) {
+    parts.push(e.code);
   }
-  if (e.message && e.message !== "INTERNAL" && e.message !== "internal")
-    return e.message;
-  return fallback;
+
+  if (e.details != null) {
+    if (typeof e.details === "string") {
+      parts.push(e.details);
+    } else if (typeof e.details === "object" && e.details !== null) {
+      const d = e.details as { message?: unknown };
+      if (typeof d.message === "string") parts.push(d.message);
+    }
+  }
+
+  if (e.customData && typeof e.customData === "object" && e.customData !== null) {
+    const cd = e.customData as { message?: unknown };
+    if (typeof cd.message === "string") parts.push(cd.message);
+  }
+
+  const msg = typeof e.message === "string" ? e.message : "";
+  if (msg && msg !== "INTERNAL" && msg.toLowerCase() !== "internal") {
+    parts.push(msg);
+  } else if (msg && /internal/i.test(msg)) {
+    parts.push(
+      "Server returned an internal error. In Firebase Console open Functions → Logs, filter by getShifts, and retry.",
+    );
+  }
+
+  const joined = parts.filter(Boolean).join("\n").trim();
+  return joined || fallback;
 }
 
-type FilterTab = "all" | "open" | "in_progress" | "completed";
+type FilterTab = "all" | "open" | "in_progress" | "no_show" | "completed";
 
 const FILTER_TABS: { key: FilterTab; label: string }[] = [
   { key: "all", label: "All" },
   { key: "open", label: "Open" },
   { key: "in_progress", label: "In progress" },
+  { key: "no_show", label: "No-show" },
   { key: "completed", label: "Completed" },
 ];
 
@@ -118,6 +148,11 @@ export default function BusinessShiftsScreen() {
     null,
   );
   const [completingShiftId, setCompletingShiftId] = useState<string | null>(
+    null,
+  );
+  const [noShowModalShift, setNoShowModalShift] = useState<Shift | null>(null);
+  const [noShowNote, setNoShowNote] = useState("");
+  const [reportingNoShowId, setReportingNoShowId] = useState<string | null>(
     null,
   );
   const [ratingsByShiftId, setRatingsByShiftId] = useState<
@@ -165,10 +200,10 @@ export default function BusinessShiftsScreen() {
       try {
         const [profileData, allShifts, apps] = await Promise.all([
           getUserProfile(uid),
-          getShifts({ limit: 200 }),
+          getShifts({ mine: true, limit: 200 }),
           getApplicationsForBusiness(),
         ]);
-        const myShifts = allShifts.filter((s) => s.businessId === uid);
+        const myShifts = allShifts;
         setProfile(profileData);
         setShifts(myShifts);
         setApplications(apps);
@@ -187,8 +222,22 @@ export default function BusinessShiftsScreen() {
         } else {
           setRatingsByShiftId({});
         }
-      } catch {
-        Alert.alert("Error", "Unable to load shifts and applications.");
+      } catch (err: unknown) {
+        const detail = getCallableErrorMessage(err, "");
+        const hint = [
+          "This page loads your profile, your shifts, and applications. Any of those calls can fail.",
+          "",
+          "Common fixes:",
+          "• Firestore: deploy indexes from the repo, then wait until each index shows Enabled (not Building).",
+          "  firebase deploy --only firestore:indexes",
+          "• Functions: deploy the latest getShifts (uses businessId + createdAt query).",
+          "  firebase deploy --only functions:getShifts",
+          "• Project: confirm app/.env uses the same Firebase project you deployed to.",
+        ].join("\n");
+        Alert.alert(
+          "Your shifts could not load",
+          detail.trim() ? `${detail}\n\n${hint}` : hint,
+        );
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -248,23 +297,38 @@ export default function BusinessShiftsScreen() {
     [shifts],
   );
 
+  const noShowShifts = useMemo(
+    () =>
+      shifts
+        .filter((s) => s.status === "cancelled_no_show")
+        .sort(
+          (a, b) =>
+            new Date(b.workerNoShowReportedAt ?? b.createdAt).getTime() -
+            new Date(a.workerNoShowReportedAt ?? a.createdAt).getTime(),
+        ),
+    [shifts],
+  );
+
   const filteredOpen = useMemo(() => openShifts, [openShifts]);
   const filteredInProgress = useMemo(
     () => inProgressShifts,
     [inProgressShifts],
   );
   const filteredCompleted = useMemo(() => completedShifts, [completedShifts]);
+  const filteredNoShow = useMemo(() => noShowShifts, [noShowShifts]);
 
   const kpiActive = useMemo(() => openShifts.length, [openShifts]);
   const kpiInProgress = useMemo(
     () => inProgressShifts.length,
     [inProgressShifts],
   );
+  const kpiNoShow = useMemo(() => noShowShifts.length, [noShowShifts]);
   const kpiCompleted = useMemo(() => completedShifts.length, [completedShifts]);
 
   const showOpen = activeFilter === "all" || activeFilter === "open";
   const showInProgress =
     activeFilter === "all" || activeFilter === "in_progress";
+  const showNoShow = activeFilter === "all" || activeFilter === "no_show";
   const showCompleted = activeFilter === "all" || activeFilter === "completed";
 
   const handleAccept = useCallback(
@@ -366,6 +430,41 @@ export default function BusinessShiftsScreen() {
     },
     [load],
   );
+
+  const openNoShowModal = useCallback((shift: Shift) => {
+    setNoShowModalShift(shift);
+    setNoShowNote("");
+  }, []);
+
+  const closeNoShowModal = useCallback(() => {
+    setNoShowModalShift(null);
+    setNoShowNote("");
+  }, []);
+
+  const handleSubmitNoShow = useCallback(async () => {
+    if (!noShowModalShift) return;
+    setReportingNoShowId(noShowModalShift.id);
+    try {
+      const result = await reportWorkerNoShow({
+        shiftId: noShowModalShift.id,
+        note: noShowNote.trim() || undefined,
+      });
+      Alert.alert(
+        "No-show recorded",
+        result?.message ??
+          "The payment hold has been released when applicable.",
+      );
+      closeNoShowModal();
+      await load(false);
+    } catch (err: unknown) {
+      Alert.alert(
+        "Error",
+        getCallableErrorMessage(err, "Could not submit no-show report."),
+      );
+    } finally {
+      setReportingNoShowId(null);
+    }
+  }, [noShowModalShift, noShowNote, closeNoShowModal, load]);
 
   const openWorkerProfile = useCallback(
     async (application: ShiftApplication) => {
@@ -497,6 +596,7 @@ export default function BusinessShiftsScreen() {
     const isCompleted = status === "completed";
     const isOpen = status === "posted";
     const isInProgress = status === "accepted" || status === "in_progress";
+    const isNoShow = status === "cancelled_no_show";
 
     return (
       <View
@@ -505,6 +605,7 @@ export default function BusinessShiftsScreen() {
           isOpen && styles.chipOpen,
           isInProgress && styles.chipProgress,
           isCompleted && styles.chipCompleted,
+          isNoShow && styles.chipNoShow,
         ]}
       >
         <Text
@@ -513,6 +614,7 @@ export default function BusinessShiftsScreen() {
             isOpen && styles.chipTextOpen,
             isInProgress && styles.chipTextProgress,
             isCompleted && styles.chipTextCompleted,
+            isNoShow && styles.chipTextNoShow,
           ]}
         >
           {label}
@@ -596,13 +698,21 @@ export default function BusinessShiftsScreen() {
             <Text style={styles.kpiValue}>{kpiInProgress}</Text>
           </View>
           <View style={styles.kpiCard}>
+            <Text style={styles.kpiLabel}>No-show</Text>
+            <Text style={styles.kpiValue}>{kpiNoShow}</Text>
+          </View>
+          <View style={styles.kpiCard}>
             <Text style={styles.kpiLabel}>Completed</Text>
             <Text style={styles.kpiValue}>{kpiCompleted}</Text>
           </View>
         </View>
 
         {/* Filter tabs */}
-        <View style={styles.tabRow}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.tabRowScroll}
+        >
           {FILTER_TABS.map((t) => (
             <Pressable
               key={t.key}
@@ -623,7 +733,7 @@ export default function BusinessShiftsScreen() {
               </Text>
             </Pressable>
           ))}
-        </View>
+        </ScrollView>
 
         {/* OPEN */}
         {showOpen ? (
@@ -704,6 +814,16 @@ export default function BusinessShiftsScreen() {
                                     {app.skills.join(", ")}
                                   </Text>
                                 ) : null}
+                                <Text
+                                  style={[
+                                    styles.appNoShowStat,
+                                    (app.workerNoShowCount ?? 0) > 0 &&
+                                      styles.appNoShowStatHighlight,
+                                  ]}
+                                >
+                                  No-shows (last 30 days):{" "}
+                                  {app.workerNoShowCount ?? 0}
+                                </Text>
                               </View>
                             </View>
 
@@ -888,6 +1008,148 @@ export default function BusinessShiftsScreen() {
                           : "Mark as completed"}
                       </Text>
                     </Pressable>
+                  ) : null}
+
+                  <Pressable
+                    style={({ pressed }) => [
+                      styles.noShowBtn,
+                      pressed &&
+                        reportingNoShowId !== shift.id && { opacity: 0.95 },
+                      reportingNoShowId === shift.id && { opacity: 0.6 },
+                    ]}
+                    onPress={() => openNoShowModal(shift)}
+                    disabled={reportingNoShowId === shift.id}
+                  >
+                    <Text style={styles.noShowBtnText}>
+                      {reportingNoShowId === shift.id
+                        ? "Submitting…"
+                        : "Report worker no-show"}
+                    </Text>
+                  </Pressable>
+                </View>
+              ))
+            )}
+          </View>
+        ) : null}
+
+        {/* NO-SHOW */}
+        {showNoShow ? (
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Worker no-shows</Text>
+              <Text style={styles.sectionCount}>{filteredNoShow.length}</Text>
+            </View>
+
+            {filteredNoShow.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <Text style={styles.emptyTitle}>No no-show reports</Text>
+                <Text style={styles.emptyText}>
+                  If a worker does not attend, use “Report worker no-show” on an
+                  in-progress shift. Your card hold will be released when
+                  possible.
+                </Text>
+              </View>
+            ) : (
+              filteredNoShow.map((shift) => (
+                <View key={shift.id} style={styles.card}>
+                  <View style={styles.cardTop}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.cardTitle} numberOfLines={1}>
+                        {shift.title}
+                      </Text>
+                      {renderShiftMeta(shift)}
+                    </View>
+                    {renderStatusChip(shift.status)}
+                  </View>
+
+                  {shift.assignedWorkerName ? (
+                    <View style={styles.workerRowFull}>
+                      <Text style={styles.workerLine} numberOfLines={1}>
+                        <Ionicons
+                          name="person-outline"
+                          size={13}
+                          color="#0F172A"
+                        />{" "}
+                        {shift.assignedWorkerName}
+                      </Text>
+                      {shift.assignedWorkerId ? (
+                        <Pressable
+                          style={({ pressed }) => [
+                            styles.messageIconButtonSm,
+                            pressed && { opacity: 0.95 },
+                          ]}
+                          onPress={() =>
+                            router.push({
+                              pathname: "/(app)/messages/new",
+                              params: {
+                                otherUid: shift.assignedWorkerId as string,
+                                shiftId: shift.id,
+                                shiftTitle: shift.title,
+                              },
+                            })
+                          }
+                          accessibilityRole="button"
+                          accessibilityLabel="Message assigned worker"
+                        >
+                          <View style={styles.iconWithBadgeOnCard}>
+                            <Ionicons
+                              name="chatbubble-ellipses-outline"
+                              size={16}
+                              color="#0F172A"
+                            />
+                            {hasUnreadForShiftChat(
+                              shift.id,
+                              shift.assignedWorkerId as string,
+                            ) ? (
+                              <View style={styles.unreadDotOnCard} />
+                            ) : null}
+                          </View>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  ) : null}
+
+                  {shift.description?.trim() ? (
+                    <Text
+                      style={styles.shiftCardDescription}
+                      numberOfLines={4}
+                    >
+                      {shift.description.trim()}
+                    </Text>
+                  ) : null}
+
+                  {shift.requiredSkills && shift.requiredSkills.length > 0 ? (
+                    <View style={[styles.skillsWrap, styles.shiftSkillsOnCard]}>
+                      {shift.requiredSkills.map((skill) => (
+                        <View key={skill} style={styles.skillPill}>
+                          <Text style={styles.skillPillText}>{skill}</Text>
+                        </View>
+                      ))}
+                    </View>
+                  ) : null}
+
+                  <View style={styles.divider} />
+
+                  <Text style={styles.noShowSectionLabel}>No-show report</Text>
+                  {shift.acceptedAt ? (
+                    <Text style={styles.noShowMeta}>
+                      Worker accepted{" "}
+                      {formatDateTime(shift.acceptedAt)}
+                    </Text>
+                  ) : null}
+                  {shift.workerNoShowReportedAt ? (
+                    <Text style={styles.noShowMeta}>
+                      Reported{" "}
+                      {formatDateTime(shift.workerNoShowReportedAt)}
+                    </Text>
+                  ) : null}
+                  {shift.workerNoShowNote ? (
+                    <>
+                      <Text style={styles.noShowNoteLabel}>Your notes</Text>
+                      <Text style={styles.noShowNote}>
+                        {shift.workerNoShowNote}
+                      </Text>
+                    </>
                   ) : null}
                 </View>
               ))
@@ -1094,6 +1356,67 @@ export default function BusinessShiftsScreen() {
       </Modal>
 
       <Modal
+        visible={noShowModalShift !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={closeNoShowModal}
+      >
+        <Pressable
+          style={styles.modalOverlay}
+          onPress={closeNoShowModal}
+          accessibilityLabel="Close"
+        >
+          <Pressable
+            style={styles.ratingModal}
+            onPress={(e) => e.stopPropagation()}
+          >
+            <Text style={styles.ratingModalTitle}>Report worker no-show</Text>
+            {noShowModalShift ? (
+              <Text style={styles.ratingModalSub}>
+                {noShowModalShift.assignedWorkerName ?? "Worker"} ·{" "}
+                {noShowModalShift.title}
+              </Text>
+            ) : null}
+            <Text style={styles.noShowExplainer}>
+              The worker will not be paid. If payment was only authorized (not
+              captured), we will release the hold on your card.
+            </Text>
+            <TextInput
+              style={styles.ratingCommentInput}
+              placeholder="Optional details (visible to you in this app)"
+              placeholderTextColor="#9ca3af"
+              value={noShowNote}
+              onChangeText={setNoShowNote}
+              multiline
+              maxLength={2000}
+            />
+            <View style={styles.ratingModalActions}>
+              <Pressable
+                style={[
+                  styles.rateSubmitBtn,
+                  (reportingNoShowId !== null || !noShowModalShift) &&
+                    styles.btnDisabled,
+                ]}
+                onPress={() => void handleSubmitNoShow()}
+                disabled={reportingNoShowId !== null || !noShowModalShift}
+              >
+                <Text style={styles.rateSubmitBtnText}>
+                  {reportingNoShowId ? "Submitting…" : "Submit report"}
+                </Text>
+              </Pressable>
+              <Pressable
+                style={styles.rateCancelBtn}
+                onPress={closeNoShowModal}
+                disabled={reportingNoShowId !== null}
+              >
+                <Text style={styles.rateCancelBtnText}>Cancel</Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      <Modal
         visible={workerProfileModalApp !== null}
         transparent
         animationType="fade"
@@ -1146,6 +1469,10 @@ export default function BusinessShiftsScreen() {
               </Text>
               <Text style={styles.profileField}>
                 Phone: {selectedWorkerProfile?.phone ?? "Not provided"}
+              </Text>
+              <Text style={styles.profileField}>
+                No-shows (last 30 days):{" "}
+                {workerProfileModalApp?.workerNoShowCount ?? 0}
               </Text>
             </View>
 
@@ -1308,12 +1635,15 @@ const styles = StyleSheet.create({
 
   kpiRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: 12,
     marginTop: 6,
     marginBottom: 14,
   },
   kpiCard: {
-    flex: 1,
+    flexGrow: 1,
+    minWidth: "45%",
+    flexBasis: 0,
     borderWidth: 1,
     borderColor: "#E2E8F0",
     backgroundColor: "#FFFFFF",
@@ -1323,17 +1653,19 @@ const styles = StyleSheet.create({
   kpiLabel: { color: "#64748B", fontWeight: "900", fontSize: 12 },
   kpiValue: { marginTop: 6, fontSize: 20, fontWeight: "900", color: "#0F172A" },
 
-  tabRow: {
+  tabRowScroll: {
     flexDirection: "row",
     gap: 10,
+    paddingBottom: 4,
     marginBottom: 14,
+    alignItems: "center",
   },
   tab: {
-    flex: 1,
     borderWidth: 1,
     borderColor: "#E2E8F0",
     backgroundColor: "#FFFFFF",
     paddingVertical: 10,
+    paddingHorizontal: 14,
     borderRadius: 14,
     alignItems: "center",
   },
@@ -1422,6 +1754,9 @@ const styles = StyleSheet.create({
   chipCompleted: { backgroundColor: "#F1F5F9", borderColor: "#E2E8F0" },
   chipTextCompleted: { color: "#334155" },
 
+  chipNoShow: { backgroundColor: "#FFF1F2", borderColor: "#FECACA" },
+  chipTextNoShow: { color: "#B91C1C" },
+
   appsHeader: {
     flexDirection: "row",
     alignItems: "center",
@@ -1448,6 +1783,16 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   appSkills: { marginTop: 6, color: "#334155", fontWeight: "900" },
+
+  appNoShowStat: {
+    marginTop: 8,
+    fontSize: 13,
+    color: "#64748B",
+    fontWeight: "800",
+  },
+  appNoShowStatHighlight: {
+    color: "#B45309",
+  },
 
   appActions: { flexDirection: "row", gap: 10, marginTop: 12 },
   profileOverviewBtn: {
@@ -1515,6 +1860,62 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   completeBtnText: { color: "#FFFFFF", fontWeight: "900" },
+
+  noShowBtn: {
+    marginTop: 10,
+    borderWidth: 1,
+    borderColor: "#FECACA",
+    backgroundColor: "#FFF1F2",
+    borderRadius: 14,
+    paddingVertical: 12,
+    alignItems: "center",
+  },
+  noShowBtnText: { color: "#B91C1C", fontWeight: "900" },
+
+  shiftCardDescription: {
+    marginTop: 10,
+    fontSize: 14,
+    color: "#475569",
+    fontWeight: "700",
+    lineHeight: 20,
+  },
+  shiftSkillsOnCard: {
+    marginTop: 10,
+  },
+  noShowSectionLabel: {
+    fontSize: 12,
+    fontWeight: "900",
+    color: "#64748B",
+    textTransform: "uppercase",
+    letterSpacing: 0.4,
+    marginBottom: 4,
+  },
+  noShowMeta: {
+    marginTop: 8,
+    fontSize: 13,
+    color: "#64748B",
+    fontWeight: "700",
+  },
+  noShowNoteLabel: {
+    marginTop: 10,
+    fontSize: 12,
+    fontWeight: "900",
+    color: "#64748B",
+  },
+  noShowNote: {
+    marginTop: 6,
+    fontSize: 14,
+    color: "#334155",
+    fontWeight: "700",
+    lineHeight: 20,
+  },
+  noShowExplainer: {
+    marginTop: 12,
+    fontSize: 14,
+    color: "#475569",
+    fontWeight: "700",
+    lineHeight: 20,
+  },
 
   primaryButton: {
     marginTop: 12,

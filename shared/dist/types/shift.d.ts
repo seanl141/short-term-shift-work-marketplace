@@ -1,4 +1,6 @@
-export type ShiftStatus = "posted" | "accepted" | "in_progress" | "completed" | "cancelled";
+export type ShiftStatus = "posted" | "accepted" | "in_progress" | "completed" | "cancelled"
+/** Business reported that the assigned worker did not attend; payment hold released */
+ | "cancelled_no_show";
 export interface Shift {
     id: string;
     businessId: string;
@@ -21,6 +23,9 @@ export interface Shift {
     paymentAmountCents?: number | null;
     /** True when PI was created with transfer_data.destination (worker Connect); capture auto-transfers, no platform balance needed */
     payoutViaDestination?: boolean | null;
+    /** Set when business reports worker no-show */
+    workerNoShowReportedAt?: string;
+    workerNoShowNote?: string | null;
 }
 export interface CreateShiftInput {
     title: string;
@@ -43,6 +48,8 @@ export interface ShiftApplication {
     status: ShiftApplicationStatus;
     createdAt: string;
     reviewedAt?: string | null;
+    /** When business loads applications: employer no-shows in the last 30 days */
+    workerNoShowCount?: number;
 }
 export interface ShiftLocationCoords {
     latitude: number;

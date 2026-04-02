@@ -5,6 +5,8 @@ import { CreateShiftInput, Shift } from "@shiftmarketplace/shared";
 type GetShiftsArgs = {
   status?: string;
   limit?: number;
+  /** When true, scope to this user: business → `businessId`, worker → `assignedWorkerId` */
+  mine?: boolean;
 };
 
 export async function getShifts(args: GetShiftsArgs = {}) {
@@ -40,6 +42,18 @@ export async function completeShift(payload: { shiftId: string }) {
   return res.data;
 }
 
+export async function reportWorkerNoShow(payload: {
+  shiftId: string;
+  note?: string;
+}) {
+  const fn = httpsCallable<
+    { shiftId: string; note?: string },
+    { success: boolean; message: string; shiftId: string }
+  >(functions, "reportWorkerNoShow");
+  const res = await fn(payload);
+  return res.data;
+}
+
 export async function getShiftPaymentClientSecret(payload: { shiftId: string }) {
   const fn = httpsCallable<
     { shiftId: string },
@@ -51,6 +65,15 @@ export async function getShiftPaymentClientSecret(payload: { shiftId: string }) 
   >(functions, "getShiftPaymentClientSecret");
   const res = await fn(payload);
   return res.data;
+}
+
+export async function getMyNoShowCount30d() {
+  const fn = httpsCallable<void, { count: number }>(
+    functions,
+    "getMyNoShowCount30d",
+  );
+  const res = await fn();
+  return res.data.count;
 }
 
 export async function getShiftsByIds(shiftIds: string[]) {

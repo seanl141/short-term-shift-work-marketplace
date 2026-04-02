@@ -1,6 +1,7 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { getFirestore } from "firebase-admin/firestore";
 import type { ShiftApplication } from "@shiftmarketplace/shared";
+import { countNoShowsLast30DaysForWorkers } from "./noShowCountLast30Days";
 
 export const getApplicationsForBusiness = onCall(async (request) => {
   if (!request.auth) {
@@ -33,5 +34,15 @@ export const getApplicationsForBusiness = onCall(async (request) => {
     })
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 
-  return { applications };
+  const counts = await countNoShowsLast30DaysForWorkers(
+    db,
+    applications.map((a) => a.workerId),
+  );
+
+  const enriched = applications.map((a) => ({
+    ...a,
+    workerNoShowCount: counts.get(a.workerId) ?? 0,
+  }));
+
+  return { applications: enriched };
 });
