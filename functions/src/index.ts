@@ -8,6 +8,7 @@ setGlobalOptions({ region: "europe-west2" });
 
 export { createShift } from "./shifts/createShift";
 export { updatePostedShift } from "./shifts/updatePostedShift";
+export { cancelPostedShift } from "./shifts/cancelPostedShift";
 export { getShifts } from "./shifts/getShifts";
 export { acceptShift } from "./shifts/acceptShift";
 export { createApplication } from "./shifts/createApplication";

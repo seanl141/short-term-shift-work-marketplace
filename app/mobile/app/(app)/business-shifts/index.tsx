@@ -34,6 +34,7 @@ import {
 } from "../../../api/ratings";
 import {
   businessCancelAcceptedShift,
+  cancelPostedShift,
   completeShift,
   getShifts,
   reportWorkerNoShow,
@@ -46,6 +47,10 @@ import { chatIdForShift } from "../../../lib/chat";
 import { useChatUnread } from "../../../lib/useChatUnread";
 
 const BLUE = "#1D4ED8";
+/** Warning palette for cancel-shift confirmation (matches open-shift cancel button). */
+const WARN_AMBER_ICON = "#B45309";
+const WARN_AMBER_SOFT_BG = "#FFFBEB";
+const WARN_AMBER_SOFT_BORDER = "#FDE68A";
 
 const statusLabel: Record<string, string> = {
   posted: "Open",
@@ -177,6 +182,10 @@ export default function BusinessShiftsScreen() {
   const [cancellingShiftId, setCancellingShiftId] = useState<string | null>(
     null,
   );
+  const [cancelPostedModal, setCancelPostedModal] = useState<{
+    shift: Shift;
+    pendingApplicationCount: number;
+  } | null>(null);
   const [ratingsByShiftId, setRatingsByShiftId] = useState<
     Record<string, ShiftRating>
   >({});
@@ -569,6 +578,39 @@ export default function BusinessShiftsScreen() {
     [load],
   );
 
+  const openCancelPostedModal = useCallback(
+    (shift: Shift, pendingApplicationCount: number) => {
+      setCancelPostedModal({ shift, pendingApplicationCount });
+    },
+    [],
+  );
+
+  const closeCancelPostedModal = useCallback(() => {
+    setCancelPostedModal(null);
+  }, []);
+
+  const handleConfirmCancelPostedShift = useCallback(async () => {
+    if (!cancelPostedModal) return;
+    const { shift } = cancelPostedModal;
+    setCancelPostedModal(null);
+    setCancellingShiftId(shift.id);
+    try {
+      const result = await cancelPostedShift({ shiftId: shift.id });
+      Alert.alert(
+        "Shift cancelled",
+        result?.message ?? "This shift has been cancelled.",
+      );
+      await load(false);
+    } catch (err: unknown) {
+      Alert.alert(
+        "Error",
+        getCallableErrorMessage(err, "Could not cancel this shift."),
+      );
+    } finally {
+      setCancellingShiftId(null);
+    }
+  }, [cancelPostedModal, load]);
+
   const openWorkerProfile = useCallback(
     async (application: ShiftApplication) => {
       setWorkerProfileModalApp(application);
@@ -904,6 +946,7 @@ export default function BusinessShiftsScreen() {
                         style={({ pressed }) => [
                           styles.editPostedShiftBtn,
                           pressed && { opacity: 0.92 },
+                          cancellingShiftId === shift.id && { opacity: 0.6 },
                         ]}
                         onPress={() =>
                           router.push({
@@ -911,6 +954,7 @@ export default function BusinessShiftsScreen() {
                             params: { editShiftId: shift.id },
                           })
                         }
+                        disabled={cancellingShiftId === shift.id}
                         accessibilityRole="button"
                         accessibilityLabel="Edit shift details"
                       >
@@ -924,6 +968,31 @@ export default function BusinessShiftsScreen() {
                         </Text>
                       </Pressable>
                     ) : null}
+
+                    <Pressable
+                      style={({ pressed }) => [
+                        styles.cancelPostedShiftBtn,
+                        pressed && { opacity: 0.92 },
+                        cancellingShiftId === shift.id && { opacity: 0.6 },
+                      ]}
+                      onPress={() =>
+                        openCancelPostedModal(shift, shiftApps.length)
+                      }
+                      disabled={cancellingShiftId === shift.id}
+                      accessibilityRole="button"
+                      accessibilityLabel="Cancel shift"
+                    >
+                      <Ionicons
+                        name="close-circle-outline"
+                        size={18}
+                        color={WARN_AMBER_ICON}
+                      />
+                      <Text style={styles.cancelPostedShiftBtnText}>
+                        {cancellingShiftId === shift.id
+                          ? "Cancelling…"
+                          : "Cancel shift"}
+                      </Text>
+                    </Pressable>
 
                     <View style={styles.appsHeader}>
                       <Text style={styles.appsTitle}>Applications</Text>
@@ -1212,8 +1281,9 @@ export default function BusinessShiftsScreen() {
               <View style={styles.emptyCard}>
                 <Text style={styles.emptyTitle}>No cancelled shifts</Text>
                 <Text style={styles.emptyText}>
-                  Shifts you cancel before start (with an assigned worker) will
-                  stay listed here with full details.
+                  Open listings you withdraw and shifts you cancel before they
+                  start (after a worker was assigned) appear here with full
+                  details.
                 </Text>
               </View>
             ) : (
@@ -1278,8 +1348,9 @@ export default function BusinessShiftsScreen() {
 
                   <View style={styles.divider} />
                   <Text style={styles.cancelledShiftNote}>
-                    You cancelled this shift before it ran. The worker was
-                    notified; any card hold was released when possible.
+                    {shift.assignedWorkerId
+                      ? "You cancelled this shift before it ran. The worker was notified; any card hold was released when possible."
+                      : "You cancelled this shift while it was still open (no worker assigned yet). It is no longer visible to workers; pending applications were closed."}
                   </Text>
                 </View>
               ))
@@ -1486,6 +1557,61 @@ export default function BusinessShiftsScreen() {
 
         <View style={{ height: 20 }} />
       </ScrollView>
+
+      <Modal
+        visible={cancelPostedModal !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={closeCancelPostedModal}
+      >
+        <Pressable
+          style={styles.modalOverlay}
+          onPress={closeCancelPostedModal}
+          accessibilityLabel="Close"
+        >
+          <Pressable
+            style={styles.cancelPostedModalCard}
+            onPress={(e) => e.stopPropagation()}
+          >
+            <Text style={styles.cancelPostedModalTitle}>Cancel shift?</Text>
+            {cancelPostedModal ? (
+              <>
+                <Text style={styles.cancelPostedModalShiftTitle} numberOfLines={2}>
+                  {cancelPostedModal.shift.title}
+                </Text>
+                <Text style={styles.cancelPostedModalMessage}>
+                  {cancelPostedModal.pendingApplicationCount > 0
+                    ? `This removes the listing from the marketplace. ${cancelPostedModal.pendingApplicationCount} pending application${cancelPostedModal.pendingApplicationCount === 1 ? "" : "s"} will be marked as closed.`
+                    : "Workers will no longer see this shift. You can post a new one anytime."}
+                </Text>
+              </>
+            ) : null}
+            <View style={styles.cancelPostedModalActions}>
+              <Pressable
+                style={styles.cancelPostedModalSecondaryBtn}
+                onPress={closeCancelPostedModal}
+                accessibilityRole="button"
+                accessibilityLabel="Not now"
+              >
+                <Text style={styles.cancelPostedModalSecondaryBtnText}>
+                  Not now
+                </Text>
+              </Pressable>
+              <Pressable
+                style={styles.cancelPostedModalPrimaryBtn}
+                onPress={() => void handleConfirmCancelPostedShift()}
+                disabled={!cancelPostedModal}
+                accessibilityRole="button"
+                accessibilityLabel="Cancel shift"
+              >
+                <Text style={styles.cancelPostedModalPrimaryBtnText}>
+                  Cancel shift
+                </Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
 
       <Modal
         visible={ratingModalShift !== null}
@@ -2011,6 +2137,24 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
 
+  cancelPostedShiftBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    marginBottom: 12,
+    paddingVertical: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "#FCD34D",
+    backgroundColor: "#FFFBEB",
+  },
+  cancelPostedShiftBtnText: {
+    fontWeight: "900",
+    color: "#B45309",
+    fontSize: 14,
+  },
+
   appsHeader: {
     flexDirection: "row",
     alignItems: "center",
@@ -2236,6 +2380,67 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     padding: 24,
+  },
+  cancelPostedModalCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    padding: 20,
+    width: "100%",
+    maxWidth: 360,
+  },
+  cancelPostedModalTitle: {
+    fontSize: 18,
+    fontWeight: "900",
+    color: "#0F172A",
+  },
+  cancelPostedModalShiftTitle: {
+    marginTop: 6,
+    fontSize: 14,
+    color: "#64748B",
+    fontWeight: "700",
+    lineHeight: 20,
+  },
+  cancelPostedModalMessage: {
+    marginTop: 14,
+    fontSize: 14,
+    fontWeight: "600",
+    color: "#475569",
+    lineHeight: 21,
+  },
+  cancelPostedModalActions: {
+    flexDirection: "row",
+    gap: 12,
+    marginTop: 20,
+  },
+  cancelPostedModalSecondaryBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    backgroundColor: "#F8FAFC",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  cancelPostedModalSecondaryBtnText: {
+    fontSize: 15,
+    fontWeight: "800",
+    color: "#475569",
+  },
+  cancelPostedModalPrimaryBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 14,
+    backgroundColor: WARN_AMBER_SOFT_BG,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: WARN_AMBER_SOFT_BORDER,
+  },
+  cancelPostedModalPrimaryBtnText: {
+    fontSize: 15,
+    fontWeight: "900",
+    color: WARN_AMBER_ICON,
   },
   ratingModal: {
     backgroundColor: "#fff",
