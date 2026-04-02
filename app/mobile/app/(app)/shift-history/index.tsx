@@ -21,6 +21,9 @@ import {
   rateBusinessForShift,
   getBusinessRatingsForShifts,
 } from "../../../api/ratings";
+import { chatIdForShift } from "../../../lib/chat";
+import { auth } from "../../../lib/firebase";
+import { useChatUnread } from "../../../lib/useChatUnread";
 
 const BLUE = "#1D4ED8";
 
@@ -75,6 +78,8 @@ function getCallableErrorMessage(err: unknown, fallback: string): string {
 
 export default function ShiftHistoryScreen() {
   const router = useRouter();
+  const uid = auth.currentUser?.uid ?? "";
+  const { unreadChatIds } = useChatUnread(uid);
 
   const [shifts, setShifts] = useState<Shift[]>([]);
   const [loading, setLoading] = useState(true);
@@ -143,6 +148,28 @@ export default function ShiftHistoryScreen() {
     setRatingStars(5);
     setRatingComment("");
   }, []);
+
+  const openBusinessChat = useCallback(
+    (shift: Shift) => {
+      const otherUid = shift.businessId?.trim() ?? "";
+      if (!otherUid) {
+        Alert.alert(
+          "Unavailable",
+          "We couldn’t find the business contact for this shift.",
+        );
+        return;
+      }
+      router.push({
+        pathname: "/(app)/messages/new",
+        params: {
+          otherUid,
+          shiftId: shift.id,
+          shiftTitle: shift.title,
+        },
+      });
+    },
+    [router],
+  );
 
   const closeRateModal = useCallback(() => {
     setRatingModalShift(null);
@@ -339,13 +366,22 @@ export default function ShiftHistoryScreen() {
               }
             }
 
+            const wageDetailLine =
+              `€${shift.hourlyRate}/hr` +
+              (!isNoShow && hoursWorked != null
+                ? ` · ${hoursWorked.toFixed(1)}h · €${(hoursWorked * shift.hourlyRate).toFixed(2)}`
+                : isNoShow
+                  ? " · not paid"
+                  : "");
+            const hasBusinessChat = Boolean(shift.businessId?.trim());
+
             return (
               <View
                 key={shift.id}
                 style={[styles.card, isNoShow && styles.cardNoShow]}
               >
                 <View style={styles.cardTop}>
-                  <View style={{ flex: 1 }}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={styles.cardTitle} numberOfLines={1}>
                       {shift.title}
                     </Text>
@@ -375,25 +411,60 @@ export default function ShiftHistoryScreen() {
                       {shift.location}
                     </Text>
                   </View>
-                  <View style={styles.detailRow}>
-                    <Ionicons name="time-outline" size={14} color="#64748B" />
-                    <Text style={styles.detailText}>
-                      {formatDateTime(shift.startTime)}
-                      {shift.endTime
-                        ? ` – ${formatDateTime(shift.endTime)}`
-                        : ""}
-                    </Text>
-                  </View>
-                  <View style={styles.detailRow}>
-                    <Ionicons name="cash-outline" size={14} color="#64748B" />
-                    <Text style={styles.detailText}>
-                      €{shift.hourlyRate}/hr
-                      {!isNoShow && hoursWorked != null
-                        ? ` · ${hoursWorked.toFixed(1)}h · €${(hoursWorked * shift.hourlyRate).toFixed(2)}`
-                        : isNoShow
-                          ? " · not paid"
+                  <View style={styles.detailTimeWageBlock}>
+                    <View style={styles.detailRow}>
+                      <Ionicons
+                        name="time-outline"
+                        size={14}
+                        color="#64748B"
+                      />
+                      <Text style={styles.detailText}>
+                        {formatDateTime(shift.startTime)}
+                        {shift.endTime
+                          ? ` – ${formatDateTime(shift.endTime)}`
                           : ""}
-                    </Text>
+                      </Text>
+                    </View>
+                    <View style={styles.detailRow}>
+                      <Ionicons name="cash-outline" size={14} color="#64748B" />
+                      <Text
+                        style={[
+                          styles.detailText,
+                          hasBusinessChat
+                            ? styles.detailTextBesideMessageIcon
+                            : null,
+                        ]}
+                      >
+                        {wageDetailLine}
+                      </Text>
+                    </View>
+                    {hasBusinessChat ? (
+                      <Pressable
+                        style={({ pressed }) => [
+                          styles.historyMessageIconBtn,
+                          styles.historyMessageIconBetweenRows,
+                          pressed && { opacity: 0.92 },
+                        ]}
+                        onPress={() => openBusinessChat(shift)}
+                        hitSlop={6}
+                        accessibilityRole="button"
+                        accessibilityLabel="Message business"
+                      >
+                        <View style={styles.historyMessageIconWrap}>
+                          <Ionicons
+                            name="chatbubble-ellipses-outline"
+                            size={18}
+                            color="#0F172A"
+                          />
+                          {uid &&
+                          unreadChatIds.has(
+                            chatIdForShift(shift.id, uid, shift.businessId),
+                          ) ? (
+                            <View style={styles.historyMessageUnreadDot} />
+                          ) : null}
+                        </View>
+                      </Pressable>
+                    ) : null}
                   </View>
                 </View>
 
@@ -837,8 +908,13 @@ const styles = StyleSheet.create({
 
   /* ── Shift detail rows ── */
   detailsGrid: { marginTop: 12, gap: 6 },
+  detailTimeWageBlock: {
+    position: "relative",
+    gap: 6,
+  },
   detailRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   detailText: { color: "#475569", fontWeight: "700", fontSize: 13, flex: 1 },
+  detailTextBesideMessageIcon: { paddingRight: 48 },
 
   divider: { height: 1, backgroundColor: "#E2E8F0", marginVertical: 12 },
   dividerNoShow: { backgroundColor: "#E8E2DC" },
@@ -873,6 +949,36 @@ const styles = StyleSheet.create({
     borderRadius: 14,
   },
   rateBtnText: { color: BLUE, fontWeight: "900", fontSize: 14 },
+
+  historyMessageIconBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+    backgroundColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  historyMessageIconBetweenRows: {
+    position: "absolute",
+    right: 0,
+    bottom: 0,
+  },
+  historyMessageIconWrap: {
+    position: "relative",
+  },
+  historyMessageUnreadDot: {
+    position: "absolute",
+    right: -4,
+    top: -4,
+    width: 10,
+    height: 10,
+    borderRadius: 999,
+    backgroundColor: "#EF4444",
+    borderWidth: 2,
+    borderColor: "#FFFFFF",
+  },
 
   /* ── Rating modal ── */
   modalOverlay: {
