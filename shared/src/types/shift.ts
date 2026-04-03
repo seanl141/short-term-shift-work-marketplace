@@ -39,6 +39,12 @@ export interface Shift {
   /** Set when business reports worker no-show */
   workerNoShowReportedAt?: string;
   workerNoShowNote?: string | null;
+  /** Set when status becomes completed via scheduled job (72h after end, no no-show). */
+  autoCompletedAt?: string;
+  /** Auto job closed shift but Stripe auth was gone (e.g. expired before capture). */
+  autoCompleteWithoutCapture?: boolean;
+  /** Stripe PaymentIntent status when auto-complete skipped capture. */
+  autoCompletePaymentIntentStatus?: string;
 }
 
 export interface CreateShiftInput {

@@ -2,24 +2,32 @@ import type { Firestore, QueryDocumentSnapshot } from "firebase-admin/firestore"
 
 const MAX_BATCH_OPERATIONS = 500;
 
-/** Parse Firestore/string shift start time to epoch ms. */
-export function shiftStartTimeMs(data: Record<string, unknown>): number | null {
-  const v = data.startTime;
-  if (typeof v === "string") {
-    const t = new Date(v).getTime();
+function shiftTimeFieldMs(value: unknown): number | null {
+  if (typeof value === "string") {
+    const t = new Date(value).getTime();
     return Number.isFinite(t) ? t : null;
   }
   if (
-    v &&
-    typeof v === "object" &&
-    "toDate" in v &&
-    typeof (v as { toDate?: unknown }).toDate === "function"
+    value &&
+    typeof value === "object" &&
+    "toDate" in value &&
+    typeof (value as { toDate?: unknown }).toDate === "function"
   ) {
-    const d = (v as { toDate: () => Date }).toDate();
+    const d = (value as { toDate: () => Date }).toDate();
     const t = d.getTime();
     return Number.isFinite(t) ? t : null;
   }
   return null;
+}
+
+/** Parse Firestore/string shift start time to epoch ms. */
+export function shiftStartTimeMs(data: Record<string, unknown>): number | null {
+  return shiftTimeFieldMs(data.startTime);
+}
+
+/** Parse Firestore/string shift end time to epoch ms. */
+export function shiftEndTimeMs(data: Record<string, unknown>): number | null {
+  return shiftTimeFieldMs(data.endTime);
 }
 
 /** Set shift to expired and cancel pending applications (same semantics as cancelPostedShift). */

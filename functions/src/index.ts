@@ -50,3 +50,4 @@ export { getWorkerRatingsForWorker } from "./ratings/getWorkerRatingsForWorker";
 export { getShiftDetails } from "./shifts/getShiftDetails";
 export { getShiftPaymentClientSecret } from "./shifts/getShiftPaymentClientSecret";
 export { expirePostedShifts } from "./shifts/expirePostedShifts";
+export { autoCompleteStaleAssignedShifts } from "./shifts/autoCompleteStaleAssignedShifts";
