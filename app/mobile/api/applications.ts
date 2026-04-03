@@ -68,3 +68,12 @@ export async function getMyApplications() {
   const res = await fn({});
   return res.data.applications;
 }
+
+export async function withdrawApplication(payload: { shiftId: string }) {
+  const fn = httpsCallable<
+    { shiftId: string },
+    { success: boolean; message: string; applicationId: string; shiftId: string }
+  >(functions, "withdrawApplication");
+  const res = await fn(payload);
+  return res.data;
+}

@@ -20,13 +20,19 @@ import { getShiftDetails } from "../../../api/shiftDetails";
 import {
   createApplication,
   getMyApplications,
+  withdrawApplication,
 } from "../../../api/applications";
 import { auth } from "../../../lib/firebase";
 import type { BusinessRating, ShiftDetails } from "@shiftmarketplace/shared";
 import { getBusinessRatingsForBusiness } from "../../../api/ratings";
 import { Modal } from "react-native";
+import { WithdrawApplicationDialog } from "../../../components/WithdrawApplicationDialog";
 
 const BLUE = "#1D4ED8";
+const WITHDRAW_BTN_BG = "#FFFBEB";
+const WITHDRAW_BTN_BORDER = "#FDE68A";
+const WITHDRAW_BTN_ICON = "#B45309";
+const WITHDRAW_BTN_PRESSED_BG = "#FEF3C7";
 
 const statusLabel: Record<string, string> = {
   posted: "Open",
@@ -95,6 +101,8 @@ export default function ShiftDetailScreen() {
   const [details, setDetails] = useState<ShiftDetails | null>(null);
   const [loading, setLoading] = useState(true);
   const [applying, setApplying] = useState(false);
+  const [withdrawing, setWithdrawing] = useState(false);
+  const [withdrawDialogOpen, setWithdrawDialogOpen] = useState(false);
   const [applicationStatus, setApplicationStatus] = useState<string | null>(
     null,
   );
@@ -178,6 +186,32 @@ export default function ShiftDetailScreen() {
     }
   };
 
+  const onWithdraw = () => {
+    if (!id) return;
+    setWithdrawDialogOpen(true);
+  };
+
+  const confirmWithdraw = useCallback(async () => {
+    if (!id) return;
+    setWithdrawing(true);
+    try {
+      await withdrawApplication({ shiftId: id });
+      setApplicationStatus("withdrawn");
+      setWithdrawDialogOpen(false);
+      Alert.alert(
+        "Application withdrawn",
+        "You can apply again while this shift is open.",
+      );
+    } catch (error: unknown) {
+      Alert.alert(
+        "Could not withdraw",
+        getCallableErrorMessage(error, "Something went wrong. Please try again."),
+      );
+    } finally {
+      setWithdrawing(false);
+    }
+  }, [id]);
+
   // ── Loading state ──────────────────────────────────────────────
   if (loading) {
     return (
@@ -206,7 +240,10 @@ export default function ShiftDetailScreen() {
   const { shift, business } = details;
   const coords = business.location;
   const canRenderNativeMap = isNativeMapViewAvailable();
-  const hasApplied = applicationStatus != null;
+  const blocksApply =
+    applicationStatus === "pending" ||
+    applicationStatus === "accepted" ||
+    applicationStatus === "cancelled_by_worker";
   const isRejected = applicationStatus === "rejected";
   const isBusinessCancelled = applicationStatus === "cancelled_by_business";
   const isWorkerCancelled = applicationStatus === "cancelled_by_worker";
@@ -227,15 +264,15 @@ export default function ShiftDetailScreen() {
     ? "Applying..."
     : isBusinessCancelled
       ? "Cancelled by employer"
-      : isWorkerCancelled
-        ? "Cancelled by you"
-      : isRejected
-        ? "Rejected"
-        : applicationStatus === "pending"
-          ? "Applied"
-          : applicationStatus === "accepted"
-            ? "Accepted"
-            : "Apply for shift";
+        : isWorkerCancelled
+          ? "Cancelled by you"
+          : isRejected
+            ? "Rejected"
+            : applicationStatus === "pending"
+              ? "Applied"
+              : applicationStatus === "accepted"
+                ? "Accepted"
+                : "Apply for shift";
 
   // ── Main content ───────────────────────────────────────────────
   return (
@@ -502,18 +539,48 @@ export default function ShiftDetailScreen() {
         {/* Actions */}
         {!isOwnShift ? (
           <View style={styles.actionsRow}>
-            <Pressable
-              style={[
-                styles.applyButton,
-                (hasApplied || applying) && styles.applyButtonDisabled,
-                (isRejected || isBusinessCancelled || isWorkerCancelled) &&
-                  styles.applyButtonRejected,
-              ]}
-              onPress={onApply}
-              disabled={hasApplied || applying}
-            >
-              <Text style={styles.applyButtonText}>{applyLabel}</Text>
-            </Pressable>
+            <View style={styles.applyWithWithdrawSlot}>
+              <Pressable
+                style={[
+                  styles.applyButton,
+                  (blocksApply || applying) && styles.applyButtonDisabled,
+                  (isRejected || isBusinessCancelled || isWorkerCancelled) &&
+                    styles.applyButtonRejected,
+                ]}
+                onPress={onApply}
+                disabled={blocksApply || applying}
+              >
+                <Text style={styles.applyButtonText}>{applyLabel}</Text>
+              </Pressable>
+
+              {applicationStatus === "pending" ? (
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.withdrawIconButton,
+                    pressed &&
+                      !withdrawing && {
+                        backgroundColor: WITHDRAW_BTN_PRESSED_BG,
+                      },
+                    withdrawing && { opacity: 0.8 },
+                  ]}
+                  onPress={onWithdraw}
+                  disabled={withdrawing}
+                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Withdraw application"
+                >
+                  {withdrawing ? (
+                    <ActivityIndicator size="small" color={WITHDRAW_BTN_ICON} />
+                  ) : (
+                    <Ionicons
+                      name="arrow-undo-outline"
+                      size={22}
+                      color={WITHDRAW_BTN_ICON}
+                    />
+                  )}
+                </Pressable>
+              ) : null}
+            </View>
 
             <Pressable
               style={({ pressed }) => [
@@ -604,6 +671,16 @@ export default function ShiftDetailScreen() {
           </Pressable>
         </Pressable>
       </Modal>
+
+      <WithdrawApplicationDialog
+        visible={withdrawDialogOpen}
+        shiftTitle={details?.shift.title}
+        loading={withdrawing}
+        onClose={() => setWithdrawDialogOpen(false)}
+        onConfirm={() => {
+          void confirmWithdraw();
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -773,6 +850,24 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 10,
     marginTop: 4,
+    alignItems: "stretch",
+  },
+  applyWithWithdrawSlot: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "stretch",
+    gap: 10,
+    minHeight: 48,
+  },
+  withdrawIconButton: {
+    width: 48,
+    height: 48,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: WITHDRAW_BTN_BORDER,
+    backgroundColor: WITHDRAW_BTN_BG,
+    alignItems: "center",
+    justifyContent: "center",
   },
   applyButton: {
     flex: 1,
@@ -780,6 +875,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     paddingVertical: 14,
     alignItems: "center",
+    justifyContent: "center",
   },
   applyButtonDisabled: { opacity: 0.6 },
   applyButtonRejected: { backgroundColor: "#991b1b" },

@@ -25,6 +25,7 @@ import {
   createApplication,
   getApplicationsForBusiness,
   getMyApplications,
+  withdrawApplication,
 } from "../../api/applications";
 import { clearOnboardingIntentRole } from "../../lib/onboardingIntent";
 import {
@@ -47,8 +48,13 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useChatUnread } from "../../lib/useChatUnread";
+import { WithdrawApplicationDialog } from "../../components/WithdrawApplicationDialog";
 
 const BLUE = "#1D4ED8";
+const WITHDRAW_BTN_BG = "#FFFBEB";
+const WITHDRAW_BTN_BORDER = "#FDE68A";
+const WITHDRAW_BTN_ICON = "#B45309";
+const WITHDRAW_BTN_PRESSED_BG = "#FEF3C7";
 
 const employerCancelDismissedStorageKey = (workerUid: string) =>
   `worker:employerCancelDismissed:${workerUid}`;
@@ -92,6 +98,13 @@ export default function HomeScreen() {
   const [refreshing, setRefreshing] = useState(false);
 
   const [actionShiftId, setActionShiftId] = useState<string | null>(null);
+  const [withdrawingShiftId, setWithdrawingShiftId] = useState<string | null>(
+    null,
+  );
+  const [homeWithdrawDialog, setHomeWithdrawDialog] = useState<{
+    shiftId: string;
+    title: string;
+  } | null>(null);
   const [cancellingAcceptedShiftId, setCancellingAcceptedShiftId] = useState<
     string | null
   >(null);
@@ -439,6 +452,32 @@ export default function HomeScreen() {
       setActionShiftId(null);
     }
   };
+
+  const confirmHomeWithdraw = useCallback(async () => {
+    if (!homeWithdrawDialog) return;
+    const { shiftId } = homeWithdrawDialog;
+    setWithdrawingShiftId(shiftId);
+    try {
+      await withdrawApplication({ shiftId });
+      setApplicationStatusByShiftId((prev) => ({
+        ...prev,
+        [shiftId]: "withdrawn",
+      }));
+      setHomeWithdrawDialog(null);
+      Alert.alert(
+        "Application withdrawn",
+        "You can apply again while this shift is open.",
+      );
+    } catch (err: unknown) {
+      const message =
+        err && typeof err === "object" && "message" in err
+          ? String((err as { message: string }).message)
+          : "Something went wrong. Please try again.";
+      Alert.alert("Could not withdraw", message);
+    } finally {
+      setWithdrawingShiftId(null);
+    }
+  }, [homeWithdrawDialog]);
 
   const headerTitle = isBusiness ? "Business Dashboard" : "Worker Dashboard";
   const headerSubtitle = `Welcome, ${user?.displayName ?? "there"}!`;
@@ -1164,25 +1203,33 @@ export default function HomeScreen() {
                         renderItem={({ item: shift }) => {
                           const appStatus =
                             applicationStatusByShiftId[shift.id];
-                          const hasApplied = appStatus != null;
+                          const blocksApply =
+                            appStatus === "pending" ||
+                            appStatus === "accepted" ||
+                            appStatus === "cancelled_by_worker";
+                          const isPending = appStatus === "pending";
                           const isRejected = appStatus === "rejected";
+                          const isWorkerCancelled =
+                            appStatus === "cancelled_by_worker";
                           const isBusinessCancelled =
                             appStatus === "cancelled_by_business";
                           const disabled =
-                            actionShiftId === shift.id || hasApplied;
+                            actionShiftId === shift.id || blocksApply;
 
                           const label =
                             actionShiftId === shift.id
                               ? "Applying..."
                               : isBusinessCancelled
                                 ? "Cancelled by employer"
-                                : isRejected
-                                  ? "Rejected"
-                                  : appStatus === "pending"
-                                    ? "Applied"
-                                    : appStatus === "accepted"
-                                      ? "Accepted"
-                                      : "Apply for shift";
+                                : isWorkerCancelled
+                                  ? "Cancelled by you"
+                                    : isRejected
+                                      ? "Rejected"
+                                      : appStatus === "pending"
+                                        ? "Applied"
+                                        : appStatus === "accepted"
+                                          ? "Accepted"
+                                          : "Apply for shift";
 
                           return (
                             <View style={{ width: workerJobsPageWidth }}>
@@ -1214,22 +1261,75 @@ export default function HomeScreen() {
                                   {formatDateTime(shift.startTime)}
                                 </Text>
 
-                                <Pressable
-                                  style={({ pressed }) => [
-                                    styles.applyButton,
-                                    pressed && !disabled && { opacity: 0.95 },
-                                    disabled && { opacity: 0.6 },
-                                    (isRejected || isBusinessCancelled) && {
-                                      backgroundColor: "#991b1b",
-                                    },
-                                  ]}
-                                  onPress={() => handleApplyForShift(shift.id)}
-                                  disabled={disabled}
-                                >
-                                  <Text style={styles.applyButtonText}>
-                                    {label}
-                                  </Text>
-                                </Pressable>
+                                <View style={styles.workerApplyRow}>
+                                  <Pressable
+                                    style={({ pressed }) => [
+                                      styles.applyButton,
+                                      styles.applyButtonInRow,
+                                      pressed && !disabled && { opacity: 0.95 },
+                                      disabled && { opacity: 0.6 },
+                                      (isRejected ||
+                                        isBusinessCancelled ||
+                                        isWorkerCancelled) && {
+                                        backgroundColor: "#991b1b",
+                                      },
+                                    ]}
+                                    onPress={() =>
+                                      handleApplyForShift(shift.id)
+                                    }
+                                    disabled={disabled}
+                                  >
+                                    <Text style={styles.applyButtonText}>
+                                      {label}
+                                    </Text>
+                                  </Pressable>
+
+                                  {isPending ? (
+                                    <Pressable
+                                      style={({ pressed }) => [
+                                        styles.workerWithdrawIconButton,
+                                        pressed &&
+                                          withdrawingShiftId !== shift.id && {
+                                            backgroundColor:
+                                              WITHDRAW_BTN_PRESSED_BG,
+                                          },
+                                        withdrawingShiftId === shift.id && {
+                                          opacity: 0.8,
+                                        },
+                                      ]}
+                                      onPress={() =>
+                                        setHomeWithdrawDialog({
+                                          shiftId: shift.id,
+                                          title: shift.title,
+                                        })
+                                      }
+                                      disabled={
+                                        withdrawingShiftId === shift.id
+                                      }
+                                      hitSlop={{
+                                        top: 6,
+                                        bottom: 6,
+                                        left: 6,
+                                        right: 6,
+                                      }}
+                                      accessibilityRole="button"
+                                      accessibilityLabel="Withdraw application"
+                                    >
+                                      {withdrawingShiftId === shift.id ? (
+                                        <ActivityIndicator
+                                          size="small"
+                                          color={WITHDRAW_BTN_ICON}
+                                        />
+                                      ) : (
+                                        <Ionicons
+                                          name="arrow-undo-outline"
+                                          size={20}
+                                          color={WITHDRAW_BTN_ICON}
+                                        />
+                                      )}
+                                    </Pressable>
+                                  ) : null}
+                                </View>
                               </View>
                             </View>
                           );
@@ -1867,6 +1967,19 @@ export default function HomeScreen() {
           </Pressable>
         </Pressable>
       </Modal>
+
+      <WithdrawApplicationDialog
+        visible={homeWithdrawDialog != null}
+        shiftTitle={homeWithdrawDialog?.title}
+        loading={
+          homeWithdrawDialog != null &&
+          withdrawingShiftId === homeWithdrawDialog.shiftId
+        }
+        onClose={() => setHomeWithdrawDialog(null)}
+        onConfirm={() => {
+          void confirmHomeWithdraw();
+        }}
+      />
     </SafeAreaView>
   );
 }
@@ -2134,14 +2247,35 @@ const styles = StyleSheet.create({
     borderRadius: 999,
   },
 
-  applyButton: {
+  workerApplyRow: {
     marginTop: 12,
+    flexDirection: "row",
+    alignItems: "stretch",
+    gap: 8,
+    minHeight: 44,
+  },
+  applyButton: {
     backgroundColor: BLUE,
     borderRadius: 14,
     paddingVertical: 12,
     alignItems: "center",
+    justifyContent: "center",
+  },
+  applyButtonInRow: {
+    flex: 1,
   },
   applyButtonText: { color: "#FFFFFF", fontWeight: "900" },
+  workerWithdrawIconButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: WITHDRAW_BTN_BORDER,
+    backgroundColor: WITHDRAW_BTN_BG,
+    alignItems: "center",
+    justifyContent: "center",
+    alignSelf: "center",
+  },
 
   earnCard: {
     borderWidth: 1,
