@@ -58,6 +58,7 @@ const statusLabel: Record<string, string> = {
   in_progress: "In progress",
   completed: "Completed",
   cancelled: "Cancelled",
+  expired: "Expired",
   cancelled_no_show: "Worker no-show",
 };
 
@@ -134,6 +135,7 @@ type FilterTab =
   | "in_progress"
   | "no_show"
   | "cancelled"
+  | "expired"
   | "completed";
 
 const FILTER_TABS: { key: FilterTab; label: string }[] = [
@@ -142,6 +144,7 @@ const FILTER_TABS: { key: FilterTab; label: string }[] = [
   { key: "in_progress", label: "In progress" },
   { key: "no_show", label: "No-show" },
   { key: "cancelled", label: "Cancelled" },
+  { key: "expired", label: "Expired" },
   { key: "completed", label: "Completed" },
 ];
 
@@ -328,6 +331,18 @@ export default function BusinessShiftsScreen() {
     [shifts],
   );
 
+  const expiredShifts = useMemo(
+    () =>
+      shifts
+        .filter((s) => s.status === "expired")
+        .sort(
+          (a, b) =>
+            new Date(b.endTime ?? b.startTime ?? b.createdAt).getTime() -
+            new Date(a.endTime ?? a.startTime ?? a.createdAt).getTime(),
+        ),
+    [shifts],
+  );
+
   /** Completed + worker no-show (merged list & KPI). */
   const completedAndNoShowShifts = useMemo(() => {
     const merged = shifts.filter(
@@ -353,6 +368,7 @@ export default function BusinessShiftsScreen() {
     [inProgressShifts],
   );
   const filteredCancelled = useMemo(() => cancelledShifts, [cancelledShifts]);
+  const filteredExpired = useMemo(() => expiredShifts, [expiredShifts]);
 
   /** List for the Completed section: merged on All; scoped on Completed / No-show filters. */
   const displayedCompletedBucket = useMemo(() => {
@@ -385,10 +401,18 @@ export default function BusinessShiftsScreen() {
     () => inProgressShifts.length,
     [inProgressShifts],
   );
-  const kpiCancelled = useMemo(() => cancelledShifts.length, [cancelledShifts]);
+  /** Top KPI only: worker no-show counts toward Cancelled (lists below unchanged). */
+  const noShowShifts = useMemo(
+    () => shifts.filter((s) => s.status === "cancelled_no_show"),
+    [shifts],
+  );
+  const kpiCancelled = useMemo(
+    () => cancelledShifts.length + noShowShifts.length,
+    [cancelledShifts, noShowShifts],
+  );
   const kpiCompleted = useMemo(
-    () => completedAndNoShowShifts.length,
-    [completedAndNoShowShifts],
+    () => shifts.filter((s) => s.status === "completed").length,
+    [shifts],
   );
 
   const showOpen = activeFilter === "all" || activeFilter === "open";
@@ -396,6 +420,7 @@ export default function BusinessShiftsScreen() {
     activeFilter === "all" || activeFilter === "in_progress";
   const showCancelled =
     activeFilter === "all" || activeFilter === "cancelled";
+  const showExpired = activeFilter === "all" || activeFilter === "expired";
   const showCompleted =
     activeFilter === "all" ||
     activeFilter === "completed" ||
@@ -743,6 +768,7 @@ export default function BusinessShiftsScreen() {
     const isInProgress = status === "accepted" || status === "in_progress";
     const isNoShow = status === "cancelled_no_show";
     const isCancelled = status === "cancelled";
+    const isExpired = status === "expired";
 
     return (
       <View
@@ -753,6 +779,7 @@ export default function BusinessShiftsScreen() {
           isCompleted && styles.chipCompleted,
           isCancelled && styles.chipCancelledSoft,
           isNoShow && styles.chipNoShow,
+          isExpired && styles.chipExpired,
         ]}
       >
         <Text
@@ -763,6 +790,7 @@ export default function BusinessShiftsScreen() {
             isCompleted && styles.chipTextCompleted,
             isCancelled && styles.chipTextCancelledSoft,
             isNoShow && styles.chipTextNoShow,
+            isExpired && styles.chipTextExpired,
           ]}
         >
           {label}
@@ -1351,6 +1379,47 @@ export default function BusinessShiftsScreen() {
                     {shift.assignedWorkerId
                       ? "You cancelled this shift before it ran. The worker was notified; any card hold was released when possible."
                       : "You cancelled this shift while it was still open (no worker assigned yet). It is no longer visible to workers; pending applications were closed."}
+                  </Text>
+                </View>
+              ))
+            )}
+          </View>
+        ) : null}
+
+        {/* EXPIRED (open listings that auto-closed after scheduled end) */}
+        {showExpired ? (
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Expired</Text>
+              <Text style={styles.sectionCount}>{filteredExpired.length}</Text>
+            </View>
+
+            {filteredExpired.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <Text style={styles.emptyTitle}>No expired shifts</Text>
+                <Text style={styles.emptyText}>
+                  Shifts still open after their scheduled start time passes are
+                  closed and moved here automatically.
+                </Text>
+              </View>
+            ) : (
+              filteredExpired.map((shift) => (
+                <View key={shift.id} style={styles.card}>
+                  <View style={styles.cardTop}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.cardTitle} numberOfLines={1}>
+                        {shift.title}
+                      </Text>
+                      {renderShiftMeta(shift)}
+                    </View>
+                    {renderStatusChip(shift.status)}
+                  </View>
+
+                  <View style={styles.divider} />
+                  <Text style={styles.cancelledShiftNote}>
+                    This shift expired because start time passed before a worker
+                    was assigned. It is no longer visible to workers; pending
+                    applications were closed.
                   </Text>
                 </View>
               ))
@@ -2111,6 +2180,12 @@ const styles = StyleSheet.create({
     borderColor: "#E2E8F0",
   },
   chipTextCancelledSoft: { color: "#64748B" },
+
+  chipExpired: {
+    backgroundColor: WARN_AMBER_SOFT_BG,
+    borderColor: WARN_AMBER_SOFT_BORDER,
+  },
+  chipTextExpired: { color: WARN_AMBER_ICON },
 
   cancelledShiftNote: {
     fontSize: 13,

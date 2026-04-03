@@ -19,6 +19,8 @@ import type { CreateShiftInput } from "@shiftmarketplace/shared";
 import {
   getShiftStartTimeBounds,
   validateShiftStartTimeWindow,
+  SHIFT_START_MAX_HOURS_FROM_NOW,
+  SHIFT_START_MIN_HOURS_FROM_NOW,
 } from "@shiftmarketplace/shared";
 import {
   createShift,
@@ -27,6 +29,18 @@ import {
 } from "../../../api/shifts";
 
 const BLUE = "#1D4ED8";
+
+const SCHEDULE_START_RANGE_HINT =
+  SHIFT_START_MIN_HOURS_FROM_NOW <= 0
+    ? `from now up to ${SHIFT_START_MAX_HOURS_FROM_NOW} hours from now`
+    : `at least ${SHIFT_START_MIN_HOURS_FROM_NOW} hour(s) and at most ${SHIFT_START_MAX_HOURS_FROM_NOW} hours from now`;
+
+const SCHEDULE_SUBTITLE_EDIT = `You can change details while the shift is open and there are no pending or accepted applicants. Start time must stay ${SCHEDULE_START_RANGE_HINT}.`;
+
+const SCHEDULE_SUBTITLE_NEW =
+  SHIFT_START_MIN_HOURS_FROM_NOW <= 0
+    ? `Start time can be from now up to ${SHIFT_START_MAX_HOURS_FROM_NOW} hours after you post. Add the details below.`
+    : `Start time must be ${SCHEDULE_START_RANGE_HINT} from when you post. Add the details below.`;
 
 type PickerValue = Date;
 
@@ -397,7 +411,7 @@ function DateTimeModal({
             <Text style={modalStyles.helper}>
               Tip: tap the hour/minute and type. Minutes are 00–59.
               {timeWindow
-                ? " Start must be at least 1 hour and at most 48 hours from now."
+                ? ` Start must be ${SCHEDULE_START_RANGE_HINT}.`
                 : ""}
             </Text>
           </View>
@@ -577,9 +591,7 @@ export default function PostShiftScreen() {
                   {isEditMode ? "Edit shift" : "Post a Shift"}
                 </Text>
                 <Text style={styles.subTitle}>
-                  {isEditMode
-                    ? "You can change details while the shift is open and there are no pending or accepted applicants. Start time must stay between 1 and 48 hours from now."
-                    : "Start time must be between 1 and 48 hours from when you post. Add the details below."}
+                  {isEditMode ? SCHEDULE_SUBTITLE_EDIT : SCHEDULE_SUBTITLE_NEW}
                 </Text>
               </View>
             </View>
@@ -623,8 +635,7 @@ export default function PostShiftScreen() {
 
             <Text style={[styles.label, { marginTop: 6 }]}>Schedule</Text>
             <Text style={styles.scheduleHint}>
-              Start: at least 1 hour and at most 48 hours from now. End must be
-              after start.
+              Start: {SCHEDULE_START_RANGE_HINT}. End must be after start.
             </Text>
 
             <Pressable

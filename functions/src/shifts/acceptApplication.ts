@@ -60,6 +60,14 @@ export const acceptApplication = onCall(async (request) => {
     );
   }
 
+  const startMs = new Date(shift.startTime).getTime();
+  if (!Number.isFinite(startMs) || startMs < Date.now()) {
+    throw new HttpsError(
+      "failed-precondition",
+      "Shift start time has passed; this listing can no longer be filled.",
+    );
+  }
+
   const shiftId = app.shiftId;
   const amountCents = amountCentsForShift(shift);
 

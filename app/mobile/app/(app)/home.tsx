@@ -62,6 +62,7 @@ const statusLabel: Record<string, string> = {
   in_progress: "In progress",
   completed: "Completed",
   cancelled: "Cancelled",
+  expired: "Expired",
   cancelled_no_show: "Worker no-show",
 };
 

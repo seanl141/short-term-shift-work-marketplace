@@ -53,6 +53,14 @@ export const createApplication = onCall(async (request) => {
       );
     }
 
+    const startMs = new Date(shift.startTime).getTime();
+    if (!Number.isFinite(startMs) || startMs < Date.now()) {
+      throw new HttpsError(
+        "failed-precondition",
+        "Shift has already started or is no longer open for applications.",
+      );
+    }
+
     const existingQuery = await transaction.get(
       db
         .collection("shiftApplications")

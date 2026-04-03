@@ -1,4 +1,6 @@
 export type ShiftStatus = "posted" | "accepted" | "in_progress" | "completed" | "cancelled"
+/** Auto-expired after start time passed while still open (never filled). */
+ | "expired"
 /** Business reported that the assigned worker did not attend; payment hold released */
  | "cancelled_no_show";
 export interface Shift {

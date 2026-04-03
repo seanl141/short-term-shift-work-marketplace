@@ -3,8 +3,8 @@ Object.defineProperty(exports, "__esModule", { value: true });
 exports.SHIFT_START_MAX_HOURS_FROM_NOW = exports.SHIFT_START_MIN_HOURS_FROM_NOW = void 0;
 exports.getShiftStartTimeBounds = getShiftStartTimeBounds;
 exports.validateShiftStartTimeWindow = validateShiftStartTimeWindow;
-/** Earliest shift start relative to "now" (hours). */
-exports.SHIFT_START_MIN_HOURS_FROM_NOW = 1;
+/** Earliest shift start relative to "now" (hours). `0` = may start at current time. */
+exports.SHIFT_START_MIN_HOURS_FROM_NOW = 0;
 /** Latest shift start relative to "now" (hours). */
 exports.SHIFT_START_MAX_HOURS_FROM_NOW = 48;
 const MS_PER_HOUR = 60 * 60 * 1000;
@@ -26,7 +26,9 @@ function validateShiftStartTimeWindow(startTimeIso, now = new Date()) {
     if (startMs < minMs) {
         return {
             ok: false,
-            message: `Shift start must be at least ${exports.SHIFT_START_MIN_HOURS_FROM_NOW} hour(s) from now.`,
+            message: exports.SHIFT_START_MIN_HOURS_FROM_NOW <= 0
+                ? "Shift start cannot be in the past."
+                : `Shift start must be at least ${exports.SHIFT_START_MIN_HOURS_FROM_NOW} hour(s) from now.`,
         };
     }
     if (startMs > maxMs) {

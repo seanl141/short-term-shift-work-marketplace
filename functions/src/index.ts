@@ -43,3 +43,4 @@ export { getBusinessRatingsForBusiness } from "./ratings/getBusinessRatingsForBu
 export { getWorkerRatingsForWorker } from "./ratings/getWorkerRatingsForWorker";
 export { getShiftDetails } from "./shifts/getShiftDetails";
 export { getShiftPaymentClientSecret } from "./shifts/getShiftPaymentClientSecret";
+export { expirePostedShifts } from "./shifts/expirePostedShifts";
