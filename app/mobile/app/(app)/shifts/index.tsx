@@ -35,6 +35,7 @@ import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useUnreadShifts } from "../../../lib/useUnreadShifts";
 import { WithdrawApplicationDialog } from "../../../components/WithdrawApplicationDialog";
+import { WithdrawSuccessDialog } from "../../../components/WithdrawSuccessDialog";
 
 const BLUE = "#1D4ED8";
 /** Withdraw control: distinct from neutral info / message icon buttons. */
@@ -155,6 +156,9 @@ export default function ShiftsScreen() {
   );
   const [withdrawDialog, setWithdrawDialog] = useState<{
     shiftId: string;
+    title: string;
+  } | null>(null);
+  const [withdrawSuccess, setWithdrawSuccess] = useState<{
     title: string;
   } | null>(null);
   /** Per-shift application status so worker sees Rejected vs Applied vs none */
@@ -681,7 +685,7 @@ export default function ShiftsScreen() {
 
   const confirmWithdrawFromDialog = useCallback(async () => {
     if (!withdrawDialog) return;
-    const { shiftId } = withdrawDialog;
+    const { shiftId, title } = withdrawDialog;
     setWithdrawingShiftId(shiftId);
     try {
       await withdrawApplication({ shiftId });
@@ -690,10 +694,7 @@ export default function ShiftsScreen() {
         [shiftId]: "withdrawn",
       }));
       setWithdrawDialog(null);
-      Alert.alert(
-        "Application withdrawn",
-        "You can apply again while this shift is open.",
-      );
+      setWithdrawSuccess({ title });
     } catch (error: unknown) {
       const message =
         error && typeof error === "object" && "message" in error
@@ -1521,6 +1522,12 @@ export default function ShiftsScreen() {
         onConfirm={() => {
           void confirmWithdrawFromDialog();
         }}
+      />
+
+      <WithdrawSuccessDialog
+        visible={withdrawSuccess != null}
+        shiftTitle={withdrawSuccess?.title}
+        onDismiss={() => setWithdrawSuccess(null)}
       />
     </SafeAreaView>
   );

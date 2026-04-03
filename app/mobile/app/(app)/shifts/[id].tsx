@@ -27,6 +27,7 @@ import type { BusinessRating, ShiftDetails } from "@shiftmarketplace/shared";
 import { getBusinessRatingsForBusiness } from "../../../api/ratings";
 import { Modal } from "react-native";
 import { WithdrawApplicationDialog } from "../../../components/WithdrawApplicationDialog";
+import { WithdrawSuccessDialog } from "../../../components/WithdrawSuccessDialog";
 
 const BLUE = "#1D4ED8";
 const WITHDRAW_BTN_BG = "#FFFBEB";
@@ -103,6 +104,7 @@ export default function ShiftDetailScreen() {
   const [applying, setApplying] = useState(false);
   const [withdrawing, setWithdrawing] = useState(false);
   const [withdrawDialogOpen, setWithdrawDialogOpen] = useState(false);
+  const [withdrawSuccessOpen, setWithdrawSuccessOpen] = useState(false);
   const [applicationStatus, setApplicationStatus] = useState<string | null>(
     null,
   );
@@ -198,10 +200,7 @@ export default function ShiftDetailScreen() {
       await withdrawApplication({ shiftId: id });
       setApplicationStatus("withdrawn");
       setWithdrawDialogOpen(false);
-      Alert.alert(
-        "Application withdrawn",
-        "You can apply again while this shift is open.",
-      );
+      setWithdrawSuccessOpen(true);
     } catch (error: unknown) {
       Alert.alert(
         "Could not withdraw",
@@ -680,6 +679,12 @@ export default function ShiftDetailScreen() {
         onConfirm={() => {
           void confirmWithdraw();
         }}
+      />
+
+      <WithdrawSuccessDialog
+        visible={withdrawSuccessOpen}
+        shiftTitle={details?.shift.title}
+        onDismiss={() => setWithdrawSuccessOpen(false)}
       />
     </SafeAreaView>
   );

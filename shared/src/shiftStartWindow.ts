@@ -1,5 +1,5 @@
-/** Earliest shift start relative to "now" (hours). `0` = may start at current time. */
-export const SHIFT_START_MIN_HOURS_FROM_NOW = 0;
+/** Earliest shift start relative to "now" (hours). */
+export const SHIFT_START_MIN_HOURS_FROM_NOW = 1;
 
 /** Latest shift start relative to "now" (hours). */
 export const SHIFT_START_MAX_HOURS_FROM_NOW = 48;
@@ -29,18 +29,17 @@ export function validateShiftStartTimeWindow(
   const minMs = min.getTime();
   const maxMs = max.getTime();
   if (startMs < minMs) {
+    const n = SHIFT_START_MIN_HOURS_FROM_NOW;
+    const unit = n === 1 ? "hour" : "hours";
     return {
       ok: false,
-      message:
-        SHIFT_START_MIN_HOURS_FROM_NOW <= 0
-          ? "Shift start cannot be in the past."
-          : `Shift start must be at least ${SHIFT_START_MIN_HOURS_FROM_NOW} hour(s) from now.`,
+      message: `The shift must start at least ${n} ${unit} from now.`,
     };
   }
   if (startMs > maxMs) {
     return {
       ok: false,
-      message: `Shift start must be within the next ${SHIFT_START_MAX_HOURS_FROM_NOW} hours.`,
+      message: `The shift must start within the next ${SHIFT_START_MAX_HOURS_FROM_NOW} hours.`,
     };
   }
   return { ok: true };

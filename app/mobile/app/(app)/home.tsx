@@ -49,6 +49,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useChatUnread } from "../../lib/useChatUnread";
 import { WithdrawApplicationDialog } from "../../components/WithdrawApplicationDialog";
+import { WithdrawSuccessDialog } from "../../components/WithdrawSuccessDialog";
 
 const BLUE = "#1D4ED8";
 const WITHDRAW_BTN_BG = "#FFFBEB";
@@ -103,6 +104,9 @@ export default function HomeScreen() {
   );
   const [homeWithdrawDialog, setHomeWithdrawDialog] = useState<{
     shiftId: string;
+    title: string;
+  } | null>(null);
+  const [homeWithdrawSuccess, setHomeWithdrawSuccess] = useState<{
     title: string;
   } | null>(null);
   const [cancellingAcceptedShiftId, setCancellingAcceptedShiftId] = useState<
@@ -455,7 +459,7 @@ export default function HomeScreen() {
 
   const confirmHomeWithdraw = useCallback(async () => {
     if (!homeWithdrawDialog) return;
-    const { shiftId } = homeWithdrawDialog;
+    const { shiftId, title } = homeWithdrawDialog;
     setWithdrawingShiftId(shiftId);
     try {
       await withdrawApplication({ shiftId });
@@ -464,10 +468,7 @@ export default function HomeScreen() {
         [shiftId]: "withdrawn",
       }));
       setHomeWithdrawDialog(null);
-      Alert.alert(
-        "Application withdrawn",
-        "You can apply again while this shift is open.",
-      );
+      setHomeWithdrawSuccess({ title });
     } catch (err: unknown) {
       const message =
         err && typeof err === "object" && "message" in err
@@ -1979,6 +1980,12 @@ export default function HomeScreen() {
         onConfirm={() => {
           void confirmHomeWithdraw();
         }}
+      />
+
+      <WithdrawSuccessDialog
+        visible={homeWithdrawSuccess != null}
+        shiftTitle={homeWithdrawSuccess?.title}
+        onDismiss={() => setHomeWithdrawSuccess(null)}
       />
     </SafeAreaView>
   );
