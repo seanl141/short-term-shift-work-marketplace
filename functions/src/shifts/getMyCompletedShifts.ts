@@ -18,7 +18,12 @@ export const getMyCompletedShifts = onCall(async (request) => {
   const workerId = request.auth.uid;
   const db = getFirestore();
 
-  const [completedSnap, noShowSnap, businessCancelledSnap] = await Promise.all([
+  const [
+    completedSnap,
+    noShowSnap,
+    businessCancelledSnap,
+    excusedSnap,
+  ] = await Promise.all([
     db
       .collection("shifts")
       .where("assignedWorkerId", "==", workerId)
@@ -40,12 +45,20 @@ export const getMyCompletedShifts = onCall(async (request) => {
       .orderBy("createdAt", "desc")
       .limit(LIMIT)
       .get(),
+    db
+      .collection("shifts")
+      .where("assignedWorkerId", "==", workerId)
+      .where("status", "==", "cancelled_by_worker_excused")
+      .orderBy("createdAt", "desc")
+      .limit(LIMIT)
+      .get(),
   ]);
 
   const merged = [
     ...completedSnap.docs.map(docToShift),
     ...noShowSnap.docs.map(docToShift),
     ...businessCancelledSnap.docs.map(docToShift),
+    ...excusedSnap.docs.map(docToShift),
   ];
 
   merged.sort(

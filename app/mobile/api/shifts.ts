@@ -94,6 +94,90 @@ export async function workerCancelAcceptedShift(payload: { shiftId: string }) {
   return res.data;
 }
 
+export async function submitWorkerEmergencyExceptionRequest(payload: {
+  shiftId: string;
+  reason: string;
+  requestId?: string;
+}) {
+  const fn = httpsCallable<
+    { shiftId: string; reason: string; requestId?: string },
+    { success: boolean; requestId: string; message: string; updated?: boolean }
+  >(functions, "submitWorkerEmergencyExceptionRequest");
+  const res = await fn(payload);
+  return res.data;
+}
+
+export type WorkerPendingEmergencyRequestRow = {
+  id: string;
+  shiftId: string;
+  reason: string;
+};
+
+export type WorkerPendingEmergencyExceptionBundle = {
+  requests: WorkerPendingEmergencyRequestRow[];
+  /** Present when Functions include it; latest accept/reject per shiftId. */
+  resolvedByShiftId?: Record<string, "accepted" | "rejected">;
+};
+
+export async function getPendingEmergencyExceptionRequestsForWorker() {
+  const fn = httpsCallable<
+    void,
+    WorkerPendingEmergencyExceptionBundle
+  >(functions, "getPendingEmergencyExceptionRequestsForWorker");
+  const res = await fn();
+  return res.data;
+}
+
+export type EmergencyExceptionRequestRow = {
+  id: string;
+  shiftId: string;
+  shiftTitle: string;
+  workerId: string;
+  workerName: string;
+  reason: string;
+  createdAt: string;
+  status: string;
+};
+
+export async function getEmergencyExceptionRequestsForBusiness() {
+  const fn = httpsCallable<
+    void,
+    { requests: EmergencyExceptionRequestRow[] }
+  >(functions, "getEmergencyExceptionRequestsForBusiness");
+  const res = await fn();
+  return res.data.requests;
+}
+
+export type EmergencyExceptionOutcomeRow = {
+  id: string;
+  shiftId: string;
+  shiftTitle: string;
+  status: "accepted" | "rejected";
+  reviewedAt: string;
+  createdAt: string;
+};
+
+export async function getEmergencyExceptionOutcomesForWorker() {
+  const fn = httpsCallable<
+    void,
+    { outcomes: EmergencyExceptionOutcomeRow[] }
+  >(functions, "getEmergencyExceptionOutcomesForWorker");
+  const res = await fn();
+  return res.data.outcomes;
+}
+
+export async function respondToEmergencyExceptionRequest(payload: {
+  requestId: string;
+  action: "accept" | "reject";
+}) {
+  const fn = httpsCallable<
+    { requestId: string; action: "accept" | "reject" },
+    { success: boolean; message: string }
+  >(functions, "respondToEmergencyExceptionRequest");
+  const res = await fn(payload);
+  return res.data;
+}
+
 export async function getShiftPaymentClientSecret(payload: { shiftId: string }) {
   const fn = httpsCallable<
     { shiftId: string },

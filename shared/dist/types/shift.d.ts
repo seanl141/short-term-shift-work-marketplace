@@ -2,7 +2,12 @@ export type ShiftStatus = "posted" | "accepted" | "in_progress" | "completed" | 
 /** Auto-expired after start time passed while still open (never filled). */
  | "expired"
 /** Business reported that the assigned worker did not attend; payment hold released */
- | "cancelled_no_show";
+ | "cancelled_no_show"
+/**
+ * Business accepted worker emergency exception: shift ends without pay;
+ * does not count as employer no-show against the worker.
+ */
+ | "cancelled_by_worker_excused";
 export interface Shift {
     id: string;
     businessId: string;
@@ -47,6 +52,11 @@ export type ShiftApplicationStatus = "pending" | "accepted" | "rejected"
  | "cancelled_by_business"
 /** Assigned worker cancelled before start (shift reopened); worker cannot apply again for this shift. */
  | "cancelled_by_worker"
+/**
+ * Business accepted emergency exception: no pay; not counted as no-show;
+ * worker cannot reapply for this shift.
+ */
+ | "cancelled_by_worker_excused"
 /** Worker withdrew a pending application before it was reviewed. */
  | "withdrawn";
 export interface ShiftApplication {

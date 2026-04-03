@@ -35,9 +35,13 @@ import {
 } from "../../api/connect";
 import { getPayoutsForWorker, type PayoutItem } from "../../api/payouts";
 import {
+  getEmergencyExceptionOutcomesForWorker,
+  getEmergencyExceptionRequestsForBusiness,
   getShifts,
   getShiftsByIds,
   workerCancelAcceptedShift,
+  type EmergencyExceptionOutcomeRow,
+  type EmergencyExceptionRequestRow,
 } from "../../api/shifts";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { auth } from "../../lib/firebase";
@@ -63,6 +67,12 @@ const employerCancelDismissedStorageKey = (workerUid: string) =>
 const workerCancelDismissedStorageKey = (businessUid: string) =>
   `business:workerCancelDismissed:${businessUid}`;
 
+const emergencyExceptionDismissedStorageKey = (businessUid: string) =>
+  `business:emergencyExceptionDismissed:${businessUid}`;
+
+const workerEmergencyOutcomeDismissedStorageKey = (workerUid: string) =>
+  `worker:emergencyExceptionOutcomeDismissed:${workerUid}`;
+
 const statusLabel: Record<string, string> = {
   posted: "Open",
   accepted: "Filled",
@@ -71,6 +81,7 @@ const statusLabel: Record<string, string> = {
   cancelled: "Cancelled",
   expired: "Expired",
   cancelled_no_show: "Worker no-show",
+  cancelled_by_worker_excused: "Excused",
 };
 
 const formatDateTime = (iso: string) => {
@@ -122,6 +133,13 @@ export default function HomeScreen() {
   >([]);
   const [dismissedEmployerCancelShiftIds, setDismissedEmployerCancelShiftIds] =
     useState<string[]>([]);
+  const [workerEmergencyOutcomes, setWorkerEmergencyOutcomes] = useState<
+    EmergencyExceptionOutcomeRow[]
+  >([]);
+  const [
+    dismissedWorkerEmergencyOutcomeIds,
+    setDismissedWorkerEmergencyOutcomeIds,
+  ] = useState<string[]>([]);
   const [businessApplications, setBusinessApplications] = useState<
     ShiftApplication[]
   >([]);
@@ -132,6 +150,11 @@ export default function HomeScreen() {
     dismissedWorkerCancelApplicationIds,
     setDismissedWorkerCancelApplicationIds,
   ] = useState<string[]>([]);
+  const [businessEmergencyRequests, setBusinessEmergencyRequests] = useState<
+    EmergencyExceptionRequestRow[]
+  >([]);
+  const [dismissedEmergencyRequestIds, setDismissedEmergencyRequestIds] =
+    useState<string[]>([]);
   const [payouts, setPayouts] = useState<PayoutItem[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -176,10 +199,16 @@ export default function HomeScreen() {
           setBusinessApplications([]);
           setBusinessShiftById({});
           setDismissedWorkerCancelApplicationIds([]);
+          setBusinessEmergencyRequests([]);
+          setDismissedEmergencyRequestIds([]);
+          setWorkerEmergencyOutcomes([]);
+          setDismissedWorkerEmergencyOutcomeIds([]);
           return;
         }
 
         if (role === "worker") {
+          setBusinessEmergencyRequests([]);
+          setDismissedEmergencyRequestIds([]);
           const [
             openShifts,
             myApps,
@@ -224,19 +253,50 @@ export default function HomeScreen() {
             dismissedIds = [];
           }
           setDismissedEmployerCancelShiftIds(dismissedIds);
+
+          try {
+            const outcomeRows = await getEmergencyExceptionOutcomesForWorker();
+            setWorkerEmergencyOutcomes(outcomeRows);
+          } catch {
+            setWorkerEmergencyOutcomes([]);
+          }
+
+          let dismissedOutcomeIds: string[] = [];
+          try {
+            const rawOutcomes = await AsyncStorage.getItem(
+              workerEmergencyOutcomeDismissedStorageKey(uid),
+            );
+            if (rawOutcomes) {
+              dismissedOutcomeIds = JSON.parse(rawOutcomes) as string[];
+              if (!Array.isArray(dismissedOutcomeIds)) dismissedOutcomeIds = [];
+            }
+          } catch {
+            dismissedOutcomeIds = [];
+          }
+          setDismissedWorkerEmergencyOutcomeIds(dismissedOutcomeIds);
           return;
         }
 
         setEmployerCancelledShifts([]);
         setDismissedEmployerCancelShiftIds([]);
+        setWorkerEmergencyOutcomes([]);
+        setDismissedWorkerEmergencyOutcomeIds([]);
         setBusinessApplications([]);
         setBusinessShiftById({});
         setDismissedWorkerCancelApplicationIds([]);
 
         const [recentShifts, apps] = await Promise.all([
-          getShifts({ limit: 100 }),
+          getShifts({ mine: true, limit: 100 }),
           getApplicationsForBusiness(),
         ]);
+
+        try {
+          const emergencyRows = await getEmergencyExceptionRequestsForBusiness();
+          setBusinessEmergencyRequests(emergencyRows);
+        } catch {
+          setBusinessEmergencyRequests([]);
+        }
+
         setShifts(
           recentShifts
             .filter((shift) => shift.businessId === uid)
@@ -256,7 +316,9 @@ export default function HomeScreen() {
         for (const s of recentShifts) shiftMap[s.id] = s;
 
         const cancelledApps = apps.filter(
-          (a) => a.status === "cancelled_by_worker",
+          (a) =>
+            a.status === "cancelled_by_worker" ||
+            a.status === "cancelled_by_worker_excused",
         );
         const missingShiftIds = [
           ...new Set(cancelledApps.map((a) => a.shiftId)),
@@ -282,6 +344,20 @@ export default function HomeScreen() {
           dismissedAppIds = [];
         }
         setDismissedWorkerCancelApplicationIds(dismissedAppIds);
+
+        let dismissedEmergencyIds: string[] = [];
+        try {
+          const rawEmergency = await AsyncStorage.getItem(
+            emergencyExceptionDismissedStorageKey(uid),
+          );
+          if (rawEmergency) {
+            dismissedEmergencyIds = JSON.parse(rawEmergency) as string[];
+            if (!Array.isArray(dismissedEmergencyIds)) dismissedEmergencyIds = [];
+          }
+        } catch {
+          dismissedEmergencyIds = [];
+        }
+        setDismissedEmergencyRequestIds(dismissedEmergencyIds);
       } catch {
         setError(
           "Unable to load your dashboard. Pull to refresh and try again.",
@@ -407,6 +483,48 @@ export default function HomeScreen() {
     }
   }, [uid, visibleWorkerCancelNotices, dismissedWorkerCancelApplicationIds]);
 
+  const visiblePendingEmergencyRequests = useMemo(() => {
+    if (!isBusiness) return [];
+    return businessEmergencyRequests
+      .filter(
+        (r) => String(r.status ?? "pending").toLowerCase() === "pending",
+      )
+      .filter((r) => !dismissedEmergencyRequestIds.includes(r.id))
+      .sort(
+        (a, b) =>
+          new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+      );
+  }, [
+    isBusiness,
+    businessEmergencyRequests,
+    dismissedEmergencyRequestIds,
+  ]);
+
+  const handleDismissEmergencyExceptionNotices = useCallback(async () => {
+    if (!uid) return;
+    const toDismiss = visiblePendingEmergencyRequests;
+    if (toDismiss.length === 0) return;
+    const merged = [
+      ...new Set([
+        ...dismissedEmergencyRequestIds,
+        ...toDismiss.map((r) => r.id),
+      ]),
+    ];
+    setDismissedEmergencyRequestIds(merged);
+    try {
+      await AsyncStorage.setItem(
+        emergencyExceptionDismissedStorageKey(uid),
+        JSON.stringify(merged),
+      );
+    } catch {
+      // ignore
+    }
+  }, [
+    uid,
+    visiblePendingEmergencyRequests,
+    dismissedEmergencyRequestIds,
+  ]);
+
   const handleConnectGoogleCalendar = useCallback(async () => {
     if (!uid) return;
 
@@ -530,7 +648,8 @@ export default function HomeScreen() {
       if (
         status === "rejected" ||
         status === "cancelled_by_business" ||
-        status === "cancelled_by_worker"
+        status === "cancelled_by_worker" ||
+        status === "cancelled_by_worker_excused"
       )
         return 2;
       if (status === "pending" || status === "accepted") return 1;
@@ -578,6 +697,62 @@ export default function HomeScreen() {
     applicationStatusByShiftId,
     dismissedEmployerCancelShiftIds,
   ]);
+
+  const visibleWorkerEmergencyAcceptedOutcomes = useMemo(() => {
+    if (!isWorker) return [];
+    return workerEmergencyOutcomes
+      .filter(
+        (o) =>
+          o.status === "accepted" &&
+          !dismissedWorkerEmergencyOutcomeIds.includes(o.id),
+      )
+      .sort(
+        (a, b) =>
+          new Date(b.reviewedAt).getTime() - new Date(a.reviewedAt).getTime(),
+      );
+  }, [isWorker, workerEmergencyOutcomes, dismissedWorkerEmergencyOutcomeIds]);
+
+  const visibleWorkerEmergencyRejectedOutcomes = useMemo(() => {
+    if (!isWorker) return [];
+    return workerEmergencyOutcomes
+      .filter(
+        (o) =>
+          o.status === "rejected" &&
+          !dismissedWorkerEmergencyOutcomeIds.includes(o.id),
+      )
+      .sort(
+        (a, b) =>
+          new Date(b.reviewedAt).getTime() - new Date(a.reviewedAt).getTime(),
+      );
+  }, [isWorker, workerEmergencyOutcomes, dismissedWorkerEmergencyOutcomeIds]);
+
+  const handleDismissWorkerEmergencyAcceptedOutcomes = useCallback(() => {
+    if (!uid) return;
+    const extraIds = visibleWorkerEmergencyAcceptedOutcomes.map((o) => o.id);
+    if (extraIds.length === 0) return;
+    setDismissedWorkerEmergencyOutcomeIds((prev) => {
+      const merged = [...new Set([...prev, ...extraIds])];
+      void AsyncStorage.setItem(
+        workerEmergencyOutcomeDismissedStorageKey(uid),
+        JSON.stringify(merged),
+      );
+      return merged;
+    });
+  }, [uid, visibleWorkerEmergencyAcceptedOutcomes]);
+
+  const handleDismissWorkerEmergencyRejectedOutcomes = useCallback(() => {
+    if (!uid) return;
+    const extraIds = visibleWorkerEmergencyRejectedOutcomes.map((o) => o.id);
+    if (extraIds.length === 0) return;
+    setDismissedWorkerEmergencyOutcomeIds((prev) => {
+      const merged = [...new Set([...prev, ...extraIds])];
+      void AsyncStorage.setItem(
+        workerEmergencyOutcomeDismissedStorageKey(uid),
+        JSON.stringify(merged),
+      );
+      return merged;
+    });
+  }, [uid, visibleWorkerEmergencyRejectedOutcomes]);
 
   const canWorkerCancelAcceptedShift = (shift: Shift) => {
     const startMs = new Date(shift.startTime).getTime();
@@ -887,6 +1062,124 @@ export default function HomeScreen() {
                     accessibilityLabel="Dismiss cancellation notice"
                   >
                     <Text style={styles.employerCancelBannerDismissText}>
+                      Dismiss
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : null}
+
+              {visibleWorkerEmergencyAcceptedOutcomes.length > 0 ? (
+                <View style={styles.workerEmergencyAcceptedBanner}>
+                  <Pressable
+                    style={({ pressed }) => [
+                      styles.workerEmergencyAcceptedBannerMain,
+                      pressed && { opacity: 0.92 },
+                    ]}
+                    onPress={() => router.push("/(app)/shift-history")}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      visibleWorkerEmergencyAcceptedOutcomes.length === 1
+                        ? "Emergency exception accepted. Opens shift history."
+                        : `${visibleWorkerEmergencyAcceptedOutcomes.length} emergency exceptions accepted. Opens shift history.`
+                    }
+                  >
+                    <View style={styles.workerEmergencyAcceptedBannerIcon}>
+                      <Ionicons
+                        name="checkmark-circle"
+                        size={22}
+                        color="#166534"
+                      />
+                    </View>
+                    <View style={styles.workerEmergencyAcceptedBannerContent}>
+                      <Text style={styles.workerEmergencyAcceptedBannerTitle}>
+                        {visibleWorkerEmergencyAcceptedOutcomes.length === 1
+                          ? "Exception accepted"
+                          : `${visibleWorkerEmergencyAcceptedOutcomes.length} exceptions accepted`}
+                      </Text>
+                      <Text
+                        style={styles.workerEmergencyAcceptedBannerSub}
+                        numberOfLines={1}
+                      >
+                        {visibleWorkerEmergencyAcceptedOutcomes[0]!.shiftTitle} ·{" "}
+                        {formatDateTime(
+                          visibleWorkerEmergencyAcceptedOutcomes[0]!.reviewedAt,
+                        )}
+                        {visibleWorkerEmergencyAcceptedOutcomes.length > 1
+                          ? ` · +${visibleWorkerEmergencyAcceptedOutcomes.length - 1} more`
+                          : ""}
+                      </Text>
+                    </View>
+                  </Pressable>
+                  <Pressable
+                    style={({ pressed }) => [
+                      styles.workerEmergencyAcceptedBannerDismissBtn,
+                      pressed && { opacity: 0.88 },
+                    ]}
+                    onPress={handleDismissWorkerEmergencyAcceptedOutcomes}
+                    hitSlop={{ top: 10, bottom: 10, left: 6, right: 4 }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Dismiss exception accepted notice"
+                  >
+                    <Text style={styles.workerEmergencyAcceptedBannerDismissText}>
+                      Dismiss
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : null}
+
+              {visibleWorkerEmergencyRejectedOutcomes.length > 0 ? (
+                <View style={styles.workerEmergencyRejectedBanner}>
+                  <Pressable
+                    style={({ pressed }) => [
+                      styles.workerEmergencyRejectedBannerMain,
+                      pressed && { opacity: 0.92 },
+                    ]}
+                    onPress={() => router.push("/(app)/calendar")}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      visibleWorkerEmergencyRejectedOutcomes.length === 1
+                        ? "Emergency exception declined. Opens calendar."
+                        : `${visibleWorkerEmergencyRejectedOutcomes.length} emergency exceptions declined. Opens calendar.`
+                    }
+                  >
+                    <View style={styles.workerEmergencyRejectedBannerIcon}>
+                      <Ionicons
+                        name="information-circle"
+                        size={22}
+                        color="#1D4ED8"
+                      />
+                    </View>
+                    <View style={styles.workerEmergencyRejectedBannerContent}>
+                      <Text style={styles.workerEmergencyRejectedBannerTitle}>
+                        {visibleWorkerEmergencyRejectedOutcomes.length === 1
+                          ? "Exception declined"
+                          : `${visibleWorkerEmergencyRejectedOutcomes.length} exceptions declined`}
+                      </Text>
+                      <Text
+                        style={styles.workerEmergencyRejectedBannerSub}
+                        numberOfLines={1}
+                      >
+                        {visibleWorkerEmergencyRejectedOutcomes[0]!.shiftTitle} ·{" "}
+                        {formatDateTime(
+                          visibleWorkerEmergencyRejectedOutcomes[0]!.reviewedAt,
+                        )}
+                        {visibleWorkerEmergencyRejectedOutcomes.length > 1
+                          ? ` · +${visibleWorkerEmergencyRejectedOutcomes.length - 1} more`
+                          : ""}
+                      </Text>
+                    </View>
+                  </Pressable>
+                  <Pressable
+                    style={({ pressed }) => [
+                      styles.workerEmergencyRejectedBannerDismissBtn,
+                      pressed && { opacity: 0.88 },
+                    ]}
+                    onPress={handleDismissWorkerEmergencyRejectedOutcomes}
+                    hitSlop={{ top: 10, bottom: 10, left: 6, right: 4 }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Dismiss exception declined notice"
+                  >
+                    <Text style={styles.workerEmergencyRejectedBannerDismissText}>
                       Dismiss
                     </Text>
                   </Pressable>
@@ -1207,11 +1500,14 @@ export default function HomeScreen() {
                           const blocksApply =
                             appStatus === "pending" ||
                             appStatus === "accepted" ||
-                            appStatus === "cancelled_by_worker";
+                            appStatus === "cancelled_by_worker" ||
+                            appStatus === "cancelled_by_worker_excused";
                           const isPending = appStatus === "pending";
                           const isRejected = appStatus === "rejected";
                           const isWorkerCancelled =
                             appStatus === "cancelled_by_worker";
+                          const isWorkerExcused =
+                            appStatus === "cancelled_by_worker_excused";
                           const isBusinessCancelled =
                             appStatus === "cancelled_by_business";
                           const disabled =
@@ -1222,6 +1518,8 @@ export default function HomeScreen() {
                               ? "Applying..."
                               : isBusinessCancelled
                                 ? "Cancelled by employer"
+                                : isWorkerExcused
+                                  ? "Excused · no pay"
                                 : isWorkerCancelled
                                   ? "Cancelled by you"
                                     : isRejected
@@ -1273,6 +1571,9 @@ export default function HomeScreen() {
                                         isBusinessCancelled ||
                                         isWorkerCancelled) && {
                                         backgroundColor: "#991b1b",
+                                      },
+                                      isWorkerExcused && {
+                                        backgroundColor: "#475569",
                                       },
                                     ]}
                                     onPress={() =>
@@ -1634,6 +1935,65 @@ export default function HomeScreen() {
                     hitSlop={{ top: 10, bottom: 10, left: 6, right: 4 }}
                     accessibilityRole="button"
                     accessibilityLabel="Dismiss worker cancellation notice"
+                  >
+                    <Text style={styles.workerCancelBannerDismissText}>
+                      Dismiss
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : null}
+
+              {visiblePendingEmergencyRequests.length > 0 ? (
+                <View style={styles.workerCancelBanner}>
+                  <Pressable
+                    style={({ pressed }) => [
+                      styles.workerCancelBannerMain,
+                      pressed && { opacity: 0.92 },
+                    ]}
+                    onPress={() => router.push("/(app)/business-shifts")}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      visiblePendingEmergencyRequests.length === 1
+                        ? "Emergency exception from a worker. Opens your shifts."
+                        : `${visiblePendingEmergencyRequests.length} emergency exception requests. Opens your shifts.`
+                    }
+                  >
+                    <View style={styles.workerCancelBannerIcon}>
+                      <Ionicons name="warning" size={22} color="#C2410C" />
+                    </View>
+                    <View style={styles.workerCancelBannerContent}>
+                      <Text style={styles.workerCancelBannerTitle}>
+                        {visiblePendingEmergencyRequests.length === 1
+                          ? "Emergency exception"
+                          : `${visiblePendingEmergencyRequests.length} emergency exceptions`}
+                      </Text>
+                      <Text
+                        style={styles.workerCancelBannerSub}
+                        numberOfLines={1}
+                      >
+                        {visiblePendingEmergencyRequests[0]!.workerName ||
+                          "Worker"}{" "}
+                        · {visiblePendingEmergencyRequests[0]!.shiftTitle} ·{" "}
+                        {formatDateTime(
+                          visiblePendingEmergencyRequests[0]!.createdAt,
+                        )}
+                        {visiblePendingEmergencyRequests.length > 1
+                          ? ` · +${visiblePendingEmergencyRequests.length - 1} more`
+                          : ""}
+                      </Text>
+                    </View>
+                  </Pressable>
+                  <Pressable
+                    style={({ pressed }) => [
+                      styles.workerCancelBannerDismissBtn,
+                      pressed && { opacity: 0.88 },
+                    ]}
+                    onPress={() =>
+                      void handleDismissEmergencyExceptionNotices()
+                    }
+                    hitSlop={{ top: 10, bottom: 10, left: 6, right: 4 }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Dismiss emergency exception notice"
                   >
                     <Text style={styles.workerCancelBannerDismissText}>
                       Dismiss
@@ -2388,6 +2748,124 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "700",
     color: "#C2410C",
+  },
+
+  /* ── Worker: emergency exception accepted (green, same layout as employer cancel) ── */
+  workerEmergencyAcceptedBanner: {
+    marginTop: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#ECFDF5",
+    borderWidth: 1,
+    borderColor: "#6EE7B7",
+    borderRadius: 14,
+    paddingVertical: 10,
+    paddingLeft: 12,
+    paddingRight: 8,
+  },
+  workerEmergencyAcceptedBannerMain: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    minWidth: 0,
+  },
+  workerEmergencyAcceptedBannerDismissBtn: {
+    flexShrink: 0,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#6EE7B7",
+  },
+  workerEmergencyAcceptedBannerDismissText: {
+    fontSize: 13,
+    fontWeight: "800",
+    color: "#166534",
+  },
+  workerEmergencyAcceptedBannerIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: "#D1FAE5",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  workerEmergencyAcceptedBannerContent: {
+    flex: 1,
+    minWidth: 0,
+  },
+  workerEmergencyAcceptedBannerTitle: {
+    fontSize: 14,
+    fontWeight: "900",
+    color: "#14532D",
+  },
+  workerEmergencyAcceptedBannerSub: {
+    marginTop: 2,
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#166534",
+  },
+
+  /* ── Worker: emergency exception declined (blue, same layout) ── */
+  workerEmergencyRejectedBanner: {
+    marginTop: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#EFF6FF",
+    borderWidth: 1,
+    borderColor: "#93C5FD",
+    borderRadius: 14,
+    paddingVertical: 10,
+    paddingLeft: 12,
+    paddingRight: 8,
+  },
+  workerEmergencyRejectedBannerMain: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    minWidth: 0,
+  },
+  workerEmergencyRejectedBannerDismissBtn: {
+    flexShrink: 0,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#93C5FD",
+  },
+  workerEmergencyRejectedBannerDismissText: {
+    fontSize: 13,
+    fontWeight: "800",
+    color: "#1E40AF",
+  },
+  workerEmergencyRejectedBannerIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: "#DBEAFE",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  workerEmergencyRejectedBannerContent: {
+    flex: 1,
+    minWidth: 0,
+  },
+  workerEmergencyRejectedBannerTitle: {
+    fontSize: 14,
+    fontWeight: "900",
+    color: "#1E3A8A",
+  },
+  workerEmergencyRejectedBannerSub: {
+    marginTop: 2,
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#1D4ED8",
   },
 
   /* ── Worker cancelled accepted shift(s) banner (business) ── */

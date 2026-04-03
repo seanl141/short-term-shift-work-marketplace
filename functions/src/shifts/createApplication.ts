@@ -86,10 +86,10 @@ export const createApplication = onCall(async (request) => {
         );
       }
 
-      if (st === "cancelled_by_worker") {
+      if (st === "cancelled_by_worker" || st === "cancelled_by_worker_excused") {
         throw new HttpsError(
           "failed-precondition",
-          "You cancelled your booking for this shift and cannot apply again.",
+          "You cannot apply again for this shift.",
         );
       }
 

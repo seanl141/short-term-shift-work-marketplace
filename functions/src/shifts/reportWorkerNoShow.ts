@@ -52,6 +52,13 @@ export const reportWorkerNoShow = onCall(async (request) => {
     };
   }
 
+  if (shift.status === "cancelled_by_worker_excused") {
+    throw new HttpsError(
+      "failed-precondition",
+      "This shift was closed with an excused emergency release; you cannot report a no-show.",
+    );
+  }
+
   if (shift.status !== "accepted" && shift.status !== "in_progress") {
     throw new HttpsError(
       "failed-precondition",

@@ -7,12 +7,25 @@ import {
 
 const MAX_LIMIT = 200;
 
+type MineScope = "worker" | "business";
+
+/** Firestore profile wins over JWT so "mine" queries match the account type users see in the app. */
+function resolveMineScope(
+  profileRole: unknown,
+  tokenRole: string | undefined,
+): MineScope {
+  if (profileRole === "worker") return "worker";
+  if (profileRole === "business") return "business";
+  return tokenRole === "worker" ? "worker" : "business";
+}
+
 export const getShifts = onCall(async (request) => {
   if (!request.auth) {
     throw new HttpsError("unauthenticated", "User must be logged in.");
   }
 
   const db = getFirestore();
+  const uid = request.auth.uid;
   const raw = request.data || {};
   const status =
     typeof raw.status === "string" && raw.status.length > 0
@@ -27,15 +40,25 @@ export const getShifts = onCall(async (request) => {
     MAX_LIMIT,
   );
 
-  let query: Query = db.collection("shifts");
-  const role = request.auth.token.role as string | undefined;
-
+  let mineScope: MineScope | null = null;
   if (mine) {
-    if (role === "worker") {
-      query = query.where("assignedWorkerId", "==", request.auth.uid);
+    const userSnap = await db.collection("users").doc(uid).get();
+    const profileRole = userSnap.exists
+      ? userSnap.data()?.role
+      : undefined;
+    mineScope = resolveMineScope(
+      profileRole,
+      request.auth.token.role as string | undefined,
+    );
+  }
+
+  let query: Query = db.collection("shifts");
+
+  if (mine && mineScope) {
+    if (mineScope === "worker") {
+      query = query.where("assignedWorkerId", "==", uid);
     } else {
-      // business (or unset role): all shifts this account created
-      query = query.where("businessId", "==", request.auth.uid);
+      query = query.where("businessId", "==", uid);
     }
   }
 
@@ -47,7 +70,7 @@ export const getShifts = onCall(async (request) => {
 
   const snapshot = await query.get();
 
-  const isBusinessMine = mine === true && role !== "worker";
+  const isBusinessMine = mine === true && mineScope === "business";
   const nowIso = new Date().toISOString();
   const nowMs = Date.now();
   const autoExpiredIds = new Set<string>();
@@ -55,6 +78,7 @@ export const getShifts = onCall(async (request) => {
   if (isBusinessMine) {
     for (const doc of snapshot.docs) {
       const data = doc.data() as Record<string, unknown>;
+      if (data.businessId !== uid) continue;
       if (data.status !== "posted") continue;
       const startMs = shiftStartTimeMs(data);
       if (startMs === null || startMs >= nowMs) continue;
@@ -69,6 +93,16 @@ export const getShifts = onCall(async (request) => {
     const row = { ...data, id: doc.id };
     return autoExpiredIds.has(doc.id) ? { ...row, status: "expired" } : row;
   });
+
+  if (mine && mineScope) {
+    shifts = shifts.filter((s) => {
+      const row = s as Record<string, unknown>;
+      if (mineScope === "worker") {
+        return row.assignedWorkerId === uid;
+      }
+      return row.businessId === uid;
+    });
+  }
 
   // Worker browse: hide posted shifts whose start time already passed (scheduler may not have run yet).
   if (!mine && status === "posted") {

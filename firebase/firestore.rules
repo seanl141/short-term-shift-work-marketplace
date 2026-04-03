@@ -32,7 +32,13 @@ service cloud.firestore {
     }
 
     match /chats/{chatId} {
-      allow read: if isExistingChatParticipant();
+      // Allow get on missing docs so clients can check existence before create
+      // (e.g. ensureShiftChat). List/query results only include existing documents.
+      allow read: if isSignedIn()
+        && (
+          !exists(/databases/$(database)/documents/chats/$(chatId))
+          || request.auth.uid in resource.data.participantIds
+        );
 
       allow create: if isSignedIn()
         && request.resource.data.participantIds.size() == 2

@@ -43,6 +43,7 @@ const statusLabel: Record<string, string> = {
   cancelled: "Cancelled",
   expired: "Expired",
   cancelled_no_show: "Worker no-show",
+  cancelled_by_worker_excused: "Excused (no pay)",
 };
 
 const formatTime = (iso: string) => {
@@ -242,10 +243,13 @@ export default function ShiftDetailScreen() {
   const blocksApply =
     applicationStatus === "pending" ||
     applicationStatus === "accepted" ||
-    applicationStatus === "cancelled_by_worker";
+    applicationStatus === "cancelled_by_worker" ||
+    applicationStatus === "cancelled_by_worker_excused";
   const isRejected = applicationStatus === "rejected";
   const isBusinessCancelled = applicationStatus === "cancelled_by_business";
   const isWorkerCancelled = applicationStatus === "cancelled_by_worker";
+  const isWorkerExcused =
+    applicationStatus === "cancelled_by_worker_excused";
   const isOwnShift = shift.businessId === userId;
 
   const businessRatingStats = (() => {
@@ -263,6 +267,8 @@ export default function ShiftDetailScreen() {
     ? "Applying..."
     : isBusinessCancelled
       ? "Cancelled by employer"
+        : isWorkerExcused
+          ? "Excused · no pay"
         : isWorkerCancelled
           ? "Cancelled by you"
           : isRejected

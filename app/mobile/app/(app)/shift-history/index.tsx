@@ -27,12 +27,18 @@ import { useChatUnread } from "../../../lib/useChatUnread";
 
 const BLUE = "#1D4ED8";
 
-type HistoryFilterTab = "all" | "completed" | "cancelled" | "no_show";
+type HistoryFilterTab =
+  | "all"
+  | "completed"
+  | "cancelled"
+  | "excused"
+  | "no_show";
 
 const HISTORY_FILTER_TABS: { key: HistoryFilterTab; label: string }[] = [
   { key: "all", label: "All" },
   { key: "completed", label: "Completed" },
   { key: "cancelled", label: "Cancelled" },
+  { key: "excused", label: "Excused" },
   { key: "no_show", label: "No-show" },
 ];
 
@@ -207,12 +213,31 @@ export default function ShiftHistoryScreen() {
     [shifts],
   );
 
+  /** Employer-cancelled shifts only (excludes emergency excused). */
+  const employerCancelledShifts = useMemo(
+    () => shifts.filter((s) => s.status === "cancelled"),
+    [shifts],
+  );
+
+  const excusedShifts = useMemo(
+    () => shifts.filter((s) => s.status === "cancelled_by_worker_excused"),
+    [shifts],
+  );
+
+  /** KPI: same total as before splitting the Cancelled filter — employer cancel + excused. */
+  const kpiCancelledCount = useMemo(
+    () => employerCancelledShifts.length + excusedShifts.length,
+    [employerCancelledShifts, excusedShifts],
+  );
+
   const filteredShifts = useMemo(() => {
     if (historyFilter === "all") return shifts;
     if (historyFilter === "completed")
       return shifts.filter((s) => s.status === "completed");
     if (historyFilter === "cancelled")
       return shifts.filter((s) => s.status === "cancelled");
+    if (historyFilter === "excused")
+      return shifts.filter((s) => s.status === "cancelled_by_worker_excused");
     return shifts.filter((s) => s.status === "cancelled_no_show");
   }, [shifts, historyFilter]);
 
@@ -255,7 +280,7 @@ export default function ShiftHistoryScreen() {
         <View style={styles.headerText}>
           <Text style={styles.title}>Shift History</Text>
           <Text style={styles.subtitle}>
-            Completed shifts and employer no-show reports
+            Completed shifts, cancellations, excused emergencies, and no-shows
           </Text>
         </View>
       </View>
@@ -272,6 +297,10 @@ export default function ShiftHistoryScreen() {
           <View style={styles.kpiCard}>
             <Text style={styles.kpiLabel}>Completed</Text>
             <Text style={styles.kpiValue}>{completedShifts.length}</Text>
+          </View>
+          <View style={styles.kpiCard}>
+            <Text style={styles.kpiLabel}>Cancelled</Text>
+            <Text style={styles.kpiValue}>{kpiCancelledCount}</Text>
           </View>
           <View style={styles.kpiCard}>
             <Text style={styles.kpiLabel}>No-show</Text>
@@ -341,14 +370,18 @@ export default function ShiftHistoryScreen() {
                     ? "No completed shifts"
                     : historyFilter === "cancelled"
                       ? "No cancelled shifts"
-                      : "No no-show reports"}
+                      : historyFilter === "excused"
+                        ? "No excused shifts"
+                        : "No no-show reports"}
                 </Text>
                 <Text style={styles.emptyText}>
                   {historyFilter === "completed"
-                    ? "Nothing matches this filter. Try Cancelled, No-show, or All."
+                    ? "Nothing matches this filter. Try Cancelled, Excused, No-show, or All."
                     : historyFilter === "cancelled"
-                      ? "Nothing matches this filter. The employer cancels a shift before it starts. Try Completed or All."
-                      : "Nothing matches this filter. Try Completed or All."}
+                      ? "Nothing matches this filter. Employer-cancelled shifts (before start) appear here. Excused emergencies have their own filter."
+                      : historyFilter === "excused"
+                        ? "Nothing matches this filter. When a business accepts your emergency exception, it appears here. Try Cancelled or All."
+                        : "Nothing matches this filter. Try Completed or All."}
                 </Text>
                 <Pressable
                   style={({ pressed }) => [
@@ -365,6 +398,8 @@ export default function ShiftHistoryScreen() {
             const existingRating = ratingsByShiftId[shift.id];
             const isNoShow = shift.status === "cancelled_no_show";
             const isEmployerCancelled = shift.status === "cancelled";
+            const isExcusedEmergency =
+              shift.status === "cancelled_by_worker_excused";
 
             let hoursWorked: number | null = null;
             if (shift.startTime && shift.endTime) {
@@ -379,17 +414,24 @@ export default function ShiftHistoryScreen() {
               `€${shift.hourlyRate}/hr` +
               (!isNoShow &&
               !isEmployerCancelled &&
+              !isExcusedEmergency &&
               hoursWorked != null
                 ? ` · ${hoursWorked.toFixed(1)}h · €${(hoursWorked * shift.hourlyRate).toFixed(2)}`
-                : isNoShow || isEmployerCancelled
-                  ? " · not paid"
+                : isNoShow || isEmployerCancelled || isExcusedEmergency
+                  ? isExcusedEmergency
+                    ? " · excused · 0% pay"
+                    : " · not paid"
                   : "");
             const hasBusinessChat = Boolean(shift.businessId?.trim());
 
             return (
               <View
                 key={shift.id}
-                style={[styles.card, isNoShow && styles.cardNoShow]}
+                style={[
+                  styles.card,
+                  isNoShow && styles.cardNoShow,
+                  isExcusedEmergency && styles.cardExcused,
+                ]}
               >
                 <View style={styles.cardTop}>
                   <View style={{ flex: 1, minWidth: 0 }}>
@@ -403,6 +445,10 @@ export default function ShiftHistoryScreen() {
                   {isNoShow ? (
                     <View style={styles.chipNoShow}>
                       <Text style={styles.chipTextNoShow}>No-Show</Text>
+                    </View>
+                  ) : isExcusedEmergency ? (
+                    <View style={styles.chipExcused}>
+                      <Text style={styles.chipTextExcused}>Excused</Text>
                     </View>
                   ) : isEmployerCancelled ? (
                     <View style={styles.chipCancelled}>
@@ -520,6 +566,14 @@ export default function ShiftHistoryScreen() {
                         </Text>
                       </>
                     ) : null}
+                  </>
+                ) : isExcusedEmergency ? (
+                  <>
+                    <View style={styles.divider} />
+                    <Text style={styles.excusedEmergencyMeta}>
+                      The employer accepted your emergency exception. This
+                      shift closed with no pay and does not count as a no-show.
+                    </Text>
                   </>
                 ) : isEmployerCancelled ? (
                   <>
@@ -863,6 +917,31 @@ const styles = StyleSheet.create({
   cardNoShow: {
     backgroundColor: "#FDFCFB",
     borderColor: "#E8E2DC",
+  },
+  cardExcused: {
+    backgroundColor: "#F8FAFC",
+    borderColor: "#BFDBFE",
+  },
+  chipExcused: {
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderWidth: 1,
+    alignSelf: "flex-start",
+    backgroundColor: "#EFF6FF",
+    borderColor: "#BFDBFE",
+  },
+  chipTextExcused: {
+    fontSize: 12,
+    fontWeight: "900",
+    color: "#1D4ED8",
+  },
+  excusedEmergencyMeta: {
+    marginTop: 2,
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#1E40AF",
+    lineHeight: 18,
   },
   cardTop: {
     flexDirection: "row",

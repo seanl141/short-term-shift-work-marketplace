@@ -9,13 +9,24 @@ import {
   ActivityIndicator,
   Pressable,
   Modal,
+  TextInput,
+  KeyboardAvoidingView,
+  Platform,
 } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Calendar } from "react-native-calendars";
 import type { Shift } from "@shiftmarketplace/shared";
-import { getShifts, workerCancelAcceptedShift } from "@/api/shifts";
+import {
+  getShifts,
+  workerCancelAcceptedShift,
+  submitWorkerEmergencyExceptionRequest,
+  getPendingEmergencyExceptionRequestsForWorker,
+  getEmergencyExceptionOutcomesForWorker,
+} from "@/api/shifts";
+import { chatIdForShift } from "@/lib/chat";
 import { auth } from "@/lib/firebase";
+import { useChatUnread } from "@/lib/useChatUnread";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 
@@ -48,6 +59,8 @@ const formatDateTime = (startIso: string, endIso: string) => {
   return `${start} – ${end}`;
 };
 
+const EMERGENCY_REASON_MIN = 15;
+
 export default function CalendarScreen() {
   const uid = auth.currentUser?.uid ?? "";
   const [shifts, setShifts] = useState<Shift[]>([]);
@@ -58,6 +71,23 @@ export default function CalendarScreen() {
   const [cancelSuccessShift, setCancelSuccessShift] = useState<Shift | null>(
     null,
   );
+  const [emergencyModalShift, setEmergencyModalShift] = useState<Shift | null>(
+    null,
+  );
+  const [emergencyReason, setEmergencyReason] = useState("");
+  const [emergencySubmitting, setEmergencySubmitting] = useState(false);
+  const [emergencySuccessShift, setEmergencySuccessShift] =
+    useState<Shift | null>(null);
+  const [emergencyEditRequestId, setEmergencyEditRequestId] = useState<
+    string | null
+  >(null);
+  const [pendingEmergencyByShiftId, setPendingEmergencyByShiftId] = useState<
+    Record<string, { id: string; reason: string }>
+  >({});
+  /** Latest reviewed outcome per shift (API returns newest first). */
+  const [emergencyDecidedByShiftId, setEmergencyDecidedByShiftId] = useState<
+    Record<string, "accepted" | "rejected">
+  >({});
   const [markedDates, setMarkedDates] = useState<
     Record<string, { marked: boolean; dotColor: string }>
   >({});
@@ -67,6 +97,7 @@ export default function CalendarScreen() {
   const hasAutoSelected = useRef(false);
 
   const router = useRouter();
+  const { unreadChatIds } = useChatUnread(uid);
 
   const loadShifts = useCallback(
     async (silent: boolean) => {
@@ -79,8 +110,15 @@ export default function CalendarScreen() {
       else setRefreshing(true);
 
       try {
-        const data = await getShifts({ status: "accepted", limit: 100 });
-        const myShifts = data.filter((s) => s.assignedWorkerId === uid);
+        const [accepted, inProgress] = await Promise.all([
+          getShifts({ mine: true, status: "accepted", limit: 100 }),
+          getShifts({ mine: true, status: "in_progress", limit: 100 }),
+        ]);
+        const byId = new Map<string, Shift>();
+        for (const s of [...accepted, ...inProgress]) {
+          if (s.assignedWorkerId === uid) byId.set(s.id, s);
+        }
+        const myShifts = Array.from(byId.values());
         setShifts(myShifts);
 
         const now = new Date();
@@ -95,6 +133,40 @@ export default function CalendarScreen() {
           };
         });
         setMarkedDates(markings);
+
+        let resolvedFromPending: Record<string, "accepted" | "rejected"> = {};
+        try {
+          const pendingBundle =
+            await getPendingEmergencyExceptionRequestsForWorker();
+          const pendingMap: Record<string, { id: string; reason: string }> = {};
+          for (const r of pendingBundle.requests) {
+            const sid = (r.shiftId ?? "").trim();
+            if (sid) {
+              pendingMap[sid] = { id: r.id, reason: r.reason };
+            }
+          }
+          setPendingEmergencyByShiftId(pendingMap);
+          resolvedFromPending = pendingBundle.resolvedByShiftId ?? {};
+        } catch {
+          setPendingEmergencyByShiftId({});
+          resolvedFromPending = {};
+        }
+
+        try {
+          const outcomeRows = await getEmergencyExceptionOutcomesForWorker();
+          const decided: Record<string, "accepted" | "rejected"> = {};
+          for (const o of outcomeRows) {
+            const sid = (o.shiftId ?? "").trim();
+            if (!sid || decided[sid]) continue;
+            decided[sid] = o.status;
+          }
+          setEmergencyDecidedByShiftId({
+            ...decided,
+            ...resolvedFromPending,
+          });
+        } catch {
+          setEmergencyDecidedByShiftId({ ...resolvedFromPending });
+        }
 
         // Auto-select the nearest upcoming shift date on first load only
         if (!hasAutoSelected.current) {
@@ -113,6 +185,8 @@ export default function CalendarScreen() {
       } catch {
         setShifts([]);
         setMarkedDates({});
+        setPendingEmergencyByShiftId({});
+        setEmergencyDecidedByShiftId({});
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -162,6 +236,92 @@ export default function CalendarScreen() {
     [],
   );
 
+  const closeEmergencyModal = useCallback(() => {
+    setEmergencyModalShift(null);
+    setEmergencyReason("");
+    setEmergencyEditRequestId(null);
+  }, []);
+
+  const openEmergencyModal = useCallback(
+    (shift: Shift, existing?: { id: string; reason: string }) => {
+      setEmergencyModalShift(shift);
+      if (existing) {
+        setEmergencyEditRequestId(existing.id);
+        setEmergencyReason(existing.reason);
+      } else {
+        setEmergencyEditRequestId(null);
+        setEmergencyReason("");
+      }
+    },
+    [],
+  );
+
+  const closeEmergencySuccessModal = useCallback(
+    () => setEmergencySuccessShift(null),
+    [],
+  );
+
+  const handleSubmitEmergencyRequest = useCallback(async () => {
+    if (!emergencyModalShift) return;
+    const trimmed = emergencyReason.trim();
+    if (trimmed.length < EMERGENCY_REASON_MIN) {
+      Alert.alert(
+        "Add a bit more detail",
+        `Please write at least ${EMERGENCY_REASON_MIN} characters so the business can understand your situation.`,
+      );
+      return;
+    }
+    const user = auth.currentUser;
+    if (!user) {
+      Alert.alert(
+        "Sign in required",
+        "You need to be signed in to submit this request.",
+      );
+      return;
+    }
+    setEmergencySubmitting(true);
+    try {
+      await user.getIdToken(true);
+      const submittedFor = emergencyModalShift;
+      const editingId = emergencyEditRequestId;
+      const result = await submitWorkerEmergencyExceptionRequest({
+        shiftId: emergencyModalShift.id,
+        reason: trimmed,
+        ...(editingId ? { requestId: editingId } : {}),
+      });
+      const shiftKey = (submittedFor.id ?? "").trim();
+      setPendingEmergencyByShiftId((prev) => ({
+        ...prev,
+        [shiftKey]: { id: result.requestId, reason: trimmed },
+      }));
+      closeEmergencyModal();
+      if (!result.updated) {
+        setEmergencySuccessShift(submittedFor);
+      }
+    } catch (err: unknown) {
+      const e = err as { code?: string; message?: string };
+      let msg =
+        typeof e.message === "string" && e.message.trim().length > 0
+          ? e.message.trim()
+          : "Could not submit your request.";
+      if (
+        e.code === "functions/unauthenticated" ||
+        msg.toLowerCase() === "unauthenticated"
+      ) {
+        msg =
+          "Your login session is not valid for the server. Sign out, sign in again, then retry.";
+      }
+      Alert.alert("Error", msg);
+    } finally {
+      setEmergencySubmitting(false);
+    }
+  }, [
+    emergencyModalShift,
+    emergencyReason,
+    emergencyEditRequestId,
+    closeEmergencyModal,
+  ]);
+
   const handleConfirmCancelShift = useCallback(async () => {
     if (!cancelModalShift) return;
     const shift = cancelModalShift;
@@ -186,6 +346,48 @@ export default function CalendarScreen() {
     if (router.canGoBack()) router.back();
     else router.replace("/(app)/home");
   };
+
+  const openBusinessChat = useCallback(
+    (shift: Shift) => {
+      const otherUid = shift.businessId?.trim() ?? "";
+      if (!otherUid) {
+        Alert.alert(
+          "Unavailable",
+          "We couldn’t find the business contact for this shift.",
+        );
+        return;
+      }
+      router.push({
+        pathname: "/(app)/messages/new",
+        params: {
+          otherUid,
+          shiftId: shift.id,
+          shiftTitle: shift.title,
+        },
+      });
+    },
+    [router],
+  );
+
+  const onEmergencySuccessMessage = useCallback(() => {
+    const s = emergencySuccessShift;
+    if (!s) return;
+    closeEmergencySuccessModal();
+    openBusinessChat(s);
+  }, [emergencySuccessShift, closeEmergencySuccessModal, openBusinessChat]);
+
+  const shiftHasUnreadFromBusiness = useCallback(
+    (shift: Shift) => {
+      const bid = shift.businessId?.trim();
+      if (!uid || !bid) return false;
+      try {
+        return unreadChatIds.has(chatIdForShift(shift.id, uid, bid));
+      } catch {
+        return false;
+      }
+    },
+    [uid, unreadChatIds],
+  );
 
   if (loading) {
     return (
@@ -285,18 +487,45 @@ export default function CalendarScreen() {
                   <Text style={styles.rateValue}>€{shift.hourlyRate}/hr</Text>
                 </View>
 
-                <Text style={styles.cardLabel}>Business</Text>
-                <Text style={styles.cardValue}>
-                  {shift.businessName || "—"}
-                </Text>
+                <View style={styles.cardMainRow}>
+                  <View style={styles.cardLeftCol}>
+                    <Text style={styles.cardLabel}>Business</Text>
+                    <Text style={styles.cardValue}>
+                      {shift.businessName || "—"}
+                    </Text>
 
-                <Text style={styles.cardLabel}>Location</Text>
-                <Text style={styles.cardValue}>{shift.location || "—"}</Text>
+                    <Text style={styles.cardLabel}>Location</Text>
+                    <Text style={styles.cardValue}>{shift.location || "—"}</Text>
 
-                <Text style={styles.cardLabel}>Time</Text>
-                <Text style={styles.cardValue}>
-                  {formatDateTime(shift.startTime, shift.endTime)}
-                </Text>
+                    <Text style={styles.cardLabel}>Time</Text>
+                    <Text style={styles.cardValue}>
+                      {formatDateTime(shift.startTime, shift.endTime)}
+                    </Text>
+                  </View>
+
+                  <View style={styles.cardMessageCol}>
+                    <Pressable
+                      style={({ pressed }) => [
+                        styles.messageBtn,
+                        pressed && { opacity: 0.92 },
+                      ]}
+                      onPress={() => openBusinessChat(shift)}
+                      accessibilityRole="button"
+                      accessibilityLabel="Message business"
+                    >
+                      <View style={styles.messageBtnIconWrap}>
+                        <Ionicons
+                          name="chatbubble-ellipses-outline"
+                          size={18}
+                          color="#0F172A"
+                        />
+                        {shiftHasUnreadFromBusiness(shift) ? (
+                          <View style={styles.messageUnreadDot} />
+                        ) : null}
+                      </View>
+                    </Pressable>
+                  </View>
+                </View>
 
                 {canCancelShift(shift) ? (
                   <Pressable
@@ -318,9 +547,131 @@ export default function CalendarScreen() {
                     </Text>
                   </Pressable>
                 ) : (
-                  <Text style={styles.cancelHint}>
-                    Cancellation closes 2 hours before start.
-                  </Text>
+                  <View style={styles.pastCancelBlock}>
+                    <Text style={styles.cancelHint}>
+                      Cancellation closes 2 hours before start.
+                    </Text>
+                    {(() => {
+                      const shiftKey = (shift.id ?? "").trim();
+                      const shiftEndMs = new Date(shift.endTime).getTime();
+                      const shiftEnded =
+                        Number.isNaN(shiftEndMs) || shiftEndMs <= Date.now();
+                      const decided = emergencyDecidedByShiftId[shiftKey];
+                      const pending = pendingEmergencyByShiftId[shiftKey];
+                      const showEmergencyRow =
+                        !shiftEnded ||
+                        !!pending ||
+                        decided === "rejected" ||
+                        decided === "accepted";
+                      if (!showEmergencyRow) return null;
+                      if (decided === "rejected") {
+                        return (
+                          <View
+                            style={styles.emergencyRejectedBar}
+                            accessibilityRole="text"
+                            accessibilityLabel="Emergency exception request rejected. You must complete this shift; otherwise you may be marked as a no-show."
+                          >
+                            <Ionicons
+                              name="close-circle"
+                              size={18}
+                              color="#B91C1C"
+                            />
+                            <View style={styles.emergencyRejectedBarTextCol}>
+                              <Text
+                                style={styles.emergencyRejectedBarText}
+                                numberOfLines={2}
+                              >
+                                Emergency exception request rejected
+                              </Text>
+                              <Text style={styles.emergencyRejectedBarSub}>
+                                You must complete this shift; otherwise you may
+                                be marked as a no-show.
+                              </Text>
+                            </View>
+                          </View>
+                        );
+                      }
+                      if (decided === "accepted") {
+                        return (
+                          <View
+                            style={styles.emergencyAcceptedNoticeBar}
+                            accessibilityRole="text"
+                            accessibilityLabel="Emergency exception accepted by the business."
+                          >
+                            <Ionicons
+                              name="checkmark-circle"
+                              size={18}
+                              color="#166534"
+                            />
+                            <Text
+                              style={styles.emergencyAcceptedNoticeBarText}
+                              numberOfLines={2}
+                            >
+                              Emergency exception accepted
+                            </Text>
+                          </View>
+                        );
+                      }
+                      if (pending) {
+                        return (
+                          <View style={styles.emergencySentBar}>
+                            <Ionicons
+                              name="medkit-outline"
+                              size={18}
+                              color={BLUE}
+                            />
+                            <Text
+                              style={styles.emergencySentBarText}
+                              numberOfLines={2}
+                            >
+                              Emergency exception request sent
+                            </Text>
+                            <Pressable
+                              style={({ pressed }) => [
+                                styles.emergencySentEditBtn,
+                                pressed && { opacity: 0.88 },
+                              ]}
+                              onPress={() =>
+                                openEmergencyModal(shift, pending)
+                              }
+                              accessibilityRole="button"
+                              accessibilityLabel="Edit emergency request"
+                              hitSlop={8}
+                            >
+                              <Ionicons
+                                name="create-outline"
+                                size={18}
+                                color={BLUE}
+                              />
+                            </Pressable>
+                          </View>
+                        );
+                      }
+                      if (!shiftEnded) {
+                        return (
+                          <Pressable
+                            style={({ pressed }) => [
+                              styles.emergencyBtn,
+                              pressed && { opacity: 0.92 },
+                            ]}
+                            onPress={() => openEmergencyModal(shift)}
+                            accessibilityRole="button"
+                            accessibilityLabel="Emergency exception request"
+                          >
+                            <Ionicons
+                              name="medkit-outline"
+                              size={18}
+                              color={BLUE}
+                            />
+                            <Text style={styles.emergencyBtnText}>
+                              Emergency exception request
+                            </Text>
+                          </Pressable>
+                        );
+                      }
+                      return null;
+                    })()}
+                  </View>
                 )}
               </View>
             ))}
@@ -389,6 +740,182 @@ export default function CalendarScreen() {
                 <Text style={styles.cancelModalPrimaryBtnText}>
                   {cancellingShiftId === cancelModalShift?.id ? "Cancelling…" : "Cancel shift"}
                 </Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      <Modal
+        visible={emergencyModalShift !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={closeEmergencyModal}
+      >
+        <KeyboardAvoidingView
+          style={styles.emergencyModalKb}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+        >
+          <Pressable
+            style={styles.modalOverlay}
+            onPress={closeEmergencyModal}
+            accessibilityLabel="Close"
+          >
+            <Pressable
+              style={styles.emergencyModalCard}
+              onPress={(e) => e.stopPropagation()}
+            >
+            <View style={styles.emergencyModalHeader}>
+              <View style={styles.emergencyModalIconCircle}>
+                <Ionicons name="medkit-outline" size={22} color={BLUE} />
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.emergencyModalTitle}>
+                  {emergencyEditRequestId
+                    ? "Edit your request"
+                    : "Emergency exception request"}
+                </Text>
+                {emergencyModalShift ? (
+                  <Text style={styles.emergencyModalSub} numberOfLines={2}>
+                    {emergencyModalShift.title} ·{" "}
+                    {formatDateTime(
+                      emergencyModalShift.startTime,
+                      emergencyModalShift.endTime,
+                    )}
+                  </Text>
+                ) : null}
+              </View>
+            </View>
+
+            <Text style={styles.emergencyModalLabel}>
+              Explain why you cannot attend (min. {EMERGENCY_REASON_MIN}{" "}
+              characters)
+            </Text>
+            <TextInput
+              style={styles.emergencyModalInput}
+              value={emergencyReason}
+              onChangeText={setEmergencyReason}
+              placeholder="E.g. sudden illness, family emergency, unsafe situation…"
+              placeholderTextColor="#94A3B8"
+              multiline
+              textAlignVertical="top"
+              editable={!emergencySubmitting}
+              maxLength={2500}
+            />
+
+            <View style={styles.cancelModalActions}>
+              <Pressable
+                style={styles.cancelModalSecondaryBtn}
+                onPress={closeEmergencyModal}
+                disabled={emergencySubmitting}
+                accessibilityRole="button"
+                accessibilityLabel="Cancel"
+              >
+                <Text style={styles.cancelModalSecondaryBtnText}>Back</Text>
+              </Pressable>
+              <Pressable
+                style={[
+                  styles.emergencyModalSubmitBtn,
+                  (emergencyReason.trim().length < EMERGENCY_REASON_MIN ||
+                    emergencySubmitting) && { opacity: 0.55 },
+                ]}
+                onPress={() => void handleSubmitEmergencyRequest()}
+                disabled={
+                  emergencyReason.trim().length < EMERGENCY_REASON_MIN ||
+                  emergencySubmitting
+                }
+                accessibilityRole="button"
+                accessibilityLabel={
+                  emergencyEditRequestId ? "Save changes" : "Submit request"
+                }
+              >
+                <Text style={styles.emergencyModalSubmitBtnText}>
+                  {emergencySubmitting
+                    ? emergencyEditRequestId
+                      ? "Saving…"
+                      : "Sending…"
+                    : emergencyEditRequestId
+                      ? "Save changes"
+                      : "Submit request"}
+                </Text>
+              </Pressable>
+            </View>
+            </Pressable>
+          </Pressable>
+        </KeyboardAvoidingView>
+      </Modal>
+
+      <Modal
+        visible={emergencySuccessShift !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={closeEmergencySuccessModal}
+      >
+        <Pressable
+          style={styles.modalOverlay}
+          onPress={closeEmergencySuccessModal}
+          accessibilityLabel="Close"
+        >
+          <Pressable
+            style={styles.emergencySuccessCard}
+            onPress={(e) => e.stopPropagation()}
+          >
+            <View style={styles.emergencySuccessHeader}>
+              <View style={styles.emergencySuccessIconCircle}>
+                <Ionicons name="checkmark-circle" size={26} color="#166534" />
+              </View>
+              <View style={styles.emergencySuccessHeaderText}>
+                <Text style={styles.emergencySuccessTitle}>Request sent</Text>
+                {emergencySuccessShift ? (
+                  <Text style={styles.emergencySuccessSub} numberOfLines={2}>
+                    {emergencySuccessShift.title} ·{" "}
+                    {formatDateTime(
+                      emergencySuccessShift.startTime,
+                      emergencySuccessShift.endTime,
+                    )}
+                  </Text>
+                ) : null}
+              </View>
+            </View>
+
+            <View style={styles.emergencySuccessNote}>
+              <Text style={styles.emergencySuccessNoteLead}>
+                The business can review your request in the app.
+              </Text>
+              <Text style={styles.emergencySuccessNoteText}>
+                If you need to explain more or follow up, message them from here.
+              </Text>
+            </View>
+
+            <View style={styles.emergencySuccessActions}>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.emergencySuccessPrimaryBtn,
+                  pressed && { opacity: 0.92 },
+                ]}
+                onPress={onEmergencySuccessMessage}
+                accessibilityRole="button"
+                accessibilityLabel="Message business"
+              >
+                <Ionicons
+                  name="chatbubble-ellipses-outline"
+                  size={18}
+                  color="#FFFFFF"
+                />
+                <Text style={styles.emergencySuccessPrimaryBtnText}>
+                  Message business
+                </Text>
+              </Pressable>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.emergencySuccessSecondaryBtn,
+                  pressed && { opacity: 0.92 },
+                ]}
+                onPress={closeEmergencySuccessModal}
+                accessibilityRole="button"
+                accessibilityLabel="Done"
+              >
+                <Text style={styles.emergencySuccessSecondaryBtnText}>Done</Text>
               </Pressable>
             </View>
           </Pressable>
@@ -571,6 +1098,18 @@ const styles = StyleSheet.create({
     fontWeight: "900",
     color: "#0F172A",
   },
+  cardMainRow: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    gap: 12,
+  },
+  cardLeftCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  cardMessageCol: {
+    flexShrink: 0,
+  },
   cardLabel: {
     fontSize: 12,
     fontWeight: "800",
@@ -590,6 +1129,30 @@ const styles = StyleSheet.create({
     fontWeight: "900",
     color: BLUE,
   },
+  messageBtn: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+    borderRadius: 14,
+  },
+  messageBtnIconWrap: {
+    position: "relative",
+  },
+  messageUnreadDot: {
+    position: "absolute",
+    right: -2,
+    top: -2,
+    width: 10,
+    height: 10,
+    borderRadius: 999,
+    backgroundColor: "#EF4444",
+    borderWidth: 2,
+    borderColor: "#FFFFFF",
+  },
   cancelBtn: {
     marginTop: 12,
     flexDirection: "row",
@@ -608,6 +1171,291 @@ const styles = StyleSheet.create({
     color: "#64748B",
     fontWeight: "700",
     fontSize: 12,
+  },
+  pastCancelBlock: {
+    marginTop: 4,
+    gap: 10,
+  },
+  emergencySentBar: {
+    marginTop: 4,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    backgroundColor: "#EFF6FF",
+    borderWidth: 1,
+    borderColor: "#BFDBFE",
+    borderRadius: 12,
+  },
+  emergencySentBarText: {
+    flex: 1,
+    minWidth: 0,
+    color: BLUE,
+    fontWeight: "900",
+    fontSize: 14,
+    lineHeight: 19,
+  },
+  emergencySentEditBtn: {
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#BFDBFE",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  emergencyRejectedBar: {
+    marginTop: 4,
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 8,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    backgroundColor: "#FEF2F2",
+    borderWidth: 1,
+    borderColor: "#FECACA",
+    borderRadius: 12,
+  },
+  emergencyRejectedBarTextCol: {
+    flex: 1,
+    minWidth: 0,
+    gap: 4,
+  },
+  emergencyRejectedBarText: {
+    color: "#991B1B",
+    fontWeight: "800",
+    fontSize: 14,
+    lineHeight: 19,
+  },
+  emergencyRejectedBarSub: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#B91C1C",
+    lineHeight: 16,
+    opacity: 0.92,
+  },
+  emergencyAcceptedNoticeBar: {
+    marginTop: 4,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    backgroundColor: "#F0FDF4",
+    borderWidth: 1,
+    borderColor: "#BBF7D0",
+    borderRadius: 12,
+  },
+  emergencyAcceptedNoticeBarText: {
+    flex: 1,
+    minWidth: 0,
+    color: "#166534",
+    fontWeight: "800",
+    fontSize: 14,
+    lineHeight: 19,
+  },
+  emergencyBtn: {
+    marginTop: 4,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    backgroundColor: "#EFF6FF",
+    borderWidth: 1,
+    borderColor: "#BFDBFE",
+    borderRadius: 12,
+  },
+  emergencyBtnText: {
+    flexShrink: 1,
+    color: BLUE,
+    fontWeight: "900",
+    fontSize: 14,
+    textAlign: "center",
+  },
+
+  emergencyModalKb: {
+    flex: 1,
+  },
+  emergencyModalCard: {
+    width: "100%",
+    maxWidth: 520,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 18,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  emergencyModalHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  emergencyModalIconCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "rgba(29, 78, 216, 0.12)",
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "#BFDBFE",
+  },
+  emergencyModalTitle: {
+    fontSize: 20,
+    fontWeight: "900",
+    color: "#0F172A",
+  },
+  emergencyModalSub: {
+    marginTop: 2,
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#475569",
+  },
+  emergencyModalLabel: {
+    marginTop: 14,
+    marginBottom: 8,
+    fontSize: 12,
+    fontWeight: "800",
+    color: "#64748B",
+    textTransform: "uppercase",
+    letterSpacing: 0.4,
+  },
+  emergencyModalInput: {
+    minHeight: 120,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    fontSize: 15,
+    fontWeight: "600",
+    color: "#0F172A",
+    backgroundColor: "#F8FAFC",
+  },
+  emergencyModalSubmitBtn: {
+    flex: 1,
+    borderRadius: 14,
+    paddingVertical: 12,
+    backgroundColor: BLUE,
+    alignItems: "center",
+  },
+  emergencyModalSubmitBtnText: {
+    fontWeight: "900",
+    color: "#FFFFFF",
+  },
+
+  emergencySuccessCard: {
+    width: "100%",
+    maxWidth: 400,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 22,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: "#E8EDF3",
+    shadowColor: "#0F172A",
+    shadowOpacity: 0.1,
+    shadowRadius: 24,
+    shadowOffset: { width: 0, height: 12 },
+    elevation: 8,
+  },
+  emergencySuccessHeader: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 14,
+    paddingBottom: 16,
+    marginBottom: 4,
+    borderBottomWidth: 1,
+    borderBottomColor: "#F1F5F9",
+  },
+  emergencySuccessHeaderText: {
+    flex: 1,
+    minWidth: 0,
+    paddingTop: 2,
+  },
+  emergencySuccessIconCircle: {
+    width: 48,
+    height: 48,
+    borderRadius: 16,
+    backgroundColor: "#DCFCE7",
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "#86EFAC",
+  },
+  emergencySuccessTitle: {
+    fontSize: 22,
+    fontWeight: "900",
+    color: "#0F172A",
+    lineHeight: 28,
+  },
+  emergencySuccessSub: {
+    marginTop: 6,
+    fontSize: 14,
+    fontWeight: "600",
+    color: "#64748B",
+    lineHeight: 20,
+  },
+  emergencySuccessNote: {
+    marginTop: 16,
+    backgroundColor: "#F0FDF4",
+    borderRadius: 16,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: "#BBF7D0",
+  },
+  emergencySuccessNoteLead: {
+    color: "#14532D",
+    fontWeight: "900",
+    fontSize: 14,
+    lineHeight: 20,
+  },
+  emergencySuccessNoteText: {
+    marginTop: 6,
+    color: "#166534",
+    fontWeight: "600",
+    lineHeight: 21,
+    fontSize: 14,
+  },
+  emergencySuccessActions: {
+    marginTop: 20,
+    flexDirection: "row",
+    alignItems: "stretch",
+    gap: 12,
+  },
+  emergencySuccessSecondaryBtn: {
+    flex: 2,
+    paddingVertical: 14,
+    borderRadius: 14,
+    backgroundColor: "#F8FAFC",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  emergencySuccessSecondaryBtnText: {
+    fontWeight: "900",
+    color: "#475569",
+    fontSize: 16,
+  },
+  emergencySuccessPrimaryBtn: {
+    flex: 3,
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+    borderRadius: 14,
+    backgroundColor: "#166534",
+    alignItems: "center",
+    justifyContent: "center",
+    flexDirection: "row",
+    gap: 8,
+  },
+  emergencySuccessPrimaryBtnText: {
+    fontWeight: "900",
+    color: "#FFFFFF",
+    fontSize: 15,
   },
 
   modalOverlay: {

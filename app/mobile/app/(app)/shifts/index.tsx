@@ -53,6 +53,7 @@ const statusLabel: Record<string, string> = {
   cancelled: "Cancelled",
   expired: "Expired",
   cancelled_no_show: "Worker no-show",
+  cancelled_by_worker_excused: "Excused (no pay)",
 };
 
 const isUnknownBusinessName = (value?: string) => {
@@ -282,8 +283,10 @@ export default function ShiftsScreen() {
         setProfile(userProfile);
 
         if (userProfile?.role === "business") {
-          const allShifts = await getShifts({ limit: 100 });
-          setShifts(allShifts.filter((shift) => shift.businessId === userId));
+          const allShifts = await getShifts({ mine: true, limit: 100 });
+          setShifts(
+            allShifts.filter((shift) => shift.businessId === userId),
+          );
         } else {
           const [openShifts, myApps] = await Promise.all([
             getShifts({ status: "posted", limit: 50 }),
@@ -540,6 +543,7 @@ export default function ShiftsScreen() {
           appStatus === "rejected" ||
           appStatus === "cancelled_by_business" ||
           appStatus === "cancelled_by_worker" ||
+          appStatus === "cancelled_by_worker_excused" ||
           appStatus === "withdrawn"
         );
       });
@@ -822,18 +826,23 @@ export default function ShiftsScreen() {
             const blocksApply =
               appStatus === "pending" ||
               appStatus === "accepted" ||
-              appStatus === "cancelled_by_worker";
+              appStatus === "cancelled_by_worker" ||
+              appStatus === "cancelled_by_worker_excused";
             const isPending = appStatus === "pending";
             const isRejected = appStatus === "rejected";
             const isBusinessCancelled =
               appStatus === "cancelled_by_business";
             const isWorkerCancelled = appStatus === "cancelled_by_worker";
+            const isWorkerExcused =
+              appStatus === "cancelled_by_worker_excused";
             const buttonDisabled = applyingShiftId === item.id || blocksApply;
             const label =
               applyingShiftId === item.id
                 ? "Applying..."
                 : isBusinessCancelled
                   ? "Cancelled by employer"
+                  : isWorkerExcused
+                    ? "Excused · no pay"
                   : isWorkerCancelled
                     ? "Cancelled by you"
                   : isRejected
