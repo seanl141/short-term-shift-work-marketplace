@@ -66,6 +66,20 @@ export const reportWorkerNoShow = onCall(async (request) => {
     );
   }
 
+  const endMs = new Date(shift.endTime).getTime();
+  if (Number.isNaN(endMs)) {
+    throw new HttpsError(
+      "failed-precondition",
+      "This shift has an invalid end time.",
+    );
+  }
+  if (Date.now() <= endMs) {
+    throw new HttpsError(
+      "failed-precondition",
+      "You can only report a no-show after the shift's scheduled end time.",
+    );
+  }
+
   const paymentIntentId = shift.paymentIntentId ?? null;
   if (paymentIntentId) {
     try {

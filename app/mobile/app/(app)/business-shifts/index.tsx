@@ -107,6 +107,13 @@ function canBusinessCancelAcceptedShift(shift: Shift): boolean {
   return startMs - Date.now() >= MIN_MS_BEFORE_START_BUSINESS_CANCEL;
 }
 
+/** No-show reporting only after scheduled end (business cannot report early). */
+function canReportWorkerNoShow(shift: Shift): boolean {
+  const endMs = new Date(shift.endTime).getTime();
+  if (Number.isNaN(endMs)) return false;
+  return Date.now() > endMs;
+}
+
 function getCallableErrorMessage(err: unknown, fallback: string): string {
   if (err == null) return fallback;
   if (typeof err === "string") return err.trim() || fallback;
@@ -1502,22 +1509,24 @@ export default function BusinessShiftsScreen() {
                     </Pressable>
                   ) : null}
 
-                  <Pressable
-                    style={({ pressed }) => [
-                      styles.noShowBtn,
-                      pressed &&
-                        reportingNoShowId !== shift.id && { opacity: 0.95 },
-                      reportingNoShowId === shift.id && { opacity: 0.6 },
-                    ]}
-                    onPress={() => openNoShowModal(shift)}
-                    disabled={reportingNoShowId === shift.id}
-                  >
-                    <Text style={styles.noShowBtnText}>
-                      {reportingNoShowId === shift.id
-                        ? "Submitting…"
-                        : "Report worker no-show"}
-                    </Text>
-                  </Pressable>
+                  {canReportWorkerNoShow(shift) ? (
+                    <Pressable
+                      style={({ pressed }) => [
+                        styles.noShowBtn,
+                        pressed &&
+                          reportingNoShowId !== shift.id && { opacity: 0.95 },
+                        reportingNoShowId === shift.id && { opacity: 0.6 },
+                      ]}
+                      onPress={() => openNoShowModal(shift)}
+                      disabled={reportingNoShowId === shift.id}
+                    >
+                      <Text style={styles.noShowBtnText}>
+                        {reportingNoShowId === shift.id
+                          ? "Submitting…"
+                          : "Report worker no-show"}
+                      </Text>
+                    </Pressable>
+                  ) : null}
                 </View>
                 );
               })
@@ -1764,7 +1773,7 @@ export default function BusinessShiftsScreen() {
                 </Text>
                 <Text style={styles.emptyText}>
                   {activeFilter === "no_show"
-                    ? "If a worker does not attend, use “Report worker no-show” on an in-progress shift. Your card hold will be released when possible."
+                    ? "If a worker does not attend, use “Report worker no-show” after the shift's scheduled end time. Your card hold will be released when possible."
                     : activeFilter === "completed"
                       ? "Completed shifts will appear here once you mark them as done."
                       : "Shifts you mark as completed appear here. Worker no-shows you report are listed in this section too."}
@@ -2243,7 +2252,7 @@ export default function BusinessShiftsScreen() {
                           Reject{" "}
                         </Text>
                         Worker stays assigned. You can mark the shift complete
-                        or report a no-show later if they do not attend.
+                        or report a no-show after it ends if they do not attend.
                       </Text>
                       <Text
                         style={[
