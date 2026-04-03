@@ -14,6 +14,11 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid in resource.data.participantIds;
     }
 
+    function isChatParticipant(chatId) {
+      return isSignedIn()
+        && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participantIds;
+    }
+
     function isNewChatParticipant() {
       return isSignedIn() && request.auth.uid in request.resource.data.participantIds;
     }
@@ -39,7 +44,8 @@ service cloud.firestore {
       allow delete: if false;
 
       match /messages/{messageId} {
-        allow read: if isExistingChatParticipant();
+        // Message docs don't include `participantIds`; check the parent chat instead.
+        allow read: if isChatParticipant(chatId);
 
         allow create: if isSignedIn()
           && request.auth.uid in get(/databases/$(database)/documents/chats/$(chatId)).data.participantIds

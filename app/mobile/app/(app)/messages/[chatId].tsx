@@ -81,6 +81,14 @@ export default function ChatThreadScreen() {
     const unsub = subscribeMessages(chatId, (items) => {
       const next: UiMessage[] = items
         .map(({ id, data }) => {
+          const rawText =
+            typeof data.text === "string"
+              ? data.text
+              : typeof (data as { message?: unknown }).message === "string"
+                ? (data as { message: string }).message
+                : typeof (data as { content?: unknown }).content === "string"
+                  ? (data as { content: string }).content
+                  : "";
           const createdAtMs =
             typeof data.createdAt?.toMillis === "function"
               ? data.createdAt.toMillis()
@@ -88,11 +96,11 @@ export default function ChatThreadScreen() {
           return {
             id,
             senderId: typeof data.senderId === "string" ? data.senderId : "",
-            text: typeof data.text === "string" ? data.text : "",
+            text: rawText,
             createdAtMs,
           };
         })
-        .filter((m) => m.senderId && m.text);
+        .filter((m) => m.senderId);
       setMessages(next);
       markChatReadDebounced(chatId);
     });
@@ -340,7 +348,6 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
-    borderWidth: 0,
     backgroundColor: "#F8FAFC",
     borderWidth: 1,
     borderColor: BORDER,
