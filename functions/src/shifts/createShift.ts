@@ -1,6 +1,12 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { getFirestore } from "firebase-admin/firestore";
-import { Shift, CreateShiftInput, UserProfile } from "@shiftmarketplace/shared";
+import {
+  Shift,
+  CreateShiftInput,
+  UserProfile,
+  validateShiftStartTimeWindow,
+  validateShiftScheduleBounds,
+} from "@shiftmarketplace/shared";
 
 export const createShift = onCall(async (request) => {
   if (!request.auth) {
@@ -38,6 +44,16 @@ export const createShift = onCall(async (request) => {
     !input.hourlyRate
   ) {
     throw new HttpsError("invalid-argument", "Missing required fields");
+  }
+
+  const startWindow = validateShiftStartTimeWindow(input.startTime);
+  if (!startWindow.ok) {
+    throw new HttpsError("invalid-argument", startWindow.message);
+  }
+
+  const schedule = validateShiftScheduleBounds(input.startTime, input.endTime);
+  if (!schedule.ok) {
+    throw new HttpsError("invalid-argument", schedule.message);
   }
 
   const shiftRef = db.collection("shifts").doc();

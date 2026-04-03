@@ -25,6 +25,7 @@ import type {
 import {
   createApplication,
   getMyApplications,
+  withdrawApplication,
 } from "../../../api/applications";
 import { getShifts } from "../../../api/shifts";
 import { getBusinessRatingsForBusiness } from "../../../api/ratings";
@@ -33,8 +34,15 @@ import { getUserProfile } from "../../../lib/profile";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useUnreadShifts } from "../../../lib/useUnreadShifts";
+import { WithdrawApplicationDialog } from "../../../components/WithdrawApplicationDialog";
+import { WithdrawSuccessDialog } from "../../../components/WithdrawSuccessDialog";
 
 const BLUE = "#1D4ED8";
+/** Withdraw control: distinct from neutral info / message icon buttons. */
+const WITHDRAW_BTN_BG = "#FFFBEB";
+const WITHDRAW_BTN_BORDER = "#FDE68A";
+const WITHDRAW_BTN_ICON = "#B45309";
+const WITHDRAW_BTN_PRESSED_BG = "#FEF3C7";
 const SORT_OPTIONS = ["Newest", "Pay ↑", "Pay ↓"] as const;
 
 const statusLabel: Record<string, string> = {
@@ -43,6 +51,9 @@ const statusLabel: Record<string, string> = {
   in_progress: "In progress",
   completed: "Completed",
   cancelled: "Cancelled",
+  expired: "Expired",
+  cancelled_no_show: "Worker no-show",
+  cancelled_by_worker_excused: "Excused (no pay)",
 };
 
 const isUnknownBusinessName = (value?: string) => {
@@ -141,6 +152,16 @@ export default function ShiftsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [applyingShiftId, setApplyingShiftId] = useState<string | null>(null);
+  const [withdrawingShiftId, setWithdrawingShiftId] = useState<string | null>(
+    null,
+  );
+  const [withdrawDialog, setWithdrawDialog] = useState<{
+    shiftId: string;
+    title: string;
+  } | null>(null);
+  const [withdrawSuccess, setWithdrawSuccess] = useState<{
+    title: string;
+  } | null>(null);
   /** Per-shift application status so worker sees Rejected vs Applied vs none */
   const [applicationStatusByShiftId, setApplicationStatusByShiftId] = useState<
     Record<string, ShiftApplicationStatus>
@@ -262,8 +283,10 @@ export default function ShiftsScreen() {
         setProfile(userProfile);
 
         if (userProfile?.role === "business") {
-          const allShifts = await getShifts({ limit: 100 });
-          setShifts(allShifts.filter((shift) => shift.businessId === userId));
+          const allShifts = await getShifts({ mine: true, limit: 100 });
+          setShifts(
+            allShifts.filter((shift) => shift.businessId === userId),
+          );
         } else {
           const [openShifts, myApps] = await Promise.all([
             getShifts({ status: "posted", limit: 50 }),
@@ -511,10 +534,18 @@ export default function ShiftsScreen() {
     if (!isBusiness && applicationStatusFilter !== "all") {
       result = result.filter((s) => {
         const appStatus = applicationStatusByShiftId[s.id] ?? null;
-        if (applicationStatusFilter === "open") return appStatus == null;
+        if (applicationStatusFilter === "open") {
+          return appStatus !== "pending" && appStatus !== "accepted";
+        }
         if (applicationStatusFilter === "applied")
           return appStatus === "pending";
-        return appStatus === "rejected";
+        return (
+          appStatus === "rejected" ||
+          appStatus === "cancelled_by_business" ||
+          appStatus === "cancelled_by_worker" ||
+          appStatus === "cancelled_by_worker_excused" ||
+          appStatus === "withdrawn"
+        );
       });
     }
 
@@ -656,6 +687,29 @@ export default function ShiftsScreen() {
     }
   };
 
+  const confirmWithdrawFromDialog = useCallback(async () => {
+    if (!withdrawDialog) return;
+    const { shiftId, title } = withdrawDialog;
+    setWithdrawingShiftId(shiftId);
+    try {
+      await withdrawApplication({ shiftId });
+      setApplicationStatusByShiftId((prev) => ({
+        ...prev,
+        [shiftId]: "withdrawn",
+      }));
+      setWithdrawDialog(null);
+      setWithdrawSuccess({ title });
+    } catch (error: unknown) {
+      const message =
+        error && typeof error === "object" && "message" in error
+          ? String((error as { message: string }).message)
+          : "Something went wrong. Please try again.";
+      Alert.alert("Could not withdraw", message);
+    } finally {
+      setWithdrawingShiftId(null);
+    }
+  }, [withdrawDialog]);
+
   const onBusinessShiftPress = async (shift: Shift) => {
     const businessName = resolveBusinessName(shift);
     const acceptedBy = await getWorkerNameForDetails(shift);
@@ -769,32 +823,86 @@ export default function ShiftsScreen() {
         {!isBusiness ? (
           (() => {
             const appStatus = applicationStatusByShiftId[item.id];
-            const hasApplied = appStatus != null;
+            const blocksApply =
+              appStatus === "pending" ||
+              appStatus === "accepted" ||
+              appStatus === "cancelled_by_worker" ||
+              appStatus === "cancelled_by_worker_excused";
+            const isPending = appStatus === "pending";
             const isRejected = appStatus === "rejected";
-            const buttonDisabled = applyingShiftId === item.id || hasApplied;
+            const isBusinessCancelled =
+              appStatus === "cancelled_by_business";
+            const isWorkerCancelled = appStatus === "cancelled_by_worker";
+            const isWorkerExcused =
+              appStatus === "cancelled_by_worker_excused";
+            const buttonDisabled = applyingShiftId === item.id || blocksApply;
             const label =
               applyingShiftId === item.id
                 ? "Applying..."
-                : isRejected
-                  ? "Rejected"
-                  : appStatus === "pending"
-                    ? "Applied"
-                    : appStatus === "accepted"
-                      ? "Accepted"
-                      : "Apply for shift";
+                : isBusinessCancelled
+                  ? "Cancelled by employer"
+                  : isWorkerExcused
+                    ? "Excused · no pay"
+                  : isWorkerCancelled
+                    ? "Cancelled by you"
+                  : isRejected
+                    ? "Rejected"
+                    : appStatus === "pending"
+                      ? "Applied"
+                      : appStatus === "accepted"
+                        ? "Accepted"
+                        : "Apply for shift";
             return (
               <View style={styles.workerActions}>
-                <Pressable
-                  style={[
-                    styles.takeButton,
-                    buttonDisabled && styles.takeButtonDisabled,
-                    isRejected && styles.takeButtonRejected,
-                  ]}
-                  onPress={() => onApplyForShift(item.id)}
-                  disabled={buttonDisabled}
-                >
-                  <Text style={styles.takeButtonText}>{label}</Text>
-                </Pressable>
+                <View style={styles.applySlot}>
+                  <Pressable
+                    style={[
+                      styles.takeButton,
+                      buttonDisabled && styles.takeButtonDisabled,
+                      (isRejected ||
+                        isBusinessCancelled ||
+                        isWorkerCancelled) &&
+                        styles.takeButtonRejected,
+                    ]}
+                    onPress={() => onApplyForShift(item.id)}
+                    disabled={buttonDisabled}
+                  >
+                    <Text style={styles.takeButtonText}>{label}</Text>
+                  </Pressable>
+
+                  {isPending ? (
+                    <Pressable
+                      style={({ pressed }) => [
+                        styles.withdrawIconButton,
+                        pressed &&
+                          withdrawingShiftId !== item.id && {
+                            backgroundColor: WITHDRAW_BTN_PRESSED_BG,
+                          },
+                        withdrawingShiftId === item.id && { opacity: 0.8 },
+                      ]}
+                      onPress={() =>
+                        setWithdrawDialog({
+                          shiftId: item.id,
+                          title: item.title,
+                        })
+                      }
+                      disabled={withdrawingShiftId === item.id}
+                      hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                      accessibilityRole="button"
+                      accessibilityLabel="Withdraw application"
+                    >
+                      {withdrawingShiftId === item.id ? (
+                        <ActivityIndicator size="small" color={WITHDRAW_BTN_ICON} />
+                      ) : (
+                        <Ionicons
+                          name="arrow-undo-outline"
+                          size={20}
+                          color={WITHDRAW_BTN_ICON}
+                        />
+                      )}
+                    </Pressable>
+                  ) : null}
+                </View>
 
                 <Pressable
                   style={({ pressed }) => [
@@ -1411,6 +1519,25 @@ export default function ShiftsScreen() {
           </Pressable>
         </Pressable>
       </Modal>
+
+      <WithdrawApplicationDialog
+        visible={withdrawDialog != null}
+        shiftTitle={withdrawDialog?.title}
+        loading={
+          withdrawDialog != null &&
+          withdrawingShiftId === withdrawDialog.shiftId
+        }
+        onClose={() => setWithdrawDialog(null)}
+        onConfirm={() => {
+          void confirmWithdrawFromDialog();
+        }}
+      />
+
+      <WithdrawSuccessDialog
+        visible={withdrawSuccess != null}
+        shiftTitle={withdrawSuccess?.title}
+        onDismiss={() => setWithdrawSuccess(null)}
+      />
     </SafeAreaView>
   );
 }
@@ -1672,6 +1799,7 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     paddingVertical: 12,
     alignItems: "center",
+    justifyContent: "center",
   },
   takeButtonDisabled: { opacity: 0.6 },
   takeButtonRejected: { backgroundColor: "#991b1b" },
@@ -1684,6 +1812,23 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
+  },
+  applySlot: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "stretch",
+    gap: 8,
+    minHeight: 44,
+  },
+  withdrawIconButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    borderWidth: 1.5,
+    borderColor: WITHDRAW_BTN_BORDER,
+    backgroundColor: WITHDRAW_BTN_BG,
+    alignItems: "center",
+    justifyContent: "center",
   },
 
   messageIconButton: {

@@ -78,6 +78,9 @@ emulator-data/
 functions/.env
 !functions/.env.example
 
+# Copied for Firebase deploy (file: local package inside functions/)
+functions/bundled-shared/
+
 
 .idea/
 .cursor/

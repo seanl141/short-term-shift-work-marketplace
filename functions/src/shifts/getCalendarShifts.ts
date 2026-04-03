@@ -9,22 +9,27 @@ export const getCalendarShifts = onCall(async (request) => {
   }
 
   const uid = request.auth.uid;
-  const role = request.auth.token.role;
+  const userSnap = await db.collection("users").doc(uid).get();
+  const profileRole = userSnap.exists ? userSnap.data()?.role : undefined;
+  const tokenRole = request.auth.token.role as string | undefined;
 
-  let query;
+  const isWorkerScope =
+    profileRole === "worker" ||
+    (profileRole !== "business" && tokenRole === "worker");
 
-  if (role === "worker") {
-    query = db.collection("shifts")
-      .where("assignedWorkerId", "==", uid);
-  } else if (role === "business") {
-    query = db.collection("shifts")
-      .where("businessId", "==", uid);
-  } else {
-    throw new HttpsError("permission-denied", "Invalid role");
-  }
+  const query = isWorkerScope
+    ? db.collection("shifts").where("assignedWorkerId", "==", uid)
+    : db.collection("shifts").where("businessId", "==", uid);
 
   const snapshot = await query.get();
-  const shifts = snapshot.docs.map(doc => doc.data());
+  const shifts = snapshot.docs
+    .map((doc) => doc.data())
+    .filter((row) => {
+      const r = row as { businessId?: string; assignedWorkerId?: string };
+      return isWorkerScope
+        ? r.assignedWorkerId === uid
+        : r.businessId === uid;
+    });
 
   return { shifts };
 });

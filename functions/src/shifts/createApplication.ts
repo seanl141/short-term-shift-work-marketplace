@@ -1,6 +1,11 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
 import { getFirestore } from "firebase-admin/firestore";
-import type { UserProfile, Shift, ShiftApplication } from "@shiftmarketplace/shared";
+import type {
+  UserProfile,
+  Shift,
+  ShiftApplication,
+  ShiftApplicationStatus,
+} from "@shiftmarketplace/shared";
 
 export const createApplication = onCall(async (request) => {
   if (!request.auth) {
@@ -53,6 +58,14 @@ export const createApplication = onCall(async (request) => {
       );
     }
 
+    const startMs = new Date(shift.startTime).getTime();
+    if (!Number.isFinite(startMs) || startMs < Date.now()) {
+      throw new HttpsError(
+        "failed-precondition",
+        "Shift has already started or is no longer open for applications.",
+      );
+    }
+
     const existingQuery = await transaction.get(
       db
         .collection("shiftApplications")
@@ -62,10 +75,51 @@ export const createApplication = onCall(async (request) => {
     );
 
     if (!existingQuery.empty) {
-      throw new HttpsError(
-        "already-exists",
-        "You have already applied for this shift.",
-      );
+      const existingDoc = existingQuery.docs[0];
+      const existing = existingDoc.data() as ShiftApplication;
+      const st = existing.status as ShiftApplicationStatus;
+
+      if (st === "pending" || st === "accepted") {
+        throw new HttpsError(
+          "already-exists",
+          "You have already applied for this shift.",
+        );
+      }
+
+      if (st === "cancelled_by_worker" || st === "cancelled_by_worker_excused") {
+        throw new HttpsError(
+          "failed-precondition",
+          "You cannot apply again for this shift.",
+        );
+      }
+
+      const canReapply: ShiftApplicationStatus[] = [
+        "withdrawn",
+        "rejected",
+        "cancelled_by_business",
+      ];
+
+      if (!canReapply.includes(st)) {
+        throw new HttpsError(
+          "failed-precondition",
+          "You cannot apply again for this shift.",
+        );
+      }
+
+      transaction.update(existingDoc.ref, {
+        status: "pending",
+        createdAt: new Date().toISOString(),
+        reviewedAt: null,
+        workerName,
+        skills,
+        experienceSummary,
+      });
+
+      return {
+        success: true,
+        applicationId: existingDoc.id,
+        message: "Application submitted.",
+      };
     }
 
     const appRef = db.collection("shiftApplications").doc();

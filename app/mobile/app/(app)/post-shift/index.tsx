@@ -1,5 +1,6 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   Modal,
   Platform,
@@ -13,9 +14,20 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import type { CreateShiftInput } from "@shiftmarketplace/shared";
-import { createShift } from "../../../api/shifts";
+import {
+  getShiftStartTimeBounds,
+  SHIFT_MAX_DURATION_HOURS,
+  SHIFT_MAX_DURATION_MS,
+  validateShiftScheduleBounds,
+  validateShiftStartTimeWindow,
+} from "@shiftmarketplace/shared";
+import {
+  createShift,
+  getShiftsByIds,
+  updatePostedShift,
+} from "../../../api/shifts";
 
 const BLUE = "#1D4ED8";
 
@@ -87,18 +99,148 @@ function to24Hour(hour12: number, isPM: boolean) {
   return h === 12 ? 0 : h;
 }
 
+function initialScheduleForNewShift(): { start: Date; end: Date } {
+  const { min, max } = getShiftStartTimeBounds();
+  const wantStart = Date.now() + 2 * 60 * 60 * 1000;
+  const startMs = Math.min(Math.max(wantStart, min.getTime()), max.getTime());
+  const start = new Date(startMs);
+  const end = new Date(startMs + 2 * 60 * 60 * 1000);
+  return { start, end };
+}
+
+function dayFullyOutsideShiftWindow(
+  viewYear: number,
+  viewMonth: number,
+  day: number,
+  win: { min: Date; max: Date },
+): boolean {
+  const sod = new Date(viewYear, viewMonth, day, 0, 0, 0, 0);
+  const eod = new Date(viewYear, viewMonth, day, 23, 59, 59, 999);
+  return eod.getTime() < win.min.getTime() || sod.getTime() > win.max.getTime();
+}
+
+function StartTimeWindowErrorModal({
+  visible,
+  message,
+  onDismiss,
+}: {
+  visible: boolean;
+  message: string;
+  onDismiss: () => void;
+}) {
+  return (
+    <Modal visible={visible} animationType="fade" transparent>
+      <View style={noticeModalStyles.wrap}>
+        <Pressable style={noticeModalStyles.backdropHit} onPress={onDismiss} />
+        <View style={noticeModalStyles.sheet}>
+          <View style={noticeModalStyles.iconWrap}>
+            <Ionicons name="time-outline" size={28} color={BLUE} />
+          </View>
+          <Text style={noticeModalStyles.title}>Start time not allowed</Text>
+          <Text style={noticeModalStyles.body}>{message}</Text>
+          <Text style={noticeModalStyles.hint}>Allowed window: 1–48 hours from now.</Text>
+          <Pressable
+            style={({ pressed }) => [noticeModalStyles.btn, pressed && { opacity: 0.92 }]}
+            onPress={onDismiss}
+          >
+            <Text style={noticeModalStyles.btnText}>Got it</Text>
+          </Pressable>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+/** Schedule validation (duration, order) — matches app card style, not system Alert. */
+function ScheduleNoticeModal({
+  visible,
+  title,
+  body,
+  hint,
+  variant,
+  onDismiss,
+}: {
+  visible: boolean;
+  title: string;
+  body: string;
+  hint?: string;
+  variant: "limit" | "times";
+  onDismiss: () => void;
+}) {
+  const limit = variant === "limit";
+  return (
+    <Modal visible={visible} animationType="fade" transparent>
+      <View style={noticeModalStyles.wrap}>
+        <Pressable style={noticeModalStyles.backdropHit} onPress={onDismiss} />
+        <View style={noticeModalStyles.sheet}>
+          <View
+            style={limit ? noticeModalStyles.iconWrapLimit : noticeModalStyles.iconWrap}
+          >
+            <Ionicons
+              name={limit ? "hourglass-outline" : "swap-vertical-outline"}
+              size={28}
+              color={limit ? "#B45309" : BLUE}
+            />
+          </View>
+          <Text style={noticeModalStyles.title}>{title}</Text>
+          <Text
+            style={[noticeModalStyles.body, !hint && noticeModalStyles.bodySpacingBeforeBtn]}
+          >
+            {body}
+          </Text>
+          {hint ? <Text style={noticeModalStyles.hint}>{hint}</Text> : null}
+          <Pressable
+            style={({ pressed }) => [noticeModalStyles.btn, pressed && { opacity: 0.92 }]}
+            onPress={onDismiss}
+          >
+            <Text style={noticeModalStyles.btnText}>Got it</Text>
+          </Pressable>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function scheduleNoticeFromBoundsMessage(message: string): {
+  title: string;
+  body: string;
+  hint?: string;
+  variant: "limit" | "times";
+} {
+  const limitPhrase = `${SHIFT_MAX_DURATION_HOURS} hours`;
+  if (message.toLowerCase().includes(limitPhrase.toLowerCase())) {
+    return {
+      title: `Shifts are limited to ${SHIFT_MAX_DURATION_HOURS} hours`,
+      body: `From start to finish, one shift can run for at most ${SHIFT_MAX_DURATION_HOURS} hours. Shorten the block or change your start time so the end falls within that window.`,
+      hint: "Need longer coverage? Post another shift right after this one.",
+      variant: "limit",
+    };
+  }
+  return {
+    title: "Check start and end",
+    body: message,
+    hint: undefined,
+    variant: "times",
+  };
+}
+
 function DateTimeModal({
   visible,
   title,
   value,
   onCancel,
   onConfirm,
+  timeWindow,
+  onStartTimeWindowError,
 }: {
   visible: boolean;
   title: string;
   value: PickerValue;
   onCancel: () => void;
   onConfirm: (next: PickerValue) => void;
+  /** When set (start picker only), restricts date/time to the business posting window. */
+  timeWindow?: { min: Date; max: Date };
+  onStartTimeWindowError?: (message: string) => void;
 }) {
   // Month being viewed in the calendar
   const [viewYear, setViewYear] = useState(value.getFullYear());
@@ -191,6 +333,17 @@ function DateTimeModal({
     const m = clampInt(parseInt(minText, 10), 0, 59);
     const hour24 = to24Hour(h12, isPM);
     const next = setTimeParts(selected, hour24, m);
+    if (timeWindow) {
+      const v = validateShiftStartTimeWindow(next.toISOString());
+      if (!v.ok) {
+        if (onStartTimeWindowError) {
+          onStartTimeWindowError(v.message);
+        } else {
+          Alert.alert("Invalid start time", v.message);
+        }
+        return;
+      }
+    }
     onConfirm(next);
   };
 
@@ -238,6 +391,14 @@ function DateTimeModal({
                   }
                   const candidate = new Date(viewYear, viewMonth, cell.day);
                   const isSelected = sameDay(candidate, selected);
+                  const dayDisabled =
+                    !!timeWindow &&
+                    dayFullyOutsideShiftWindow(
+                      viewYear,
+                      viewMonth,
+                      cell.day,
+                      timeWindow,
+                    );
                   return (
                     <Pressable
                       key={cell.key}
@@ -245,13 +406,19 @@ function DateTimeModal({
                         modalStyles.dayCell,
                         modalStyles.dayBtn,
                         isSelected && modalStyles.daySelected,
+                        dayDisabled && modalStyles.dayDisabled,
                       ]}
-                      onPress={() => selectDay(cell.day!)}
+                      onPress={() => {
+                        if (dayDisabled) return;
+                        selectDay(cell.day!);
+                      }}
+                      disabled={dayDisabled}
                     >
                       <Text
                         style={[
                           modalStyles.dayText,
                           isSelected && modalStyles.dayTextSelected,
+                          dayDisabled && modalStyles.dayTextDisabled,
                         ]}
                       >
                         {cell.day}
@@ -343,6 +510,9 @@ function DateTimeModal({
 
             <Text style={modalStyles.helper}>
               Tip: tap the hour/minute and type. Minutes are 00–59.
+              {timeWindow
+                ? " Start must be between 1 and 48 hours from now."
+                : ""}
             </Text>
           </View>
 
@@ -362,7 +532,13 @@ function DateTimeModal({
 }
 
 export default function PostShiftScreen() {
+  const params = useLocalSearchParams<{ editShiftId?: string }>();
+  const editShiftId =
+    typeof params.editShiftId === "string" ? params.editShiftId.trim() : "";
+  const isEditMode = Boolean(editShiftId);
+
   const [loading, setLoading] = useState(false);
+  const [prefillLoading, setPrefillLoading] = useState(isEditMode);
 
   const [form, setForm] = useState({
     title: "",
@@ -372,15 +548,68 @@ export default function PostShiftScreen() {
     requiredSkills: "",
   });
 
-  const [startTime, setStartTime] = useState<Date>(new Date());
-  const [endTime, setEndTime] = useState<Date>(() => {
-    const d = new Date();
-    d.setHours(d.getHours() + 2);
-    return d;
-  });
+  const [startTime, setStartTime] = useState<Date>(
+    () => initialScheduleForNewShift().start,
+  );
+  const [endTime, setEndTime] = useState<Date>(
+    () => initialScheduleForNewShift().end,
+  );
 
   const [startOpen, setStartOpen] = useState(false);
   const [endOpen, setEndOpen] = useState(false);
+  const [startWindowError, setStartWindowError] = useState<string | null>(null);
+  const [scheduleNotice, setScheduleNotice] = useState<{
+    title: string;
+    body: string;
+    hint?: string;
+    variant: "limit" | "times";
+  } | null>(null);
+
+  const shiftStartWindow = useMemo(
+    () => getShiftStartTimeBounds(),
+    [startOpen],
+  );
+
+  useEffect(() => {
+    if (!editShiftId) {
+      setPrefillLoading(false);
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      try {
+        const shifts = await getShiftsByIds([editShiftId]);
+        const s = shifts[0];
+        if (cancelled) return;
+        if (!s || s.status !== "posted") {
+          Alert.alert("Unavailable", "This shift cannot be edited.");
+          router.back();
+          return;
+        }
+        setForm({
+          title: s.title ?? "",
+          description: s.description ?? "",
+          location: s.location ?? "",
+          hourlyRate: String(s.hourlyRate ?? ""),
+          requiredSkills: s.requiredSkills?.length
+            ? s.requiredSkills.join(", ")
+            : "",
+        });
+        setStartTime(new Date(s.startTime));
+        setEndTime(new Date(s.endTime));
+      } catch {
+        if (!cancelled) {
+          Alert.alert("Error", "Could not load this shift.");
+          router.back();
+        }
+      } finally {
+        if (!cancelled) setPrefillLoading(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [editShiftId]);
 
   const submit = async () => {
     if (!form.title.trim() || !form.location.trim() || !form.hourlyRate.trim()) {
@@ -394,8 +623,18 @@ export default function PostShiftScreen() {
       return;
     }
 
-    if (endTime <= startTime) {
-      Alert.alert("Invalid Times", "End time must be after start time.");
+    const scheduleCheck = validateShiftScheduleBounds(
+      startTime.toISOString(),
+      endTime.toISOString(),
+    );
+    if (!scheduleCheck.ok) {
+      setScheduleNotice(scheduleNoticeFromBoundsMessage(scheduleCheck.message));
+      return;
+    }
+
+    const startCheck = validateShiftStartTimeWindow(startTime.toISOString());
+    if (!startCheck.ok) {
+      setStartWindowError(startCheck.message);
       return;
     }
 
@@ -416,11 +655,22 @@ export default function PostShiftScreen() {
           : [],
       };
 
-      await createShift(payload);
-      Alert.alert("Success", "Shift posted successfully!");
+      if (isEditMode) {
+        await updatePostedShift({ shiftId: editShiftId, ...payload });
+        Alert.alert("Success", "Shift updated.");
+      } else {
+        await createShift(payload);
+        Alert.alert("Success", "Shift posted successfully!");
+      }
       router.back();
-    } catch (err: any) {
-      Alert.alert("Error", err?.message || "Failed to post shift.");
+    } catch (err: unknown) {
+      const msg =
+        err && typeof err === "object" && "message" in err
+          ? String((err as { message: string }).message)
+          : isEditMode
+            ? "Failed to update shift."
+            : "Failed to post shift.";
+      Alert.alert("Error", msg);
     } finally {
       setLoading(false);
     }
@@ -448,13 +698,26 @@ export default function PostShiftScreen() {
                 <Ionicons name="chevron-back" size={22} color="#0F172A" />
               </Pressable>
               <View style={{ flex: 1 }}>
-                <Text style={styles.title}>Post a Shift</Text>
+                <Text style={styles.title}>
+                  {isEditMode ? "Edit shift" : "Post a Shift"}
+                </Text>
                 <Text style={styles.subTitle}>
-                  Fill urgent work fast — add the details below.
+                  {isEditMode
+                    ? "You can change details while the shift is open and there are no pending or accepted applicants. Start time must stay between 1 and 48 hours from now."
+                    : "Start time must be between 1 and 48 hours from when you post. Add the details below."}
                 </Text>
               </View>
             </View>
 
+            {prefillLoading ? (
+              <View style={styles.prefillSpinner}>
+                <ActivityIndicator size="large" color={BLUE} />
+                <Text style={styles.prefillSpinnerText}>Loading shift…</Text>
+              </View>
+            ) : null}
+
+            {(!isEditMode || !prefillLoading) && (
+              <>
             <Text style={styles.label}>Job title *</Text>
             <TextInput
               style={styles.input}
@@ -484,6 +747,9 @@ export default function PostShiftScreen() {
             />
 
             <Text style={[styles.label, { marginTop: 6 }]}>Schedule</Text>
+            <Text style={styles.scheduleHint}>
+              Start: between 1 and 48 hours from now. End must be after start.
+            </Text>
 
             <Pressable
               style={({ pressed }) => [styles.pickerRow, pressed && { opacity: 0.92 }]}
@@ -535,49 +801,93 @@ export default function PostShiftScreen() {
 
             <Pressable
               onPress={submit}
-              disabled={loading}
+              disabled={loading || prefillLoading}
               style={({ pressed }) => [
                 styles.submit,
-                pressed && !loading && { opacity: 0.95 },
-                loading && { opacity: 0.6 },
+                pressed && !loading && !prefillLoading && { opacity: 0.95 },
+                (loading || prefillLoading) && { opacity: 0.6 },
               ]}
             >
-              <Text style={styles.submitText}>{loading ? "Posting..." : "Post shift"}</Text>
+              <Text style={styles.submitText}>
+                {loading
+                  ? isEditMode
+                    ? "Saving..."
+                    : "Posting..."
+                  : isEditMode
+                    ? "Save changes"
+                    : "Post shift"}
+              </Text>
             </Pressable>
+              </>
+            )}
           </View>
         </ScrollView>
 
         <DateTimeModal
-          visible={startOpen}
+          visible={startOpen && (!isEditMode || !prefillLoading)}
           title="Start time"
           value={startTime}
+          timeWindow={shiftStartWindow}
           onCancel={() => setStartOpen(false)}
+          onStartTimeWindowError={(msg) => setStartWindowError(msg)}
           onConfirm={(next) => {
             setStartOpen(false);
             setStartTime(next);
+            const maxEnd = new Date(next.getTime() + SHIFT_MAX_DURATION_MS);
             // If end is now before start, nudge end to +2 hours to keep backend valid
             if (endTime <= next) {
               const bumped = new Date(next);
               bumped.setHours(bumped.getHours() + 2);
               setEndTime(bumped);
+            } else if (endTime.getTime() > maxEnd.getTime()) {
+              setEndTime(maxEnd);
             }
           }}
         />
 
         <DateTimeModal
-          visible={endOpen}
+          visible={endOpen && (!isEditMode || !prefillLoading)}
           title="End time"
           value={endTime}
           onCancel={() => setEndOpen(false)}
           onConfirm={(next) => {
             setEndOpen(false);
-            // keep constraint: end must be after start (don’t silently break backend)
             if (next <= startTime) {
-              Alert.alert("Invalid Times", "End time must be after start time.");
+              setScheduleNotice({
+                title: "End time comes first",
+                body: "The shift has to end after it starts. Pick a later time on the same day or the next day.",
+                hint: undefined,
+                variant: "times",
+              });
+              return;
+            }
+            const maxEnd = new Date(startTime.getTime() + SHIFT_MAX_DURATION_MS);
+            if (next.getTime() > maxEnd.getTime()) {
+              setScheduleNotice({
+                title: `Shifts are limited to ${SHIFT_MAX_DURATION_HOURS} hours`,
+                body: `That end time would make this shift longer than ${SHIFT_MAX_DURATION_HOURS} hours. Choose an earlier end, or move the start time so your block fits.`,
+                hint: "For very long jobs, split them into two (or more) shifts.",
+                variant: "limit",
+              });
               return;
             }
             setEndTime(next);
           }}
+        />
+
+        <StartTimeWindowErrorModal
+          visible={startWindowError !== null}
+          message={startWindowError ?? ""}
+          onDismiss={() => setStartWindowError(null)}
+        />
+
+        <ScheduleNoticeModal
+          visible={scheduleNotice !== null}
+          title={scheduleNotice?.title ?? ""}
+          body={scheduleNotice?.body ?? ""}
+          hint={scheduleNotice?.hint}
+          variant={scheduleNotice?.variant ?? "times"}
+          onDismiss={() => setScheduleNotice(null)}
         />
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -611,12 +921,26 @@ const styles = StyleSheet.create({
   },
   title: { fontSize: 26, fontWeight: "900", color: "#0F172A" },
   subTitle: { marginTop: 6, color: "#475569", fontWeight: "700" },
+  prefillSpinner: {
+    paddingVertical: 28,
+    alignItems: "center",
+    gap: 12,
+  },
+  prefillSpinnerText: { color: "#64748B", fontWeight: "700" },
 
   label: {
     marginTop: 16,
     marginBottom: 8,
     color: "#0F172A",
     fontWeight: "900",
+  },
+  scheduleHint: {
+    marginTop: -4,
+    marginBottom: 10,
+    color: "#64748B",
+    fontWeight: "700",
+    fontSize: 13,
+    lineHeight: 18,
   },
   input: {
     borderWidth: 1,
@@ -740,8 +1064,10 @@ const modalStyles = StyleSheet.create({
   dayCell: { width: `${100 / 7}%` as any, padding: 6, alignItems: "center", justifyContent: "center" },
   dayBtn: { borderRadius: 12 },
   daySelected: { backgroundColor: BLUE },
+  dayDisabled: { opacity: 0.32 },
   dayText: { color: "#0F172A", fontWeight: "900" },
   dayTextSelected: { color: "#FFFFFF" },
+  dayTextDisabled: { color: "#94A3B8" },
 
   timeRow: {
     flexDirection: "row",
@@ -811,4 +1137,84 @@ const modalStyles = StyleSheet.create({
     backgroundColor: BLUE,
   },
   okText: { fontWeight: "900", color: "#FFFFFF" },
+});
+
+const noticeModalStyles = StyleSheet.create({
+  wrap: {
+    flex: 1,
+    justifyContent: "center",
+    padding: 24,
+  },
+  backdropHit: {
+    ...StyleSheet.absoluteFillObject,
+    backgroundColor: "rgba(15, 23, 42, 0.45)",
+  },
+  sheet: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    paddingVertical: 24,
+    paddingHorizontal: 22,
+    shadowColor: "#000",
+    shadowOpacity: 0.12,
+    shadowRadius: 24,
+    shadowOffset: { width: 0, height: 10 },
+    elevation: 10,
+  },
+  iconWrap: {
+    width: 56,
+    height: 56,
+    borderRadius: 18,
+    backgroundColor: "rgba(29, 78, 216, 0.12)",
+    alignItems: "center",
+    justifyContent: "center",
+    alignSelf: "center",
+    marginBottom: 16,
+  },
+  iconWrapLimit: {
+    width: 56,
+    height: 56,
+    borderRadius: 18,
+    backgroundColor: "rgba(180, 83, 9, 0.12)",
+    alignItems: "center",
+    justifyContent: "center",
+    alignSelf: "center",
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: "rgba(245, 158, 11, 0.35)",
+  },
+  title: {
+    fontSize: 20,
+    fontWeight: "900",
+    color: "#0F172A",
+    textAlign: "center",
+    marginBottom: 10,
+  },
+  body: {
+    fontSize: 15,
+    fontWeight: "600",
+    color: "#475569",
+    textAlign: "center",
+    lineHeight: 22,
+  },
+  bodySpacingBeforeBtn: {
+    marginBottom: 22,
+  },
+  hint: {
+    marginTop: 12,
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#94A3B8",
+    textAlign: "center",
+    lineHeight: 18,
+    marginBottom: 22,
+  },
+  btn: {
+    backgroundColor: BLUE,
+    borderRadius: 16,
+    paddingVertical: 14,
+    alignItems: "center",
+  },
+  btnText: { fontWeight: "900", color: "#FFFFFF", fontSize: 16 },
 });

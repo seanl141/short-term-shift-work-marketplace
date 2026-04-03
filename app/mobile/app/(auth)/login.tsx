@@ -111,7 +111,7 @@ export default function LoginScreen() {
 
         <View style={styles.footer}>
           <Text style={styles.footerText}>New here?</Text>
-          <Link href="/(auth)/register" style={styles.link}>
+          <Link href="/" style={styles.link}>
             Create an account
           </Link>
         </View>

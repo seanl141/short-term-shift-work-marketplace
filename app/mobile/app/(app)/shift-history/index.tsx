@@ -21,8 +21,38 @@ import {
   rateBusinessForShift,
   getBusinessRatingsForShifts,
 } from "../../../api/ratings";
+import { chatIdForShift } from "../../../lib/chat";
+import { auth } from "../../../lib/firebase";
+import { useChatUnread } from "../../../lib/useChatUnread";
 
 const BLUE = "#1D4ED8";
+
+type HistoryFilterTab =
+  | "all"
+  | "completed"
+  | "cancelled"
+  | "excused"
+  | "no_show";
+
+const HISTORY_FILTER_TABS: { key: HistoryFilterTab; label: string }[] = [
+  { key: "all", label: "All" },
+  { key: "completed", label: "Completed" },
+  { key: "cancelled", label: "Cancelled" },
+  { key: "excused", label: "Excused" },
+  { key: "no_show", label: "No-show" },
+];
+
+const NO_SHOW_INSTRUCTION_LEAD =
+  "The business reported that you did not attend this shift. It stays in your history as a no-show.";
+
+const NO_SHOW_INSTRUCTION_GUIDANCE =
+  "Going forward, only take shifts you know you can work. If plans change, cancel as early as you can so someone else can cover—skipping a shift without a good reason hurts businesses and can make it harder for you to get future work.";
+
+const NO_SHOW_INSTRUCTION_IF_WRONG =
+  "If that isn’t correct, contact the business from Messages.";
+
+/** Matches no-show modal eyebrow + primary action (warm amber, not app blue). */
+const NO_SHOW_NOTICE_ACCENT = "#A16207";
 
 const formatDateTime = (iso: string) => {
   if (!iso) return "—";
@@ -55,6 +85,8 @@ function getCallableErrorMessage(err: unknown, fallback: string): string {
 
 export default function ShiftHistoryScreen() {
   const router = useRouter();
+  const uid = auth.currentUser?.uid ?? "";
+  const { unreadChatIds } = useChatUnread(uid);
 
   const [shifts, setShifts] = useState<Shift[]>([]);
   const [loading, setLoading] = useState(true);
@@ -68,6 +100,9 @@ export default function ShiftHistoryScreen() {
   const [ratingStars, setRatingStars] = useState(5);
   const [ratingComment, setRatingComment] = useState("");
   const [submittingRating, setSubmittingRating] = useState(false);
+  const [noShowInstructionShift, setNoShowInstructionShift] =
+    useState<Shift | null>(null);
+  const [historyFilter, setHistoryFilter] = useState<HistoryFilterTab>("all");
 
   const goBack = () => {
     if (router.canGoBack()) router.back();
@@ -77,13 +112,15 @@ export default function ShiftHistoryScreen() {
   const load = useCallback(async (showSpinner: boolean) => {
     if (showSpinner) setLoading(true);
     try {
-      const completedShifts = await getMyCompletedShifts();
-      setShifts(completedShifts);
+      const historyShifts = await getMyCompletedShifts();
+      setShifts(historyShifts);
 
-      if (completedShifts.length > 0) {
+      const completedIds = historyShifts
+        .filter((s) => s.status === "completed")
+        .map((s) => s.id);
+      if (completedIds.length > 0) {
         try {
-          const ids = completedShifts.map((s) => s.id);
-          const ratings = await getBusinessRatingsForShifts(ids);
+          const ratings = await getBusinessRatingsForShifts(completedIds);
           const byShift: Record<string, BusinessRating> = {};
           for (const r of ratings) byShift[r.shiftId] = r;
           setRatingsByShiftId(byShift);
@@ -119,6 +156,28 @@ export default function ShiftHistoryScreen() {
     setRatingComment("");
   }, []);
 
+  const openBusinessChat = useCallback(
+    (shift: Shift) => {
+      const otherUid = shift.businessId?.trim() ?? "";
+      if (!otherUid) {
+        Alert.alert(
+          "Unavailable",
+          "We couldn’t find the business contact for this shift.",
+        );
+        return;
+      }
+      router.push({
+        pathname: "/(app)/messages/new",
+        params: {
+          otherUid,
+          shiftId: shift.id,
+          shiftTitle: shift.title,
+        },
+      });
+    },
+    [router],
+  );
+
   const closeRateModal = useCallback(() => {
     setRatingModalShift(null);
     setRatingComment("");
@@ -145,8 +204,45 @@ export default function ShiftHistoryScreen() {
   }, [ratingModalShift, ratingStars, ratingComment, closeRateModal, load]);
 
   /* ── Computed values ── */
+  const completedShifts = useMemo(
+    () => shifts.filter((s) => s.status === "completed"),
+    [shifts],
+  );
+  const noShowShifts = useMemo(
+    () => shifts.filter((s) => s.status === "cancelled_no_show"),
+    [shifts],
+  );
+
+  /** Employer-cancelled shifts only (excludes emergency excused). */
+  const employerCancelledShifts = useMemo(
+    () => shifts.filter((s) => s.status === "cancelled"),
+    [shifts],
+  );
+
+  const excusedShifts = useMemo(
+    () => shifts.filter((s) => s.status === "cancelled_by_worker_excused"),
+    [shifts],
+  );
+
+  /** KPI: same total as before splitting the Cancelled filter — employer cancel + excused. */
+  const kpiCancelledCount = useMemo(
+    () => employerCancelledShifts.length + excusedShifts.length,
+    [employerCancelledShifts, excusedShifts],
+  );
+
+  const filteredShifts = useMemo(() => {
+    if (historyFilter === "all") return shifts;
+    if (historyFilter === "completed")
+      return shifts.filter((s) => s.status === "completed");
+    if (historyFilter === "cancelled")
+      return shifts.filter((s) => s.status === "cancelled");
+    if (historyFilter === "excused")
+      return shifts.filter((s) => s.status === "cancelled_by_worker_excused");
+    return shifts.filter((s) => s.status === "cancelled_no_show");
+  }, [shifts, historyFilter]);
+
   const totalEarnings = useMemo(() => {
-    return shifts.reduce((sum, s) => {
+    return completedShifts.reduce((sum, s) => {
       if (!s.hourlyRate || !s.startTime || !s.endTime) return sum;
       const start = new Date(s.startTime).getTime();
       const end = new Date(s.endTime).getTime();
@@ -154,12 +250,7 @@ export default function ShiftHistoryScreen() {
       const hours = (end - start) / (1000 * 60 * 60);
       return sum + hours * s.hourlyRate;
     }, 0);
-  }, [shifts]);
-
-  const ratedCount = useMemo(
-    () => Object.keys(ratingsByShiftId).length,
-    [ratingsByShiftId],
-  );
+  }, [completedShifts]);
 
   /* ── Loading state ── */
   if (loading) {
@@ -188,7 +279,9 @@ export default function ShiftHistoryScreen() {
 
         <View style={styles.headerText}>
           <Text style={styles.title}>Shift History</Text>
-          <Text style={styles.subtitle}>Your completed shifts</Text>
+          <Text style={styles.subtitle}>
+            Completed shifts, cancellations, excused emergencies, and no-shows
+          </Text>
         </View>
       </View>
 
@@ -202,26 +295,31 @@ export default function ShiftHistoryScreen() {
         {/* KPI cards */}
         <View style={styles.kpiRow}>
           <View style={styles.kpiCard}>
-            <Text style={styles.kpiLabel}>Shifts completed</Text>
-            <Text style={styles.kpiValue}>{shifts.length}</Text>
+            <Text style={styles.kpiLabel}>Completed</Text>
+            <Text style={styles.kpiValue}>{completedShifts.length}</Text>
+          </View>
+          <View style={styles.kpiCard}>
+            <Text style={styles.kpiLabel}>Cancelled</Text>
+            <Text style={styles.kpiValue}>{kpiCancelledCount}</Text>
+          </View>
+          <View style={styles.kpiCard}>
+            <Text style={styles.kpiLabel}>No-show</Text>
+            <Text style={styles.kpiValue}>{noShowShifts.length}</Text>
           </View>
           <View style={styles.kpiCard}>
             <Text style={styles.kpiLabel}>Est. earnings</Text>
             <Text style={styles.kpiValue}>€{totalEarnings.toFixed(0)}</Text>
-          </View>
-          <View style={styles.kpiCard}>
-            <Text style={styles.kpiLabel}>Reviews left</Text>
-            <Text style={styles.kpiValue}>{ratedCount}</Text>
           </View>
         </View>
 
         {/* Shift list */}
         {shifts.length === 0 ? (
           <View style={styles.emptyCard}>
-            <Text style={styles.emptyTitle}>No completed shifts yet</Text>
+            <Text style={styles.emptyTitle}>No shift history yet</Text>
             <Text style={styles.emptyText}>
-              Once you complete shifts, they’ll appear here with the option to
-              rate the business.
+              Completed shifts, shifts cancelled by the employer before start,
+              and no-show reports will appear here. You can rate businesses for
+              completed shifts only.
             </Text>
             <Pressable
               style={({ pressed }) => [
@@ -234,9 +332,75 @@ export default function ShiftHistoryScreen() {
             </Pressable>
           </View>
         ) : (
-          shifts.map((shift) => {
+          <>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.filterTabRow}
+            >
+              {HISTORY_FILTER_TABS.map((t) => (
+                <Pressable
+                  key={t.key}
+                  onPress={() => setHistoryFilter(t.key)}
+                  style={({ pressed }) => [
+                    styles.filterTab,
+                    historyFilter === t.key && styles.filterTabActive,
+                    pressed && { opacity: 0.95 },
+                  ]}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: historyFilter === t.key }}
+                  accessibilityLabel={`Filter: ${t.label}`}
+                >
+                  <Text
+                    style={[
+                      styles.filterTabText,
+                      historyFilter === t.key && styles.filterTabTextActive,
+                    ]}
+                  >
+                    {t.label}
+                  </Text>
+                </Pressable>
+              ))}
+            </ScrollView>
+
+            {filteredShifts.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <Text style={styles.emptyTitle}>
+                  {historyFilter === "completed"
+                    ? "No completed shifts"
+                    : historyFilter === "cancelled"
+                      ? "No cancelled shifts"
+                      : historyFilter === "excused"
+                        ? "No excused shifts"
+                        : "No no-show reports"}
+                </Text>
+                <Text style={styles.emptyText}>
+                  {historyFilter === "completed"
+                    ? "Nothing matches this filter. Try Cancelled, Excused, No-show, or All."
+                    : historyFilter === "cancelled"
+                      ? "Nothing matches this filter. Employer-cancelled shifts (before start) appear here. Excused emergencies have their own filter."
+                      : historyFilter === "excused"
+                        ? "Nothing matches this filter. When a business accepts your emergency exception, it appears here. Try Cancelled or All."
+                        : "Nothing matches this filter. Try Completed or All."}
+                </Text>
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.secondaryButton,
+                    pressed && { opacity: 0.95 },
+                  ]}
+                  onPress={() => setHistoryFilter("all")}
+                >
+                  <Text style={styles.secondaryButtonText}>Show all</Text>
+                </Pressable>
+              </View>
+            ) : (
+              filteredShifts.map((shift) => {
             const existingRating = ratingsByShiftId[shift.id];
-            // Calculate hours worked
+            const isNoShow = shift.status === "cancelled_no_show";
+            const isEmployerCancelled = shift.status === "cancelled";
+            const isExcusedEmergency =
+              shift.status === "cancelled_by_worker_excused";
+
             let hoursWorked: number | null = null;
             if (shift.startTime && shift.endTime) {
               const start = new Date(shift.startTime).getTime();
@@ -246,10 +410,31 @@ export default function ShiftHistoryScreen() {
               }
             }
 
+            const wageDetailLine =
+              `€${shift.hourlyRate}/hr` +
+              (!isNoShow &&
+              !isEmployerCancelled &&
+              !isExcusedEmergency &&
+              hoursWorked != null
+                ? ` · ${hoursWorked.toFixed(1)}h · €${(hoursWorked * shift.hourlyRate).toFixed(2)}`
+                : isNoShow || isEmployerCancelled || isExcusedEmergency
+                  ? isExcusedEmergency
+                    ? " · excused · 0% pay"
+                    : " · not paid"
+                  : "");
+            const hasBusinessChat = Boolean(shift.businessId?.trim());
+
             return (
-              <View key={shift.id} style={styles.card}>
+              <View
+                key={shift.id}
+                style={[
+                  styles.card,
+                  isNoShow && styles.cardNoShow,
+                  isExcusedEmergency && styles.cardExcused,
+                ]}
+              >
                 <View style={styles.cardTop}>
-                  <View style={{ flex: 1 }}>
+                  <View style={{ flex: 1, minWidth: 0 }}>
                     <Text style={styles.cardTitle} numberOfLines={1}>
                       {shift.title}
                     </Text>
@@ -257,12 +442,25 @@ export default function ShiftHistoryScreen() {
                       {shift.businessName ?? "Business"}
                     </Text>
                   </View>
-                  <View style={styles.chipCompleted}>
-                    <Text style={styles.chipTextCompleted}>Completed</Text>
-                  </View>
+                  {isNoShow ? (
+                    <View style={styles.chipNoShow}>
+                      <Text style={styles.chipTextNoShow}>No-Show</Text>
+                    </View>
+                  ) : isExcusedEmergency ? (
+                    <View style={styles.chipExcused}>
+                      <Text style={styles.chipTextExcused}>Excused</Text>
+                    </View>
+                  ) : isEmployerCancelled ? (
+                    <View style={styles.chipCancelled}>
+                      <Text style={styles.chipTextCancelled}>Cancelled</Text>
+                    </View>
+                  ) : (
+                    <View style={styles.chipCompleted}>
+                      <Text style={styles.chipTextCompleted}>Completed</Text>
+                    </View>
+                  )}
                 </View>
 
-                {/* Shift details */}
                 <View style={styles.detailsGrid}>
                   <View style={styles.detailRow}>
                     <Ionicons
@@ -274,67 +472,166 @@ export default function ShiftHistoryScreen() {
                       {shift.location}
                     </Text>
                   </View>
-                  <View style={styles.detailRow}>
-                    <Ionicons name="time-outline" size={14} color="#64748B" />
-                    <Text style={styles.detailText}>
-                      {formatDateTime(shift.startTime)}
-                      {shift.endTime
-                        ? ` – ${formatDateTime(shift.endTime)}`
-                        : ""}
-                    </Text>
-                  </View>
-                  <View style={styles.detailRow}>
-                    <Ionicons name="cash-outline" size={14} color="#64748B" />
-                    <Text style={styles.detailText}>
-                      €{shift.hourlyRate}/hr
-                      {hoursWorked != null
-                        ? ` · ${hoursWorked.toFixed(1)}h · €${(hoursWorked * shift.hourlyRate).toFixed(2)}`
-                        : ""}
-                    </Text>
+                  <View style={styles.detailTimeWageBlock}>
+                    <View style={styles.detailRow}>
+                      <Ionicons
+                        name="time-outline"
+                        size={14}
+                        color="#64748B"
+                      />
+                      <Text style={styles.detailText}>
+                        {formatDateTime(shift.startTime)}
+                        {shift.endTime
+                          ? ` – ${formatDateTime(shift.endTime)}`
+                          : ""}
+                      </Text>
+                    </View>
+                    <View style={styles.detailRow}>
+                      <Ionicons name="cash-outline" size={14} color="#64748B" />
+                      <Text
+                        style={[
+                          styles.detailText,
+                          hasBusinessChat
+                            ? styles.detailTextBesideMessageIcon
+                            : null,
+                        ]}
+                      >
+                        {wageDetailLine}
+                      </Text>
+                    </View>
+                    {hasBusinessChat ? (
+                      <Pressable
+                        style={({ pressed }) => [
+                          styles.historyMessageIconBtn,
+                          styles.historyMessageIconBetweenRows,
+                          pressed && { opacity: 0.92 },
+                        ]}
+                        onPress={() => openBusinessChat(shift)}
+                        hitSlop={6}
+                        accessibilityRole="button"
+                        accessibilityLabel="Message business"
+                      >
+                        <View style={styles.historyMessageIconWrap}>
+                          <Ionicons
+                            name="chatbubble-ellipses-outline"
+                            size={18}
+                            color="#0F172A"
+                          />
+                          {uid &&
+                          unreadChatIds.has(
+                            chatIdForShift(shift.id, uid, shift.businessId),
+                          ) ? (
+                            <View style={styles.historyMessageUnreadDot} />
+                          ) : null}
+                        </View>
+                      </Pressable>
+                    ) : null}
                   </View>
                 </View>
 
-                <View style={styles.divider} />
-
-                {/* Rating section */}
-                {existingRating ? (
-                  <View style={styles.ratedSection}>
-                    <View style={styles.ratedStarsRow}>
-                      {[1, 2, 3, 4, 5].map((n) => (
+                {isNoShow ? (
+                  <>
+                    <View style={[styles.divider, styles.dividerNoShow]} />
+                    <View style={styles.noShowReportedRow}>
+                      <Text style={styles.noShowMeta} numberOfLines={2}>
+                        Reported on{" "}
+                        {shift.workerNoShowReportedAt
+                          ? formatDateTime(shift.workerNoShowReportedAt)
+                          : "—"}
+                      </Text>
+                      <Pressable
+                        style={({ pressed }) => [
+                          styles.noShowInstructionIconBtn,
+                          pressed && { opacity: 0.75 },
+                        ]}
+                        onPress={() => setNoShowInstructionShift(shift)}
+                        hitSlop={10}
+                        accessibilityRole="button"
+                        accessibilityLabel="No-show instructions"
+                      >
                         <Ionicons
-                          key={n}
-                          name={
-                            existingRating.rating >= n ? "star" : "star-outline"
-                          }
-                          size={16}
-                          color={existingRating.rating >= n ? BLUE : "#CBD5E1"}
+                          name="information-circle-outline"
+                          size={22}
+                          color="#B45309"
                         />
-                      ))}
-                      <Text style={styles.ratedScoreText}>
-                        {existingRating.rating}/5
-                      </Text>
+                      </Pressable>
                     </View>
-                    {existingRating.comment ? (
-                      <Text style={styles.ratedComment} numberOfLines={2}>
-                        “{existingRating.comment}”
-                      </Text>
+                    {shift.workerNoShowNote ? (
+                      <>
+                        <Text style={styles.noShowNoteLabel}>
+                          Message from the business
+                        </Text>
+                        <Text style={styles.noShowNote}>
+                          {shift.workerNoShowNote}
+                        </Text>
+                      </>
                     ) : null}
-                  </View>
+                  </>
+                ) : isExcusedEmergency ? (
+                  <>
+                    <View style={styles.divider} />
+                    <Text style={styles.excusedEmergencyMeta}>
+                      The employer accepted your emergency exception. This
+                      shift closed with no pay and does not count as a no-show.
+                    </Text>
+                  </>
+                ) : isEmployerCancelled ? (
+                  <>
+                    <View style={styles.divider} />
+                    <Text style={styles.employerCancelledMeta}>
+                      The employer cancelled this shift before it started. You
+                      were not paid for it.
+                    </Text>
+                  </>
                 ) : (
-                  <Pressable
-                    style={({ pressed }) => [
-                      styles.rateBtn,
-                      pressed && { opacity: 0.95 },
-                    ]}
-                    onPress={() => openRateModal(shift)}
-                  >
-                    <Ionicons name="star-outline" size={16} color={BLUE} />
-                    <Text style={styles.rateBtnText}>Rate business</Text>
-                  </Pressable>
+                  <>
+                    <View style={styles.divider} />
+                    {existingRating ? (
+                      <View style={styles.ratedSection}>
+                        <View style={styles.ratedStarsRow}>
+                          {[1, 2, 3, 4, 5].map((n) => (
+                            <Ionicons
+                              key={n}
+                              name={
+                                existingRating.rating >= n
+                                  ? "star"
+                                  : "star-outline"
+                              }
+                              size={16}
+                              color={
+                                existingRating.rating >= n ? BLUE : "#CBD5E1"
+                              }
+                            />
+                          ))}
+                          <Text style={styles.ratedScoreText}>
+                            {existingRating.rating}/5
+                          </Text>
+                        </View>
+                        {existingRating.comment ? (
+                          <Text style={styles.ratedComment} numberOfLines={2}>
+                            “{existingRating.comment}”
+                          </Text>
+                        ) : null}
+                      </View>
+                    ) : (
+                      <Pressable
+                        style={({ pressed }) => [
+                          styles.rateBtn,
+                          pressed && { opacity: 0.95 },
+                        ]}
+                        onPress={() => openRateModal(shift)}
+                      >
+                        <Ionicons name="star-outline" size={16} color={BLUE} />
+                        <Text style={styles.rateBtnText}>Rate business</Text>
+                      </Pressable>
+                    )}
+                  </>
                 )}
               </View>
             );
-          })
+              })
+            )}
+          </>
         )}
 
         <View style={{ height: 20 }} />
@@ -408,6 +705,82 @@ export default function ShiftHistoryScreen() {
           </Pressable>
         </Pressable>
       </Modal>
+
+      <Modal
+        visible={noShowInstructionShift !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setNoShowInstructionShift(null)}
+      >
+        <Pressable
+          style={styles.modalOverlay}
+          onPress={() => setNoShowInstructionShift(null)}
+          accessibilityLabel="Dismiss"
+        >
+          <Pressable
+            style={styles.instructionsModalCard}
+            onPress={(e) => e.stopPropagation()}
+          >
+            <View style={styles.instructionsModalHeader}>
+              <View style={styles.instructionsModalTitleCol}>
+                <Text style={styles.instructionsModalEyebrow}>
+                  No-show notice
+                </Text>
+                <Text style={styles.instructionsModalTitle}>
+                  What this means
+                </Text>
+                {noShowInstructionShift ? (
+                  <Text
+                    style={styles.instructionsModalShiftTitle}
+                    numberOfLines={2}
+                  >
+                    {noShowInstructionShift.title}
+                  </Text>
+                ) : null}
+              </View>
+              <Pressable
+                style={({ pressed }) => [
+                  styles.instructionsModalClose,
+                  pressed && { opacity: 0.75 },
+                ]}
+                onPress={() => setNoShowInstructionShift(null)}
+                hitSlop={10}
+                accessibilityRole="button"
+                accessibilityLabel="Close"
+              >
+                <Ionicons name="close" size={20} color="#64748B" />
+              </Pressable>
+            </View>
+
+            <View style={styles.instructionsModalIntro}>
+              <Text style={styles.instructionsModalIntroLead}>
+                {NO_SHOW_INSTRUCTION_LEAD}
+              </Text>
+              <Text style={styles.instructionsModalIntroBody}>
+                {NO_SHOW_INSTRUCTION_GUIDANCE}
+              </Text>
+            </View>
+
+            <View style={styles.instructionsModalCallout}>
+              <Text style={styles.instructionsModalCalloutBody}>
+                {NO_SHOW_INSTRUCTION_IF_WRONG}
+              </Text>
+            </View>
+
+            <Pressable
+              style={({ pressed }) => [
+                styles.instructionsModalGotIt,
+                pressed && { opacity: 0.92 },
+              ]}
+              onPress={() => setNoShowInstructionShift(null)}
+              accessibilityRole="button"
+              accessibilityLabel="Got it, dismiss"
+            >
+              <Text style={styles.instructionsModalGotItText}>Got it</Text>
+            </Pressable>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -452,12 +825,15 @@ const styles = StyleSheet.create({
   /* ── KPI cards ── */
   kpiRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
     gap: 12,
     marginTop: 6,
     marginBottom: 14,
   },
   kpiCard: {
-    flex: 1,
+    flexGrow: 1,
+    minWidth: "28%",
+    flexBasis: 0,
     borderWidth: 1,
     borderColor: "#E2E8F0",
     backgroundColor: "#FFFFFF",
@@ -495,6 +871,39 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   primaryButtonText: { color: "#FFFFFF", fontWeight: "900" },
+  secondaryButton: {
+    marginTop: 12,
+    borderRadius: 14,
+    paddingVertical: 14,
+    alignItems: "center",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    backgroundColor: "#FFFFFF",
+  },
+  secondaryButtonText: { color: "#0F172A", fontWeight: "900" },
+
+  filterTabRow: {
+    flexDirection: "row",
+    gap: 10,
+    paddingBottom: 4,
+    marginBottom: 14,
+    alignItems: "center",
+  },
+  filterTab: {
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    backgroundColor: "#FFFFFF",
+    paddingVertical: 10,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    alignItems: "center",
+  },
+  filterTabActive: {
+    borderColor: "#DBEAFE",
+    backgroundColor: "#EFF6FF",
+  },
+  filterTabText: { color: "#475569", fontWeight: "900", fontSize: 13 },
+  filterTabTextActive: { color: BLUE },
 
   /* ── Shift card ── */
   card: {
@@ -504,6 +913,35 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 14,
     marginBottom: 12,
+  },
+  cardNoShow: {
+    backgroundColor: "#FDFCFB",
+    borderColor: "#E8E2DC",
+  },
+  cardExcused: {
+    backgroundColor: "#F8FAFC",
+    borderColor: "#BFDBFE",
+  },
+  chipExcused: {
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderWidth: 1,
+    alignSelf: "flex-start",
+    backgroundColor: "#EFF6FF",
+    borderColor: "#BFDBFE",
+  },
+  chipTextExcused: {
+    fontSize: 12,
+    fontWeight: "900",
+    color: "#1D4ED8",
+  },
+  excusedEmergencyMeta: {
+    marginTop: 2,
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#1E40AF",
+    lineHeight: 18,
   },
   cardTop: {
     flexDirection: "row",
@@ -529,12 +967,77 @@ const styles = StyleSheet.create({
   },
   chipTextCompleted: { fontSize: 12, fontWeight: "900", color: "#334155" },
 
+  chipCancelled: {
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 999,
+    backgroundColor: "#F1F5F9",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  chipTextCancelled: { fontSize: 12, fontWeight: "900", color: "#64748B" },
+
+  employerCancelledMeta: {
+    marginTop: 4,
+    fontSize: 13,
+    color: "#64748B",
+    fontWeight: "700",
+    lineHeight: 18,
+  },
+
+  chipNoShow: {
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderWidth: 1,
+    alignSelf: "flex-start",
+    backgroundColor: "#FFF7ED",
+    borderColor: "#FDBA74",
+  },
+  chipTextNoShow: { fontSize: 12, fontWeight: "900", color: "#B45309" },
+
+  noShowReportedRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    marginTop: 2,
+  },
+  noShowInstructionIconBtn: {
+    padding: 4,
+  },
+
+  noShowMeta: {
+    flex: 1,
+    fontSize: 13,
+    color: "#64748B",
+    fontWeight: "700",
+  },
+  noShowNoteLabel: {
+    marginTop: 12,
+    fontSize: 12,
+    fontWeight: "900",
+    color: "#64748B",
+  },
+  noShowNote: {
+    marginTop: 6,
+    fontSize: 14,
+    color: "#334155",
+    fontWeight: "700",
+    lineHeight: 20,
+  },
+
   /* ── Shift detail rows ── */
   detailsGrid: { marginTop: 12, gap: 6 },
+  detailTimeWageBlock: {
+    position: "relative",
+    gap: 6,
+  },
   detailRow: { flexDirection: "row", alignItems: "center", gap: 8 },
   detailText: { color: "#475569", fontWeight: "700", fontSize: 13, flex: 1 },
+  detailTextBesideMessageIcon: { paddingRight: 48 },
 
   divider: { height: 1, backgroundColor: "#E2E8F0", marginVertical: 12 },
+  dividerNoShow: { backgroundColor: "#E8E2DC" },
 
   /* ── Rating display ── */
   ratedSection: { gap: 6 },
@@ -566,6 +1069,36 @@ const styles = StyleSheet.create({
     borderRadius: 14,
   },
   rateBtnText: { color: BLUE, fontWeight: "900", fontSize: 14 },
+
+  historyMessageIconBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+    backgroundColor: "#FFFFFF",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  historyMessageIconBetweenRows: {
+    position: "absolute",
+    right: 0,
+    bottom: 0,
+  },
+  historyMessageIconWrap: {
+    position: "relative",
+  },
+  historyMessageUnreadDot: {
+    position: "absolute",
+    right: -4,
+    top: -4,
+    width: 10,
+    height: 10,
+    borderRadius: 999,
+    backgroundColor: "#EF4444",
+    borderWidth: 2,
+    borderColor: "#FFFFFF",
+  },
 
   /* ── Rating modal ── */
   modalOverlay: {
@@ -626,4 +1159,101 @@ const styles = StyleSheet.create({
     backgroundColor: "#FFFFFF",
   },
   rateCancelBtnText: { color: "#475569", fontWeight: "900" },
+
+  instructionsModalCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 20,
+    paddingVertical: 22,
+    paddingHorizontal: 20,
+    width: "100%",
+    maxWidth: 360,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    shadowColor: "#0F172A",
+    shadowOffset: { width: 0, height: 10 },
+    shadowOpacity: 0.08,
+    shadowRadius: 24,
+    elevation: 8,
+  },
+  instructionsModalHeader: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: 12,
+    marginBottom: 18,
+  },
+  instructionsModalTitleCol: {
+    flex: 1,
+    minWidth: 0,
+  },
+  instructionsModalEyebrow: {
+    fontSize: 12,
+    fontWeight: "800",
+    color: NO_SHOW_NOTICE_ACCENT,
+    marginBottom: 4,
+  },
+  instructionsModalTitle: {
+    fontSize: 20,
+    fontWeight: "900",
+    color: "#0F172A",
+    letterSpacing: -0.3,
+  },
+  instructionsModalClose: {
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    backgroundColor: "#F1F5F9",
+    alignItems: "center",
+    justifyContent: "center",
+    marginTop: -2,
+  },
+  instructionsModalShiftTitle: {
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#64748B",
+    marginTop: 8,
+    lineHeight: 20,
+  },
+  instructionsModalIntro: {
+    gap: 12,
+    marginBottom: 16,
+  },
+  instructionsModalIntroLead: {
+    fontSize: 15,
+    fontWeight: "800",
+    color: "#292524",
+    lineHeight: 22,
+  },
+  instructionsModalIntroBody: {
+    fontSize: 15,
+    fontWeight: "600",
+    color: "#44403C",
+    lineHeight: 22,
+  },
+  instructionsModalCallout: {
+    backgroundColor: "#FDFCFB",
+    borderRadius: 14,
+    paddingVertical: 14,
+    paddingHorizontal: 14,
+    borderWidth: 1,
+    borderColor: "#E8E2DC",
+  },
+  instructionsModalCalloutBody: {
+    fontSize: 15,
+    fontWeight: "600",
+    color: "#44403C",
+    lineHeight: 22,
+  },
+  instructionsModalGotIt: {
+    marginTop: 20,
+    backgroundColor: NO_SHOW_NOTICE_ACCENT,
+    borderRadius: 14,
+    paddingVertical: 14,
+    alignItems: "center",
+  },
+  instructionsModalGotItText: {
+    color: "#FFFFFF",
+    fontWeight: "900",
+    fontSize: 15,
+  },
 });

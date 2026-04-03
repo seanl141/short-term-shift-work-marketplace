@@ -33,8 +33,14 @@ import {
   getWorkerRatingsForWorker,
 } from "../../../api/ratings";
 import {
+  businessCancelAcceptedShift,
+  cancelPostedShift,
   completeShift,
   getShifts,
+  getEmergencyExceptionRequestsForBusiness,
+  reportWorkerNoShow,
+  respondToEmergencyExceptionRequest,
+  type EmergencyExceptionRequestRow,
 } from "../../../api/shifts";
 import { auth } from "../../../lib/firebase";
 import { getUserProfile } from "../../../lib/profile";
@@ -44,6 +50,14 @@ import { chatIdForShift } from "../../../lib/chat";
 import { useChatUnread } from "../../../lib/useChatUnread";
 
 const BLUE = "#1D4ED8";
+/** Warning palette for cancel-shift confirmation (matches open-shift cancel button). */
+const WARN_AMBER_ICON = "#B45309";
+const WARN_AMBER_SOFT_BG = "#FFFBEB";
+const WARN_AMBER_SOFT_BORDER = "#FDE68A";
+const EMERGENCY_ACCEPT_GREEN = "#166534";
+const EMERGENCY_REJECT_ROSE_BG = "#FFF1F2";
+const EMERGENCY_REJECT_ROSE_BORDER = "#FECACA";
+const EMERGENCY_REJECT_ROSE_TEXT = "#991B1B";
 
 const statusLabel: Record<string, string> = {
   posted: "Open",
@@ -51,7 +65,24 @@ const statusLabel: Record<string, string> = {
   in_progress: "In progress",
   completed: "Completed",
   cancelled: "Cancelled",
+  expired: "Expired",
+  cancelled_no_show: "Worker no-show",
+  cancelled_by_worker_excused: "Excused",
 };
+
+/** Shown on business cards when an emergency exception was accepted (shift closed, no pay). */
+const BUSINESS_EXCUSED_SHIFT_NOTE =
+  "You accepted an emergency exception for this shift. The worker was excused with no pay (not counted as a no-show). The shift is closed. Any payment hold was released when possible.";
+
+function businessShiftCancelledSectionNote(shift: Shift): string {
+  if (shift.status === "cancelled_by_worker_excused") {
+    return BUSINESS_EXCUSED_SHIFT_NOTE;
+  }
+  if (shift.assignedWorkerId) {
+    return "You cancelled this shift before it ran. The worker was notified; any card hold was released when possible.";
+  }
+  return "You cancelled this shift while it was still open (no worker assigned yet). It is no longer visible to workers; pending applications were closed.";
+}
 
 const formatDateTime = (iso: string) => {
   if (!iso) return "—";
@@ -65,29 +96,86 @@ const formatDateTime = (iso: string) => {
   });
 };
 
-function getCallableErrorMessage(err: unknown, fallback: string): string {
-  if (!err || typeof err !== "object") return fallback;
-  const e = err as { message?: string; details?: unknown };
-  if (e.details && typeof e.details === "string") return e.details;
-  if (
-    e.details &&
-    typeof e.details === "object" &&
-    e.details !== null &&
-    "message" in e.details
-  ) {
-    return String((e.details as { message: string }).message);
+const MIN_MS_BEFORE_START_BUSINESS_CANCEL = 2 * 60 * 60 * 1000;
+
+function canBusinessCancelAcceptedShift(shift: Shift): boolean {
+  if (shift.status !== "accepted" && shift.status !== "in_progress") {
+    return false;
   }
-  if (e.message && e.message !== "INTERNAL" && e.message !== "internal")
-    return e.message;
-  return fallback;
+  const startMs = new Date(shift.startTime).getTime();
+  if (Number.isNaN(startMs)) return false;
+  return startMs - Date.now() >= MIN_MS_BEFORE_START_BUSINESS_CANCEL;
 }
 
-type FilterTab = "all" | "open" | "in_progress" | "completed";
+/** No-show reporting only after scheduled end (business cannot report early). */
+function canReportWorkerNoShow(shift: Shift): boolean {
+  const endMs = new Date(shift.endTime).getTime();
+  if (Number.isNaN(endMs)) return false;
+  return Date.now() > endMs;
+}
+
+function getCallableErrorMessage(err: unknown, fallback: string): string {
+  if (err == null) return fallback;
+  if (typeof err === "string") return err.trim() || fallback;
+
+  const e = err as {
+    code?: string;
+    message?: string;
+    details?: unknown;
+    customData?: { message?: string } | Record<string, unknown>;
+  };
+
+  const parts: string[] = [];
+
+  if (typeof e.code === "string" && e.code.length > 0) {
+    parts.push(e.code);
+  }
+
+  if (e.details != null) {
+    if (typeof e.details === "string") {
+      parts.push(e.details);
+    } else if (typeof e.details === "object" && e.details !== null) {
+      const d = e.details as { message?: unknown };
+      if (typeof d.message === "string") parts.push(d.message);
+    }
+  }
+
+  if (e.customData && typeof e.customData === "object" && e.customData !== null) {
+    const cd = e.customData as { message?: unknown };
+    if (typeof cd.message === "string") parts.push(cd.message);
+  }
+
+  const msg = typeof e.message === "string" ? e.message : "";
+  if (msg && msg !== "INTERNAL" && msg.toLowerCase() !== "internal") {
+    parts.push(msg);
+  } else if (msg && /internal/i.test(msg)) {
+    parts.push(
+      "Server returned an internal error. In Firebase Console open Functions → Logs and search for the callable you just called (e.g. getEmergencyExceptionRequestsForBusiness), then retry.",
+    );
+  }
+
+  const joined = parts.filter(Boolean).join("\n").trim();
+  return joined || fallback;
+}
+
+type FilterTab =
+  | "all"
+  | "open"
+  | "in_progress"
+  | "no_show"
+  | "cancelled"
+  | "excused"
+  | "expired"
+  | "completed";
 
 const FILTER_TABS: { key: FilterTab; label: string }[] = [
   { key: "all", label: "All" },
   { key: "open", label: "Open" },
   { key: "in_progress", label: "In progress" },
+  { key: "no_show", label: "No-show" },
+  { key: "cancelled", label: "Cancelled" },
+  { key: "excused", label: "Excused" },
+  { key: "expired", label: "Expired" },
   { key: "completed", label: "Completed" },
 ];
 
@@ -120,6 +208,18 @@ export default function BusinessShiftsScreen() {
   const [completingShiftId, setCompletingShiftId] = useState<string | null>(
     null,
   );
+  const [noShowModalShift, setNoShowModalShift] = useState<Shift | null>(null);
+  const [noShowNote, setNoShowNote] = useState("");
+  const [reportingNoShowId, setReportingNoShowId] = useState<string | null>(
+    null,
+  );
+  const [cancellingShiftId, setCancellingShiftId] = useState<string | null>(
+    null,
+  );
+  const [cancelPostedModal, setCancelPostedModal] = useState<{
+    shift: Shift;
+    pendingApplicationCount: number;
+  } | null>(null);
   const [ratingsByShiftId, setRatingsByShiftId] = useState<
     Record<string, ShiftRating>
   >({});
@@ -128,6 +228,27 @@ export default function BusinessShiftsScreen() {
   const [ratingComment, setRatingComment] = useState("");
   const [submittingRating, setSubmittingRating] = useState(false);
   const [activeFilter, setActiveFilter] = useState<FilterTab>("all");
+  const [emergencyRequests, setEmergencyRequests] = useState<
+    EmergencyExceptionRequestRow[]
+  >([]);
+  const [emergencyRequestsLoadError, setEmergencyRequestsLoadError] = useState<
+    string | null
+  >(null);
+  const [emergencyActionId, setEmergencyActionId] = useState<string | null>(
+    null,
+  );
+  const [emergencyDetailRequest, setEmergencyDetailRequest] =
+    useState<EmergencyExceptionRequestRow | null>(null);
+  const [emergencyModalHintsExpanded, setEmergencyModalHintsExpanded] =
+    useState(false);
+  const [emergencyResponseConfirm, setEmergencyResponseConfirm] = useState<{
+    action: "accept" | "reject";
+    row: EmergencyExceptionRequestRow;
+  } | null>(null);
+  const [emergencyOutcomeModal, setEmergencyOutcomeModal] = useState<{
+    variant: "success" | "error";
+    message: string;
+  } | null>(null);
   const [workerProfileModalApp, setWorkerProfileModalApp] =
     useState<ShiftApplication | null>(null);
   const [workerProfileLoading, setWorkerProfileLoading] = useState(false);
@@ -165,13 +286,26 @@ export default function BusinessShiftsScreen() {
       try {
         const [profileData, allShifts, apps] = await Promise.all([
           getUserProfile(uid),
-          getShifts({ limit: 200 }),
+          getShifts({ mine: true, limit: 200 }),
           getApplicationsForBusiness(),
         ]);
-        const myShifts = allShifts.filter((s) => s.businessId === uid);
+        const myShifts = allShifts;
         setProfile(profileData);
         setShifts(myShifts);
         setApplications(apps);
+
+        setEmergencyRequestsLoadError(null);
+        try {
+          const emergencyRows = await getEmergencyExceptionRequestsForBusiness();
+          setEmergencyRequests(emergencyRows);
+        } catch (emErr: unknown) {
+          setEmergencyRequests([]);
+          const emMsg = getCallableErrorMessage(
+            emErr,
+            "Could not load emergency exception requests.",
+          );
+          setEmergencyRequestsLoadError(emMsg.trim() || null);
+        }
         const completedIds = myShifts
           .filter((s) => s.status === "completed")
           .map((s) => s.id);
@@ -187,8 +321,22 @@ export default function BusinessShiftsScreen() {
         } else {
           setRatingsByShiftId({});
         }
-      } catch {
-        Alert.alert("Error", "Unable to load shifts and applications.");
+      } catch (err: unknown) {
+        const detail = getCallableErrorMessage(err, "");
+        const hint = [
+          "This page loads your profile, your shifts, and applications. Any of those calls can fail.",
+          "",
+          "Common fixes:",
+          "• Firestore: deploy indexes from the repo, then wait until each index shows Enabled (not Building).",
+          "  firebase deploy --only firestore:indexes",
+          "• Functions: deploy the latest getShifts (uses businessId + createdAt query).",
+          "  firebase deploy --only functions:getShifts",
+          "• Project: confirm app/.env uses the same Firebase project you deployed to.",
+        ].join("\n");
+        Alert.alert(
+          "Your shifts could not load",
+          detail.trim() ? `${detail}\n\n${hint}` : hint,
+        );
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -202,6 +350,12 @@ export default function BusinessShiftsScreen() {
       void load(true);
     }, [load]),
   );
+
+  useEffect(() => {
+    if (emergencyDetailRequest === null) {
+      setEmergencyModalHintsExpanded(false);
+    }
+  }, [emergencyDetailRequest]);
 
   useEffect(() => {
     if (!loading && profile && !isBusiness) {
@@ -223,6 +377,32 @@ export default function BusinessShiftsScreen() {
     return map;
   }, [applications]);
 
+  /** Pending emergency requests keyed by shift (newest wins if duplicates). */
+  const pendingEmergencyByShiftId = useMemo(() => {
+    const m: Record<string, EmergencyExceptionRequestRow> = {};
+    for (const row of emergencyRequests) {
+      const st = String(row.status ?? "pending").toLowerCase();
+      if (st !== "pending") continue;
+      const key = (row.shiftId ?? "").trim();
+      if (!key) continue;
+      const prev = m[key];
+      const rowTime = new Date(row.createdAt).getTime();
+      const prevTime = prev ? new Date(prev.createdAt).getTime() : -Infinity;
+      if (!prev || rowTime > prevTime) {
+        m[key] = row;
+      }
+    }
+    return m;
+  }, [emergencyRequests]);
+
+  /** Sync modal row with latest pending list (hide actions if already handled). */
+  const emergencyDetailLive = useMemo(() => {
+    if (!emergencyDetailRequest) return null;
+    return (
+      emergencyRequests.find((r) => r.id === emergencyDetailRequest.id) ?? null
+    );
+  }, [emergencyDetailRequest, emergencyRequests]);
+
   const openShifts = useMemo(
     () => shifts.filter((s) => s.status === "posted"),
     [shifts],
@@ -236,36 +416,133 @@ export default function BusinessShiftsScreen() {
     [shifts],
   );
 
-  const completedShifts = useMemo(
+  const sortCancelledLike = (a: Shift, b: Shift) =>
+    new Date(b.acceptedAt ?? b.createdAt).getTime() -
+    new Date(a.acceptedAt ?? a.createdAt).getTime();
+
+  /** Business-cancelled / withdrawn accepted shifts only (not emergency excused). */
+  const cancelledOnlyShifts = useMemo(
     () =>
       shifts
-        .filter((s) => s.status === "completed")
+        .filter((s) => s.status === "cancelled")
+        .sort(sortCancelledLike),
+    [shifts],
+  );
+
+  /** Emergency exception accepted — worker excused, shift closed with no pay. */
+  const excusedShifts = useMemo(
+    () =>
+      shifts
+        .filter((s) => s.status === "cancelled_by_worker_excused")
+        .sort(sortCancelledLike),
+    [shifts],
+  );
+
+  /** For KPI only: cancelled + excused (same total as before this split). */
+  const cancelledAndExcusedShifts = useMemo(
+    () => [...cancelledOnlyShifts, ...excusedShifts].sort(sortCancelledLike),
+    [cancelledOnlyShifts, excusedShifts],
+  );
+
+  const expiredShifts = useMemo(
+    () =>
+      shifts
+        .filter((s) => s.status === "expired")
         .sort(
           (a, b) =>
-            new Date(b.acceptedAt ?? b.createdAt).getTime() -
-            new Date(a.acceptedAt ?? a.createdAt).getTime(),
+            new Date(b.endTime ?? b.startTime ?? b.createdAt).getTime() -
+            new Date(a.endTime ?? a.startTime ?? a.createdAt).getTime(),
         ),
     [shifts],
   );
+
+  /** Completed + worker no-show (merged list & KPI). */
+  const completedAndNoShowShifts = useMemo(() => {
+    const merged = shifts.filter(
+      (s) => s.status === "completed" || s.status === "cancelled_no_show",
+    );
+    merged.sort((a, b) => {
+      const ta =
+        a.status === "cancelled_no_show"
+          ? new Date(a.workerNoShowReportedAt ?? a.createdAt).getTime()
+          : new Date(a.acceptedAt ?? a.createdAt).getTime();
+      const tb =
+        b.status === "cancelled_no_show"
+          ? new Date(b.workerNoShowReportedAt ?? b.createdAt).getTime()
+          : new Date(b.acceptedAt ?? b.createdAt).getTime();
+      return tb - ta;
+    });
+    return merged;
+  }, [shifts]);
 
   const filteredOpen = useMemo(() => openShifts, [openShifts]);
   const filteredInProgress = useMemo(
     () => inProgressShifts,
     [inProgressShifts],
   );
-  const filteredCompleted = useMemo(() => completedShifts, [completedShifts]);
+  const filteredCancelled = useMemo(
+    () => cancelledOnlyShifts,
+    [cancelledOnlyShifts],
+  );
+  const filteredExcused = useMemo(() => excusedShifts, [excusedShifts]);
+  const filteredExpired = useMemo(() => expiredShifts, [expiredShifts]);
+
+  /** List for the Completed section: merged on All; scoped on Completed / No-show filters. */
+  const displayedCompletedBucket = useMemo(() => {
+    if (activeFilter === "completed") {
+      return shifts
+        .filter((s) => s.status === "completed")
+        .sort(
+          (a, b) =>
+            new Date(b.acceptedAt ?? b.createdAt).getTime() -
+            new Date(a.acceptedAt ?? a.createdAt).getTime(),
+        );
+    }
+    if (activeFilter === "no_show") {
+      return shifts
+        .filter((s) => s.status === "cancelled_no_show")
+        .sort(
+          (a, b) =>
+            new Date(b.workerNoShowReportedAt ?? b.createdAt).getTime() -
+            new Date(a.workerNoShowReportedAt ?? a.createdAt).getTime(),
+        );
+    }
+    return completedAndNoShowShifts;
+  }, [activeFilter, shifts, completedAndNoShowShifts]);
+
+  const completedSectionTitle =
+    activeFilter === "no_show" ? "Worker no-shows" : "Completed";
 
   const kpiActive = useMemo(() => openShifts.length, [openShifts]);
   const kpiInProgress = useMemo(
     () => inProgressShifts.length,
     [inProgressShifts],
   );
-  const kpiCompleted = useMemo(() => completedShifts.length, [completedShifts]);
+  /** Top KPI only: worker no-show counts toward Cancelled (lists below unchanged). */
+  const noShowShifts = useMemo(
+    () => shifts.filter((s) => s.status === "cancelled_no_show"),
+    [shifts],
+  );
+  const kpiCancelled = useMemo(
+    () => cancelledAndExcusedShifts.length + noShowShifts.length,
+    [cancelledAndExcusedShifts, noShowShifts],
+  );
+  const kpiCompleted = useMemo(
+    () => shifts.filter((s) => s.status === "completed").length,
+    [shifts],
+  );
 
   const showOpen = activeFilter === "all" || activeFilter === "open";
   const showInProgress =
     activeFilter === "all" || activeFilter === "in_progress";
-  const showCompleted = activeFilter === "all" || activeFilter === "completed";
+  const showCancelled =
+    activeFilter === "all" || activeFilter === "cancelled";
+  const showExcused = activeFilter === "all" || activeFilter === "excused";
+  const showExpired = activeFilter === "all" || activeFilter === "expired";
+  const showCompleted =
+    activeFilter === "all" ||
+    activeFilter === "completed" ||
+    activeFilter === "no_show";
 
   const handleAccept = useCallback(
     async (applicationId: string) => {
@@ -367,6 +644,116 @@ export default function BusinessShiftsScreen() {
     [load],
   );
 
+  const openNoShowModal = useCallback((shift: Shift) => {
+    setNoShowModalShift(shift);
+    setNoShowNote("");
+  }, []);
+
+  const closeNoShowModal = useCallback(() => {
+    setNoShowModalShift(null);
+    setNoShowNote("");
+  }, []);
+
+  const handleSubmitNoShow = useCallback(async () => {
+    if (!noShowModalShift) return;
+    setReportingNoShowId(noShowModalShift.id);
+    try {
+      const result = await reportWorkerNoShow({
+        shiftId: noShowModalShift.id,
+        note: noShowNote.trim() || undefined,
+      });
+      Alert.alert(
+        "No-show recorded",
+        result?.message ??
+          "The payment hold has been released when applicable.",
+      );
+      closeNoShowModal();
+      await load(false);
+    } catch (err: unknown) {
+      Alert.alert(
+        "Error",
+        getCallableErrorMessage(err, "Could not submit no-show report."),
+      );
+    } finally {
+      setReportingNoShowId(null);
+    }
+  }, [noShowModalShift, noShowNote, closeNoShowModal, load]);
+
+  const confirmBusinessCancelShift = useCallback(
+    (shift: Shift) => {
+      Alert.alert(
+        "Cancel this shift?",
+        "The assigned worker will see this shift as cancelled. Any card authorization will be released. You can only do this more than 2 hours before the scheduled start.",
+        [
+          { text: "Not now", style: "cancel" },
+          {
+            text: "Cancel shift",
+            style: "destructive",
+            onPress: () => {
+              void (async () => {
+                setCancellingShiftId(shift.id);
+                try {
+                  const result = await businessCancelAcceptedShift({
+                    shiftId: shift.id,
+                  });
+                  Alert.alert(
+                    "Shift cancelled",
+                    result?.message ?? "The shift has been cancelled.",
+                  );
+                  await load(false);
+                } catch (err: unknown) {
+                  Alert.alert(
+                    "Error",
+                    getCallableErrorMessage(
+                      err,
+                      "Could not cancel this shift.",
+                    ),
+                  );
+                } finally {
+                  setCancellingShiftId(null);
+                }
+              })();
+            },
+          },
+        ],
+      );
+    },
+    [load],
+  );
+
+  const openCancelPostedModal = useCallback(
+    (shift: Shift, pendingApplicationCount: number) => {
+      setCancelPostedModal({ shift, pendingApplicationCount });
+    },
+    [],
+  );
+
+  const closeCancelPostedModal = useCallback(() => {
+    setCancelPostedModal(null);
+  }, []);
+
+  const handleConfirmCancelPostedShift = useCallback(async () => {
+    if (!cancelPostedModal) return;
+    const { shift } = cancelPostedModal;
+    setCancelPostedModal(null);
+    setCancellingShiftId(shift.id);
+    try {
+      const result = await cancelPostedShift({ shiftId: shift.id });
+      Alert.alert(
+        "Shift cancelled",
+        result?.message ?? "This shift has been cancelled.",
+      );
+      await load(false);
+    } catch (err: unknown) {
+      Alert.alert(
+        "Error",
+        getCallableErrorMessage(err, "Could not cancel this shift."),
+      );
+    } finally {
+      setCancellingShiftId(null);
+    }
+  }, [cancelPostedModal, load]);
+
   const openWorkerProfile = useCallback(
     async (application: ShiftApplication) => {
       setWorkerProfileModalApp(application);
@@ -455,6 +842,63 @@ export default function BusinessShiftsScreen() {
     }
   }, [ratingModalShift, ratingStars, ratingComment, closeRateModal, load]);
 
+  const respondEmergency = useCallback(
+    async (requestId: string, action: "accept" | "reject") => {
+      setEmergencyActionId(requestId);
+      try {
+        const result = await respondToEmergencyExceptionRequest({
+          requestId,
+          action,
+        });
+        setEmergencyDetailRequest((prev) =>
+          prev?.id === requestId ? null : prev,
+        );
+        await load(false);
+        setEmergencyOutcomeModal({
+          variant: "success",
+          message: result.message,
+        });
+      } catch (err: unknown) {
+        setEmergencyOutcomeModal({
+          variant: "error",
+          message: getCallableErrorMessage(err, "Please try again."),
+        });
+      } finally {
+        setEmergencyActionId(null);
+      }
+    },
+    [load],
+  );
+
+  const closeEmergencyOutcomeModal = useCallback(() => {
+    setEmergencyOutcomeModal(null);
+  }, []);
+
+  const closeEmergencyResponseConfirm = useCallback(() => {
+    setEmergencyResponseConfirm(null);
+  }, []);
+
+  const confirmAcceptEmergency = useCallback(
+    (row: EmergencyExceptionRequestRow) => {
+      setEmergencyResponseConfirm({ action: "accept", row });
+    },
+    [],
+  );
+
+  const confirmRejectEmergency = useCallback(
+    (row: EmergencyExceptionRequestRow) => {
+      setEmergencyResponseConfirm({ action: "reject", row });
+    },
+    [],
+  );
+
+  const submitEmergencyResponseConfirm = useCallback(() => {
+    if (!emergencyResponseConfirm) return;
+    const { action, row } = emergencyResponseConfirm;
+    setEmergencyResponseConfirm(null);
+    void respondEmergency(row.id, action);
+  }, [emergencyResponseConfirm, respondEmergency]);
+
   if (loading) {
     return (
       <SafeAreaView style={styles.safe}>
@@ -497,6 +941,10 @@ export default function BusinessShiftsScreen() {
     const isCompleted = status === "completed";
     const isOpen = status === "posted";
     const isInProgress = status === "accepted" || status === "in_progress";
+    const isNoShow = status === "cancelled_no_show";
+    const isCancelled =
+      status === "cancelled" || status === "cancelled_by_worker_excused";
+    const isExpired = status === "expired";
 
     return (
       <View
@@ -505,6 +953,9 @@ export default function BusinessShiftsScreen() {
           isOpen && styles.chipOpen,
           isInProgress && styles.chipProgress,
           isCompleted && styles.chipCompleted,
+          isCancelled && styles.chipCancelledSoft,
+          isNoShow && styles.chipNoShow,
+          isExpired && styles.chipExpired,
         ]}
       >
         <Text
@@ -513,6 +964,9 @@ export default function BusinessShiftsScreen() {
             isOpen && styles.chipTextOpen,
             isInProgress && styles.chipTextProgress,
             isCompleted && styles.chipTextCompleted,
+            isCancelled && styles.chipTextCancelledSoft,
+            isNoShow && styles.chipTextNoShow,
+            isExpired && styles.chipTextExpired,
           ]}
         >
           {label}
@@ -588,21 +1042,51 @@ export default function BusinessShiftsScreen() {
         {/* KPI cards */}
         <View style={styles.kpiRow}>
           <View style={styles.kpiCard}>
-            <Text style={styles.kpiLabel}>Open shifts</Text>
+            <Text style={styles.kpiLabel} numberOfLines={2}>
+              Open shifts
+            </Text>
             <Text style={styles.kpiValue}>{kpiActive}</Text>
           </View>
           <View style={styles.kpiCard}>
-            <Text style={styles.kpiLabel}>In progress</Text>
+            <Text style={styles.kpiLabel} numberOfLines={2}>
+              In progress
+            </Text>
             <Text style={styles.kpiValue}>{kpiInProgress}</Text>
           </View>
           <View style={styles.kpiCard}>
-            <Text style={styles.kpiLabel}>Completed</Text>
+            <Text style={styles.kpiLabel} numberOfLines={2}>
+              Cancelled
+            </Text>
+            <Text style={styles.kpiValue}>{kpiCancelled}</Text>
+          </View>
+          <View style={styles.kpiCard}>
+            <Text style={styles.kpiLabel} numberOfLines={2}>
+              Completed
+            </Text>
             <Text style={styles.kpiValue}>{kpiCompleted}</Text>
           </View>
         </View>
 
+        {emergencyRequestsLoadError ? (
+          <View style={styles.emergencyLoadErrorBox}>
+            <Text style={styles.emergencyLoadErrorTitle}>
+              Emergency requests could not be loaded
+            </Text>
+            <Text style={styles.emergencyLoadErrorBody}>
+              {emergencyRequestsLoadError}
+              {"\n\n"}
+              Pull to refresh. Pending requests still appear on each in-progress
+              shift card when loading succeeds.
+            </Text>
+          </View>
+        ) : null}
+
         {/* Filter tabs */}
-        <View style={styles.tabRow}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.tabRowScroll}
+        >
           {FILTER_TABS.map((t) => (
             <Pressable
               key={t.key}
@@ -623,7 +1107,7 @@ export default function BusinessShiftsScreen() {
               </Text>
             </Pressable>
           ))}
-        </View>
+        </ScrollView>
 
         {/* OPEN */}
         {showOpen ? (
@@ -654,6 +1138,12 @@ export default function BusinessShiftsScreen() {
                 const shiftApps = (
                   applicationsByShiftId[shift.id] ?? []
                 ).filter((a) => a.status === "pending");
+                const canEditPostedShift = !(
+                  applicationsByShiftId[shift.id] ?? []
+                ).some(
+                  (a) =>
+                    a.status === "pending" || a.status === "accepted",
+                );
 
                 return (
                   <View key={shift.id} style={styles.card}>
@@ -668,6 +1158,59 @@ export default function BusinessShiftsScreen() {
                     </View>
 
                     <View style={styles.divider} />
+
+                    {canEditPostedShift ? (
+                      <Pressable
+                        style={({ pressed }) => [
+                          styles.editPostedShiftBtn,
+                          pressed && { opacity: 0.92 },
+                          cancellingShiftId === shift.id && { opacity: 0.6 },
+                        ]}
+                        onPress={() =>
+                          router.push({
+                            pathname: "/(app)/post-shift",
+                            params: { editShiftId: shift.id },
+                          })
+                        }
+                        disabled={cancellingShiftId === shift.id}
+                        accessibilityRole="button"
+                        accessibilityLabel="Edit shift details"
+                      >
+                        <Ionicons
+                          name="create-outline"
+                          size={18}
+                          color={BLUE}
+                        />
+                        <Text style={styles.editPostedShiftBtnText}>
+                          Edit shift details
+                        </Text>
+                      </Pressable>
+                    ) : null}
+
+                    <Pressable
+                      style={({ pressed }) => [
+                        styles.cancelPostedShiftBtn,
+                        pressed && { opacity: 0.92 },
+                        cancellingShiftId === shift.id && { opacity: 0.6 },
+                      ]}
+                      onPress={() =>
+                        openCancelPostedModal(shift, shiftApps.length)
+                      }
+                      disabled={cancellingShiftId === shift.id}
+                      accessibilityRole="button"
+                      accessibilityLabel="Cancel shift"
+                    >
+                      <Ionicons
+                        name="close-circle-outline"
+                        size={18}
+                        color={WARN_AMBER_ICON}
+                      />
+                      <Text style={styles.cancelPostedShiftBtnText}>
+                        {cancellingShiftId === shift.id
+                          ? "Cancelling…"
+                          : "Cancel shift"}
+                      </Text>
+                    </Pressable>
 
                     <View style={styles.appsHeader}>
                       <Text style={styles.appsTitle}>Applications</Text>
@@ -704,6 +1247,16 @@ export default function BusinessShiftsScreen() {
                                     {app.skills.join(", ")}
                                   </Text>
                                 ) : null}
+                                <Text
+                                  style={[
+                                    styles.appNoShowStat,
+                                    (app.workerNoShowCount ?? 0) > 0 &&
+                                      styles.appNoShowStatHighlight,
+                                  ]}
+                                >
+                                  No-shows (last 30 days):{" "}
+                                  {app.workerNoShowCount ?? 0}
+                                </Text>
                               </View>
                             </View>
 
@@ -812,7 +1365,10 @@ export default function BusinessShiftsScreen() {
                 </Text>
               </View>
             ) : (
-              filteredInProgress.map((shift) => (
+              filteredInProgress.map((shift) => {
+                const pendingEmergency =
+                  pendingEmergencyByShiftId[(shift.id ?? "").trim()];
+                return (
                 <View key={shift.id} style={styles.card}>
                   <View style={styles.cardTop}>
                     <View style={{ flex: 1 }}>
@@ -871,6 +1427,50 @@ export default function BusinessShiftsScreen() {
                     </View>
                   ) : null}
 
+                  {pendingEmergency ? (
+                    <Pressable
+                      onPress={() => setEmergencyDetailRequest(pendingEmergency)}
+                      style={({ pressed }) => [
+                        styles.shiftCardEmergencyBanner,
+                        pressed && { opacity: 0.92 },
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel="Emergency exception from worker, view details"
+                    >
+                      <View style={styles.shiftCardEmergencyBannerTop}>
+                        <Ionicons
+                          name="alert-circle"
+                          size={18}
+                          color="#B45309"
+                        />
+                        <Text style={styles.shiftCardEmergencyBannerTitle}>
+                          Emergency Exception from Worker
+                        </Text>
+                        <Ionicons
+                          name="chevron-forward"
+                          size={18}
+                          color="#92400E"
+                        />
+                      </View>
+                      <Text style={styles.shiftCardEmergencyWorker} numberOfLines={1}>
+                        {pendingEmergency.workerName}
+                      </Text>
+                      <Text style={styles.shiftCardEmergencyWhen}>
+                        Submitted {formatDateTime(pendingEmergency.createdAt)}
+                      </Text>
+                      <Text
+                        style={styles.shiftCardEmergencyPreview}
+                        numberOfLines={1}
+                        ellipsizeMode="tail"
+                      >
+                        {pendingEmergency.reason}
+                      </Text>
+                      <Text style={styles.shiftCardEmergencyTapHint}>
+                        Tap to read full message and respond
+                      </Text>
+                    </Pressable>
+                  ) : null}
+
                   {shift.paymentIntentId ? (
                     <Pressable
                       style={({ pressed }) => [
@@ -889,32 +1489,300 @@ export default function BusinessShiftsScreen() {
                       </Text>
                     </Pressable>
                   ) : null}
+
+                  {canBusinessCancelAcceptedShift(shift) ? (
+                    <Pressable
+                      style={({ pressed }) => [
+                        styles.cancelAcceptedShiftBtn,
+                        pressed &&
+                          cancellingShiftId !== shift.id && { opacity: 0.95 },
+                        cancellingShiftId === shift.id && { opacity: 0.6 },
+                      ]}
+                      onPress={() => confirmBusinessCancelShift(shift)}
+                      disabled={cancellingShiftId === shift.id}
+                    >
+                      <Text style={styles.cancelAcceptedShiftBtnText}>
+                        {cancellingShiftId === shift.id
+                          ? "Cancelling…"
+                          : "Cancel shift (2h+ before start)"}
+                      </Text>
+                    </Pressable>
+                  ) : null}
+
+                  {canReportWorkerNoShow(shift) ? (
+                    <Pressable
+                      style={({ pressed }) => [
+                        styles.noShowBtn,
+                        pressed &&
+                          reportingNoShowId !== shift.id && { opacity: 0.95 },
+                        reportingNoShowId === shift.id && { opacity: 0.6 },
+                      ]}
+                      onPress={() => openNoShowModal(shift)}
+                      disabled={reportingNoShowId === shift.id}
+                    >
+                      <Text style={styles.noShowBtnText}>
+                        {reportingNoShowId === shift.id
+                          ? "Submitting…"
+                          : "Report worker no-show"}
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+                );
+              })
+            )}
+          </View>
+        ) : null}
+
+        {/* NO-SHOW */}
+        {/* CANCELLED (business-cancelled accepted shifts) */}
+        {showCancelled ? (
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Cancelled</Text>
+              <Text style={styles.sectionCount}>
+                {filteredCancelled.length}
+              </Text>
+            </View>
+
+            {filteredCancelled.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <Text style={styles.emptyTitle}>No cancelled shifts</Text>
+                <Text style={styles.emptyText}>
+                  Open listings you withdraw and shifts you cancel before they
+                  start (after a worker was assigned) appear here with full
+                  details.
+                </Text>
+              </View>
+            ) : (
+              filteredCancelled.map((shift) => (
+                <View key={shift.id} style={styles.card}>
+                  <View style={styles.cardTop}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.cardTitle} numberOfLines={1}>
+                        {shift.title}
+                      </Text>
+                      {renderShiftMeta(shift)}
+                    </View>
+                    {renderStatusChip(shift.status)}
+                  </View>
+
+                  {shift.assignedWorkerName ? (
+                    <View style={styles.workerRowFull}>
+                      <Text style={styles.workerLine} numberOfLines={1}>
+                        <Ionicons
+                          name="person-outline"
+                          size={13}
+                          color="#0F172A"
+                        />{" "}
+                        {shift.assignedWorkerName}
+                      </Text>
+                      {shift.assignedWorkerId ? (
+                        <Pressable
+                          style={({ pressed }) => [
+                            styles.messageIconButtonSm,
+                            pressed && { opacity: 0.95 },
+                          ]}
+                          onPress={() =>
+                            router.push({
+                              pathname: "/(app)/messages/new",
+                              params: {
+                                otherUid: shift.assignedWorkerId as string,
+                                shiftId: shift.id,
+                                shiftTitle: shift.title,
+                              },
+                            })
+                          }
+                          accessibilityRole="button"
+                          accessibilityLabel="Message assigned worker"
+                        >
+                          <View style={styles.iconWithBadgeOnCard}>
+                            <Ionicons
+                              name="chatbubble-ellipses-outline"
+                              size={16}
+                              color="#0F172A"
+                            />
+                            {hasUnreadForShiftChat(
+                              shift.id,
+                              shift.assignedWorkerId as string,
+                            ) ? (
+                              <View style={styles.unreadDotOnCard} />
+                            ) : null}
+                          </View>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  ) : null}
+
+                  <View style={styles.divider} />
+                  <Text style={styles.cancelledShiftNote}>
+                    {businessShiftCancelledSectionNote(shift)}
+                  </Text>
                 </View>
               ))
             )}
           </View>
         ) : null}
 
-        {/* COMPLETED */}
-        {showCompleted ? (
+        {/* EXCUSED (emergency exception accepted — no pay, not a no-show) */}
+        {showExcused ? (
           <View style={styles.section}>
             <View style={styles.sectionHeader}>
-              <Text style={styles.sectionTitle}>Completed</Text>
-              <Text style={styles.sectionCount}>
-                {filteredCompleted.length}
-              </Text>
+              <Text style={styles.sectionTitle}>Excused</Text>
+              <Text style={styles.sectionCount}>{filteredExcused.length}</Text>
             </View>
 
-            {filteredCompleted.length === 0 ? (
+            {filteredExcused.length === 0 ? (
               <View style={styles.emptyCard}>
-                <Text style={styles.emptyTitle}>No completed shifts</Text>
+                <Text style={styles.emptyTitle}>No excused shifts</Text>
                 <Text style={styles.emptyText}>
-                  Completed shifts will appear here once you mark them as done.
+                  When you accept a worker’s emergency exception request, the
+                  shift closes here with no pay. It does not count as a
+                  no-show.
                 </Text>
               </View>
             ) : (
-              filteredCompleted.map((shift) => {
+              filteredExcused.map((shift) => (
+                <View key={shift.id} style={styles.card}>
+                  <View style={styles.cardTop}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.cardTitle} numberOfLines={1}>
+                        {shift.title}
+                      </Text>
+                      {renderShiftMeta(shift)}
+                    </View>
+                    {renderStatusChip(shift.status)}
+                  </View>
+
+                  {shift.assignedWorkerName ? (
+                    <View style={styles.workerRowFull}>
+                      <Text style={styles.workerLine} numberOfLines={1}>
+                        <Ionicons
+                          name="person-outline"
+                          size={13}
+                          color="#0F172A"
+                        />{" "}
+                        {shift.assignedWorkerName}
+                      </Text>
+                      {shift.assignedWorkerId ? (
+                        <Pressable
+                          style={({ pressed }) => [
+                            styles.messageIconButtonSm,
+                            pressed && { opacity: 0.95 },
+                          ]}
+                          onPress={() =>
+                            router.push({
+                              pathname: "/(app)/messages/new",
+                              params: {
+                                otherUid: shift.assignedWorkerId as string,
+                                shiftId: shift.id,
+                                shiftTitle: shift.title,
+                              },
+                            })
+                          }
+                          accessibilityRole="button"
+                          accessibilityLabel="Message assigned worker"
+                        >
+                          <View style={styles.iconWithBadgeOnCard}>
+                            <Ionicons
+                              name="chatbubble-ellipses-outline"
+                              size={16}
+                              color="#0F172A"
+                            />
+                            {hasUnreadForShiftChat(
+                              shift.id,
+                              shift.assignedWorkerId as string,
+                            ) ? (
+                              <View style={styles.unreadDotOnCard} />
+                            ) : null}
+                          </View>
+                        </Pressable>
+                      ) : null}
+                    </View>
+                  ) : null}
+
+                  <View style={styles.divider} />
+                  <Text style={styles.cancelledShiftNote}>
+                    {BUSINESS_EXCUSED_SHIFT_NOTE}
+                  </Text>
+                </View>
+              ))
+            )}
+          </View>
+        ) : null}
+
+        {/* EXPIRED (open listings that auto-closed after scheduled end) */}
+        {showExpired ? (
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Expired</Text>
+              <Text style={styles.sectionCount}>{filteredExpired.length}</Text>
+            </View>
+
+            {filteredExpired.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <Text style={styles.emptyTitle}>No expired shifts</Text>
+                <Text style={styles.emptyText}>
+                  Shifts still open after their scheduled start time passes are
+                  closed and moved here automatically.
+                </Text>
+              </View>
+            ) : (
+              filteredExpired.map((shift) => (
+                <View key={shift.id} style={styles.card}>
+                  <View style={styles.cardTop}>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.cardTitle} numberOfLines={1}>
+                        {shift.title}
+                      </Text>
+                      {renderShiftMeta(shift)}
+                    </View>
+                    {renderStatusChip(shift.status)}
+                  </View>
+
+                  <View style={styles.divider} />
+                  <Text style={styles.cancelledShiftNote}>
+                    This shift expired because start time passed before a worker
+                    was assigned. It is no longer visible to workers; pending
+                    applications were closed.
+                  </Text>
+                </View>
+              ))
+            )}
+          </View>
+        ) : null}
+
+        {/* COMPLETED (All = merged; Completed / No-show = filtered) */}
+        {showCompleted ? (
+          <View style={styles.section}>
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>{completedSectionTitle}</Text>
+              <Text style={styles.sectionCount}>
+                {displayedCompletedBucket.length}
+              </Text>
+            </View>
+
+            {displayedCompletedBucket.length === 0 ? (
+              <View style={styles.emptyCard}>
+                <Text style={styles.emptyTitle}>
+                  {activeFilter === "no_show"
+                    ? "No no-show reports"
+                    : activeFilter === "completed"
+                      ? "No completed shifts"
+                      : "Nothing here yet"}
+                </Text>
+                <Text style={styles.emptyText}>
+                  {activeFilter === "no_show"
+                    ? "If a worker does not attend, use “Report worker no-show” after the shift's scheduled end time. Your card hold will be released when possible."
+                    : activeFilter === "completed"
+                      ? "Completed shifts will appear here once you mark them as done."
+                      : "Shifts you mark as completed appear here. Worker no-shows you report are listed in this section too."}
+                </Text>
+              </View>
+            ) : (
+              displayedCompletedBucket.map((shift) => {
                 const existingRating = ratingsByShiftId[shift.id];
+                const isNoShowShift = shift.status === "cancelled_no_show";
                 return (
                   <View key={shift.id} style={styles.card}>
                     <View style={styles.cardTop}>
@@ -974,46 +1842,105 @@ export default function BusinessShiftsScreen() {
                       </View>
                     ) : null}
 
-                    <View style={styles.divider} />
-
-                    {existingRating ? (
-                      <View style={styles.ratedRow}>
-                        <View style={styles.ratedStarsRow}>
-                          {[1, 2, 3, 4, 5].map((n) => (
-                            <Ionicons
-                              key={n}
-                              name={
-                                existingRating.rating >= n
-                                  ? "star"
-                                  : "star-outline"
-                              }
-                              size={16}
-                              color={
-                                existingRating.rating >= n ? BLUE : "#CBD5E1"
-                              }
-                            />
-                          ))}
-                        </View>
-                        <Text style={styles.ratedText}>
-                          {existingRating.rating}/5
-                        </Text>
-                        {existingRating.comment ? (
-                          <Text style={styles.ratedComment} numberOfLines={2}>
-                            {`"${existingRating.comment}"`}
+                    {isNoShowShift ? (
+                      <>
+                        {shift.description?.trim() ? (
+                          <Text
+                            style={styles.shiftCardDescription}
+                            numberOfLines={4}
+                          >
+                            {shift.description.trim()}
                           </Text>
                         ) : null}
-                      </View>
+                        {shift.requiredSkills &&
+                        shift.requiredSkills.length > 0 ? (
+                          <View
+                            style={[styles.skillsWrap, styles.shiftSkillsOnCard]}
+                          >
+                            {shift.requiredSkills.map((skill) => (
+                              <View key={skill} style={styles.skillPill}>
+                                <Text style={styles.skillPillText}>{skill}</Text>
+                              </View>
+                            ))}
+                          </View>
+                        ) : null}
+                        <View style={styles.divider} />
+                        <Text style={styles.noShowSectionLabel}>
+                          No-show report
+                        </Text>
+                        {shift.acceptedAt ? (
+                          <Text style={styles.noShowMeta}>
+                            Worker accepted{" "}
+                            {formatDateTime(shift.acceptedAt)}
+                          </Text>
+                        ) : null}
+                        {shift.workerNoShowReportedAt ? (
+                          <Text style={styles.noShowMeta}>
+                            Reported{" "}
+                            {formatDateTime(shift.workerNoShowReportedAt)}
+                          </Text>
+                        ) : null}
+                        {shift.workerNoShowNote ? (
+                          <>
+                            <Text style={styles.noShowNoteLabel}>Your notes</Text>
+                            <Text style={styles.noShowNote}>
+                              {shift.workerNoShowNote}
+                            </Text>
+                          </>
+                        ) : null}
+                      </>
                     ) : (
-                      <Pressable
-                        style={({ pressed }) => [
-                          styles.rateBtn,
-                          pressed && { opacity: 0.95 },
-                        ]}
-                        onPress={() => openRateModal(shift)}
-                      >
-                        <Ionicons name="star-outline" size={16} color={BLUE} />
-                        <Text style={styles.rateBtnText}>Rate worker</Text>
-                      </Pressable>
+                      <>
+                        <View style={styles.divider} />
+                        {existingRating ? (
+                          <View style={styles.ratedRow}>
+                            <View style={styles.ratedStarsRow}>
+                              {[1, 2, 3, 4, 5].map((n) => (
+                                <Ionicons
+                                  key={n}
+                                  name={
+                                    existingRating.rating >= n
+                                      ? "star"
+                                      : "star-outline"
+                                  }
+                                  size={16}
+                                  color={
+                                    existingRating.rating >= n
+                                      ? BLUE
+                                      : "#CBD5E1"
+                                  }
+                                />
+                              ))}
+                            </View>
+                            <Text style={styles.ratedText}>
+                              {existingRating.rating}/5
+                            </Text>
+                            {existingRating.comment ? (
+                              <Text
+                                style={styles.ratedComment}
+                                numberOfLines={2}
+                              >
+                                {`"${existingRating.comment}"`}
+                              </Text>
+                            ) : null}
+                          </View>
+                        ) : (
+                          <Pressable
+                            style={({ pressed }) => [
+                              styles.rateBtn,
+                              pressed && { opacity: 0.95 },
+                            ]}
+                            onPress={() => openRateModal(shift)}
+                          >
+                            <Ionicons
+                              name="star-outline"
+                              size={16}
+                              color={BLUE}
+                            />
+                            <Text style={styles.rateBtnText}>Rate worker</Text>
+                          </Pressable>
+                        )}
+                      </>
                     )}
                   </View>
                 );
@@ -1024,6 +1951,61 @@ export default function BusinessShiftsScreen() {
 
         <View style={{ height: 20 }} />
       </ScrollView>
+
+      <Modal
+        visible={cancelPostedModal !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={closeCancelPostedModal}
+      >
+        <Pressable
+          style={styles.modalOverlay}
+          onPress={closeCancelPostedModal}
+          accessibilityLabel="Close"
+        >
+          <Pressable
+            style={styles.cancelPostedModalCard}
+            onPress={(e) => e.stopPropagation()}
+          >
+            <Text style={styles.cancelPostedModalTitle}>Cancel shift?</Text>
+            {cancelPostedModal ? (
+              <>
+                <Text style={styles.cancelPostedModalShiftTitle} numberOfLines={2}>
+                  {cancelPostedModal.shift.title}
+                </Text>
+                <Text style={styles.cancelPostedModalMessage}>
+                  {cancelPostedModal.pendingApplicationCount > 0
+                    ? `This removes the listing from the marketplace. ${cancelPostedModal.pendingApplicationCount} pending application${cancelPostedModal.pendingApplicationCount === 1 ? "" : "s"} will be marked as closed.`
+                    : "Workers will no longer see this shift. You can post a new one anytime."}
+                </Text>
+              </>
+            ) : null}
+            <View style={styles.cancelPostedModalActions}>
+              <Pressable
+                style={styles.cancelPostedModalSecondaryBtn}
+                onPress={closeCancelPostedModal}
+                accessibilityRole="button"
+                accessibilityLabel="Not now"
+              >
+                <Text style={styles.cancelPostedModalSecondaryBtnText}>
+                  Not now
+                </Text>
+              </Pressable>
+              <Pressable
+                style={styles.cancelPostedModalPrimaryBtn}
+                onPress={() => void handleConfirmCancelPostedShift()}
+                disabled={!cancelPostedModal}
+                accessibilityRole="button"
+                accessibilityLabel="Cancel shift"
+              >
+                <Text style={styles.cancelPostedModalPrimaryBtnText}>
+                  Cancel shift
+                </Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
 
       <Modal
         visible={ratingModalShift !== null}
@@ -1094,6 +2076,476 @@ export default function BusinessShiftsScreen() {
       </Modal>
 
       <Modal
+        visible={noShowModalShift !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={closeNoShowModal}
+      >
+        <Pressable
+          style={styles.modalOverlay}
+          onPress={closeNoShowModal}
+          accessibilityLabel="Close"
+        >
+          <Pressable
+            style={styles.ratingModal}
+            onPress={(e) => e.stopPropagation()}
+          >
+            <Text style={styles.ratingModalTitle}>Report worker no-show</Text>
+            {noShowModalShift ? (
+              <Text style={styles.ratingModalSub}>
+                {noShowModalShift.assignedWorkerName ?? "Worker"} ·{" "}
+                {noShowModalShift.title}
+              </Text>
+            ) : null}
+            <Text style={styles.noShowExplainer}>
+              The worker will not be paid. If payment was only authorized (not
+              captured), we will release the hold on your card.
+            </Text>
+            <TextInput
+              style={styles.ratingCommentInput}
+              placeholder="Optional details (visible to you in this app)"
+              placeholderTextColor="#9ca3af"
+              value={noShowNote}
+              onChangeText={setNoShowNote}
+              multiline
+              maxLength={2000}
+            />
+            <View style={styles.ratingModalActions}>
+              <Pressable
+                style={[
+                  styles.rateSubmitBtn,
+                  (reportingNoShowId !== null || !noShowModalShift) &&
+                    styles.btnDisabled,
+                ]}
+                onPress={() => void handleSubmitNoShow()}
+                disabled={reportingNoShowId !== null || !noShowModalShift}
+              >
+                <Text style={styles.rateSubmitBtnText}>
+                  {reportingNoShowId ? "Submitting…" : "Submit report"}
+                </Text>
+              </Pressable>
+              <Pressable
+                style={styles.rateCancelBtn}
+                onPress={closeNoShowModal}
+                disabled={reportingNoShowId !== null}
+              >
+                <Text style={styles.rateCancelBtnText}>Cancel</Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      <Modal
+        visible={emergencyDetailRequest !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setEmergencyDetailRequest(null)}
+      >
+        <Pressable
+          style={styles.modalOverlay}
+          onPress={() => setEmergencyDetailRequest(null)}
+          accessibilityLabel="Close"
+        >
+          <Pressable
+            style={styles.emergencyDetailModalCard}
+            onPress={(e) => e.stopPropagation()}
+          >
+            <View style={styles.emergencyDetailHeaderRow}>
+              <View style={styles.emergencyDetailHeaderIcon}>
+                <Ionicons name="medkit" size={22} color="#B45309" />
+              </View>
+              <Text style={styles.emergencyDetailHeaderTitle}>
+                Emergency Exception
+              </Text>
+            </View>
+            {emergencyDetailRequest ? (
+              <>
+                <View style={styles.emergencyDetailContextCard}>
+                  <Text
+                    style={styles.emergencyDetailShiftTitle}
+                    numberOfLines={2}
+                  >
+                    {emergencyDetailRequest.shiftTitle}
+                  </Text>
+                  <View style={styles.emergencyDetailMetaRow}>
+                    <Ionicons name="person-outline" size={14} color="#64748B" />
+                    <Text style={styles.emergencyDetailMetaText}>
+                      {emergencyDetailRequest.workerName}
+                    </Text>
+                  </View>
+                  <View style={styles.emergencyDetailMetaRow}>
+                    <Ionicons name="time-outline" size={14} color="#94A3B8" />
+                    <Text style={styles.emergencyDetailMetaTextMuted}>
+                      Submitted{" "}
+                      {formatDateTime(emergencyDetailRequest.createdAt)}
+                    </Text>
+                  </View>
+                </View>
+                {!emergencyDetailLive ? (
+                  <Text style={styles.emergencyDetailStaleNote}>
+                    This request is no longer pending. Close and refresh if the
+                    list looks out of date.
+                  </Text>
+                ) : null}
+                <View style={styles.emergencyDetailMessageCard}>
+                  <Text style={styles.emergencyDetailReasonLabel}>
+                    Worker’s message
+                  </Text>
+                  <ScrollView
+                    style={styles.emergencyDetailReasonScroll}
+                    contentContainerStyle={
+                      styles.emergencyDetailReasonScrollContent
+                    }
+                    nestedScrollEnabled
+                    keyboardShouldPersistTaps="handled"
+                    showsVerticalScrollIndicator={false}
+                  >
+                    <Text style={styles.emergencyDetailReasonBody}>
+                      {emergencyDetailRequest.reason}
+                    </Text>
+                  </ScrollView>
+                </View>
+                <View style={styles.emergencyDetailFooter}>
+                  <View
+                    style={[
+                      styles.emergencyDetailHintIconRow,
+                      emergencyModalHintsExpanded
+                        ? styles.emergencyDetailHintIconRowExpanded
+                        : null,
+                    ]}
+                  >
+                    <Pressable
+                      onPress={() =>
+                        setEmergencyModalHintsExpanded((open) => !open)
+                      }
+                      style={({ pressed }) => [
+                        styles.emergencyDetailHintIconBtn,
+                        pressed && { opacity: 0.75 },
+                      ]}
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        emergencyModalHintsExpanded
+                          ? "Hide what Reject and Accept do"
+                          : "Respond — show what Reject and Accept do"
+                      }
+                      hitSlop={12}
+                    >
+                      <Text style={styles.emergencyDetailHintRespondLabel}>
+                        Respond
+                      </Text>
+                      <Ionicons
+                        name={
+                          emergencyModalHintsExpanded
+                            ? "information-circle"
+                            : "information-circle-outline"
+                        }
+                        size={22}
+                        color="#64748B"
+                      />
+                    </Pressable>
+                  </View>
+                  {emergencyModalHintsExpanded ? (
+                    <View style={styles.emergencyDetailHintsBox}>
+                      <Text style={styles.emergencyDetailHintLine}>
+                        <Text style={styles.emergencyDetailHintLead}>
+                          Reject{" "}
+                        </Text>
+                        Worker stays assigned. You can mark the shift complete
+                        or report a no-show after it ends if they do not attend.
+                      </Text>
+                      <Text
+                        style={[
+                          styles.emergencyDetailHintLine,
+                          styles.emergencyDetailHintLineLast,
+                        ]}
+                      >
+                        <Text style={styles.emergencyDetailHintLead}>
+                          Accept{" "}
+                        </Text>
+                        Shift closes with no pay; the worker is excused (not
+                        counted as a no-show). Any payment hold is cancelled when
+                        possible.
+                      </Text>
+                    </View>
+                  ) : null}
+                  <View style={styles.emergencyDetailActions}>
+                    <Pressable
+                      style={[
+                        styles.emergencyRejectBtn,
+                        (!emergencyDetailLive ||
+                          emergencyActionId !== null) && { opacity: 0.55 },
+                      ]}
+                      disabled={
+                        !emergencyDetailLive || emergencyActionId !== null
+                      }
+                      onPress={() =>
+                        emergencyDetailLive
+                          ? confirmRejectEmergency(emergencyDetailLive)
+                          : undefined
+                      }
+                      accessibilityRole="button"
+                      accessibilityLabel="Reject exception request"
+                    >
+                      <Text style={styles.emergencyRejectBtnText}>Reject</Text>
+                    </Pressable>
+                    <Pressable
+                      style={[
+                        styles.emergencyAcceptBtn,
+                        (!emergencyDetailLive ||
+                          emergencyActionId !== null) && { opacity: 0.55 },
+                      ]}
+                      disabled={
+                        !emergencyDetailLive || emergencyActionId !== null
+                      }
+                      onPress={() =>
+                        emergencyDetailLive
+                          ? confirmAcceptEmergency(emergencyDetailLive)
+                          : undefined
+                      }
+                      accessibilityRole="button"
+                      accessibilityLabel="Accept exception request"
+                    >
+                      <Text style={styles.emergencyAcceptBtnText}>Accept</Text>
+                    </Pressable>
+                  </View>
+                  <Pressable
+                    style={styles.emergencyDetailCloseBtn}
+                    onPress={() => setEmergencyDetailRequest(null)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Close"
+                  >
+                    <Text style={styles.emergencyDetailCloseBtnText}>
+                      Close
+                    </Text>
+                  </Pressable>
+                </View>
+              </>
+            ) : null}
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      <Modal
+        visible={emergencyResponseConfirm !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={closeEmergencyResponseConfirm}
+      >
+        <Pressable
+          style={styles.modalOverlay}
+          onPress={closeEmergencyResponseConfirm}
+          accessibilityLabel="Close"
+        >
+          <Pressable
+            style={styles.emergencyConfirmCard}
+            onPress={(e) => e.stopPropagation()}
+          >
+            {emergencyResponseConfirm ? (
+              <>
+                <View style={styles.emergencyConfirmHeader}>
+                  <View
+                    style={[
+                      styles.emergencyConfirmIconWrap,
+                      emergencyResponseConfirm.action === "accept"
+                        ? styles.emergencyConfirmIconWrapAccept
+                        : styles.emergencyConfirmIconWrapReject,
+                    ]}
+                  >
+                    <Ionicons
+                      name={
+                        emergencyResponseConfirm.action === "accept"
+                          ? "checkmark-done"
+                          : "hand-left-outline"
+                      }
+                      size={24}
+                      color={
+                        emergencyResponseConfirm.action === "accept"
+                          ? WARN_AMBER_ICON
+                          : EMERGENCY_REJECT_ROSE_TEXT
+                      }
+                    />
+                  </View>
+                  <View style={styles.emergencyConfirmHeaderText}>
+                    <Text style={styles.emergencyConfirmTitle}>
+                      {emergencyResponseConfirm.action === "accept"
+                        ? "Accept exception?"
+                        : "Reject exception?"}
+                    </Text>
+                    <Text style={styles.emergencyConfirmSubtitle}>
+                      {emergencyResponseConfirm.action === "accept"
+                        ? "This closes the shift with no pay to the worker."
+                        : "The worker remains assigned to this shift."}
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={styles.emergencyConfirmContext}>
+                  <Text
+                    style={styles.emergencyConfirmContextName}
+                    numberOfLines={1}
+                  >
+                    {emergencyResponseConfirm.row.workerName}
+                  </Text>
+                  <Text
+                    style={styles.emergencyConfirmContextShift}
+                    numberOfLines={2}
+                  >
+                    {emergencyResponseConfirm.row.shiftTitle}
+                  </Text>
+                </View>
+
+                <View
+                  style={[
+                    styles.emergencyConfirmMessageBox,
+                    emergencyResponseConfirm.action === "accept"
+                      ? styles.emergencyConfirmMessageBoxAccept
+                      : styles.emergencyConfirmMessageBoxReject,
+                  ]}
+                >
+                  <Text style={styles.emergencyConfirmMessageText}>
+                    {emergencyResponseConfirm.action === "accept"
+                      ? `${emergencyResponseConfirm.row.workerName} will be excused for "${emergencyResponseConfirm.row.shiftTitle}" with no pay. This does not count as a no-show. The shift will close (not reopen). Any payment hold will be cancelled when possible.`
+                      : "The worker stays assigned to this shift. You can mark it complete later or report a no-show if they do not attend."}
+                  </Text>
+                </View>
+
+                <View style={styles.emergencyConfirmActions}>
+                  <Pressable
+                    style={styles.emergencyConfirmBackBtn}
+                    onPress={closeEmergencyResponseConfirm}
+                    accessibilityRole="button"
+                    accessibilityLabel="Go back"
+                  >
+                    <Text style={styles.emergencyConfirmBackBtnText}>Back</Text>
+                  </Pressable>
+                  <Pressable
+                    style={[
+                      emergencyResponseConfirm.action === "accept"
+                        ? styles.emergencyConfirmPrimaryAccept
+                        : styles.emergencyConfirmPrimaryReject,
+                      emergencyActionId === emergencyResponseConfirm.row.id &&
+                        styles.btnDisabled,
+                    ]}
+                    onPress={submitEmergencyResponseConfirm}
+                    disabled={
+                      emergencyActionId === emergencyResponseConfirm.row.id
+                    }
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      emergencyResponseConfirm.action === "accept"
+                        ? "Accept exception"
+                        : "Reject exception"
+                    }
+                  >
+                    <Text
+                      style={
+                        emergencyResponseConfirm.action === "accept"
+                          ? styles.emergencyConfirmPrimaryAcceptText
+                          : styles.emergencyConfirmPrimaryRejectText
+                      }
+                    >
+                      {emergencyActionId === emergencyResponseConfirm.row.id
+                        ? "Working…"
+                        : emergencyResponseConfirm.action === "accept"
+                          ? "Accept exception"
+                          : "Reject exception"}
+                    </Text>
+                  </Pressable>
+                </View>
+              </>
+            ) : null}
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      <Modal
+        visible={emergencyOutcomeModal !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={closeEmergencyOutcomeModal}
+      >
+        <Pressable
+          style={styles.modalOverlay}
+          onPress={closeEmergencyOutcomeModal}
+          accessibilityLabel="Close"
+        >
+          <Pressable
+            style={styles.emergencyOutcomeCard}
+            onPress={(e) => e.stopPropagation()}
+          >
+            {emergencyOutcomeModal ? (
+              <>
+                <View style={styles.emergencyOutcomeHeader}>
+                  <View
+                    style={[
+                      styles.emergencyOutcomeIconWrap,
+                      emergencyOutcomeModal.variant === "success"
+                        ? styles.emergencyOutcomeIconWrapSuccess
+                        : styles.emergencyOutcomeIconWrapError,
+                    ]}
+                  >
+                    <Ionicons
+                      name={
+                        emergencyOutcomeModal.variant === "success"
+                          ? "checkmark-circle"
+                          : "alert-circle"
+                      }
+                      size={28}
+                      color={
+                        emergencyOutcomeModal.variant === "success"
+                          ? EMERGENCY_ACCEPT_GREEN
+                          : EMERGENCY_REJECT_ROSE_TEXT
+                      }
+                    />
+                  </View>
+                  <View style={styles.emergencyOutcomeHeaderText}>
+                    <Text style={styles.emergencyOutcomeTitle}>
+                      {emergencyOutcomeModal.variant === "success"
+                        ? "All set"
+                        : "Could not update request"}
+                    </Text>
+                    <Text style={styles.emergencyOutcomeSubtitle}>
+                      {emergencyOutcomeModal.variant === "success"
+                        ? "Emergency exception processed"
+                        : "Please try again in a moment."}
+                    </Text>
+                  </View>
+                </View>
+
+                <View
+                  style={[
+                    styles.emergencyOutcomeMessageBox,
+                    emergencyOutcomeModal.variant === "success"
+                      ? styles.emergencyOutcomeMessageBoxSuccess
+                      : styles.emergencyOutcomeMessageBoxError,
+                  ]}
+                >
+                  <Text style={styles.emergencyOutcomeMessageText}>
+                    {emergencyOutcomeModal.message}
+                  </Text>
+                </View>
+
+                <Pressable
+                  style={[
+                    styles.emergencyOutcomePrimaryBtn,
+                    emergencyOutcomeModal.variant === "success"
+                      ? styles.emergencyOutcomePrimaryBtnSuccess
+                      : styles.emergencyOutcomePrimaryBtnError,
+                  ]}
+                  onPress={closeEmergencyOutcomeModal}
+                  accessibilityRole="button"
+                  accessibilityLabel="OK"
+                >
+                  <Text style={styles.emergencyOutcomePrimaryBtnText}>OK</Text>
+                </Pressable>
+              </>
+            ) : null}
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      <Modal
         visible={workerProfileModalApp !== null}
         transparent
         animationType="fade"
@@ -1146,6 +2598,10 @@ export default function BusinessShiftsScreen() {
               </Text>
               <Text style={styles.profileField}>
                 Phone: {selectedWorkerProfile?.phone ?? "Not provided"}
+              </Text>
+              <Text style={styles.profileField}>
+                No-shows (last 30 days):{" "}
+                {workerProfileModalApp?.workerNoShowCount ?? 0}
               </Text>
             </View>
 
@@ -1306,43 +2762,576 @@ const styles = StyleSheet.create({
   },
   smallCtaText: { color: "#FFFFFF", fontWeight: "900" },
 
-  kpiRow: {
+  emergencyLoadErrorBox: {
+    marginBottom: 16,
+    padding: 14,
+    borderRadius: 16,
+    backgroundColor: "#FEF2F2",
+    borderWidth: 1,
+    borderColor: "#FECACA",
+  },
+  emergencyLoadErrorTitle: {
+    fontSize: 15,
+    fontWeight: "900",
+    color: "#991B1B",
+  },
+  emergencyLoadErrorBody: {
+    marginTop: 8,
+    fontSize: 13,
+    fontWeight: "600",
+    color: "#7F1D1D",
+    lineHeight: 18,
+  },
+  emergencyRejectBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 14,
+    alignItems: "center",
+    backgroundColor: "#F1F5F9",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  emergencyRejectBtnText: {
+    fontWeight: "900",
+    color: "#475569",
+    fontSize: 14,
+  },
+  emergencyAcceptBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 14,
+    alignItems: "center",
+    backgroundColor: "#166534",
+  },
+  emergencyAcceptBtnText: {
+    fontWeight: "900",
+    color: "#FFFFFF",
+    fontSize: 14,
+  },
+
+  shiftCardEmergencyBanner: {
+    marginTop: 12,
+    padding: 12,
+    borderRadius: 14,
+    backgroundColor: "#FFFBEB",
+    borderWidth: 1,
+    borderColor: "#FDE68A",
+  },
+  shiftCardEmergencyBannerTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  shiftCardEmergencyBannerTitle: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: "900",
+    color: "#92400E",
+  },
+  shiftCardEmergencyWorker: {
+    marginTop: 8,
+    fontSize: 14,
+    fontWeight: "800",
+    color: "#334155",
+  },
+  shiftCardEmergencyWhen: {
+    marginTop: 2,
+    fontSize: 12,
+    fontWeight: "700",
+    color: "#94A3B8",
+  },
+  shiftCardEmergencyPreview: {
+    marginTop: 6,
+    fontSize: 13,
+    fontWeight: "400",
+    color: "#57534E",
+    lineHeight: 19,
+    letterSpacing: 0.15,
+  },
+  shiftCardEmergencyTapHint: {
+    marginTop: 8,
+    fontSize: 12,
+    fontWeight: "800",
+    color: "#B45309",
+  },
+  emergencyDetailModalCard: {
+    marginHorizontal: 20,
+    width: "100%",
+    maxWidth: 400,
+    maxHeight: "88%",
+    backgroundColor: "#FFFFFF",
+    borderRadius: 22,
+    padding: 18,
+    borderWidth: 1,
+    borderColor: "#E8EDF3",
+    shadowColor: "#0F172A",
+    shadowOpacity: 0.12,
+    shadowRadius: 24,
+    shadowOffset: { width: 0, height: 12 },
+    elevation: 8,
+  },
+  emergencyDetailHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+    marginBottom: 14,
+    paddingBottom: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: "#F1F5F9",
+  },
+  emergencyDetailHeaderIcon: {
+    width: 44,
+    height: 44,
+    borderRadius: 14,
+    backgroundColor: "#FFFBEB",
+    borderWidth: 1,
+    borderColor: "#FDE68A",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  emergencyDetailHeaderTitle: {
+    flex: 1,
+    fontSize: 18,
+    fontWeight: "900",
+    color: "#0F172A",
+    lineHeight: 24,
+  },
+  emergencyDetailContextCard: {
+    backgroundColor: "#F8FAFC",
+    borderRadius: 12,
+    padding: 8,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    marginBottom: 8,
+  },
+  emergencyDetailShiftTitle: {
+    fontSize: 14,
+    fontWeight: "800",
+    color: "#94A3B8",
+    lineHeight: 20,
+  },
+  emergencyDetailMetaRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginTop: 7,
+  },
+  emergencyDetailMetaText: {
+    flex: 1,
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#64748B",
+  },
+  emergencyDetailMetaTextMuted: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#94A3B8",
+  },
+  emergencyDetailStaleNote: {
+    marginBottom: 12,
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#B45309",
+    lineHeight: 18,
+  },
+  emergencyDetailMessageCard: {
+    backgroundColor: "#FFFBEB",
+    borderRadius: 14,
+    padding: 14,
+    borderWidth: 1,
+    borderColor: "#FDE68A",
+    marginBottom: 4,
+  },
+  emergencyDetailReasonLabel: {
+    fontSize: 12,
+    fontWeight: "900",
+    color: "#92400E",
+    textTransform: "uppercase",
+    letterSpacing: 0.5,
+    marginBottom: 10,
+  },
+  emergencyDetailReasonScroll: {
+    maxHeight: 280,
+    flexGrow: 0,
+  },
+  emergencyDetailReasonScrollContent: {
+    flexGrow: 0,
+    paddingBottom: 4,
+  },
+  emergencyDetailReasonBody: {
+    fontSize: 14,
+    fontWeight: "500",
+    color: "#57534E",
+    lineHeight: 21,
+    letterSpacing: 0.15,
+  },
+  emergencyDetailFooter: {
+    marginTop: 6,
+    paddingTop: 2,
+    borderTopWidth: 1,
+    borderTopColor: "#F1F5F9",
+  },
+  emergencyDetailHintIconRow: {
+    marginTop: 0,
+    marginBottom: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "flex-start",
+  },
+  emergencyDetailHintIconRowExpanded: {
+    marginBottom: 6,
+  },
+  emergencyDetailHintIconBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    padding: 4,
+  },
+  emergencyDetailHintRespondLabel: {
+    fontSize: 15,
+    fontWeight: "800",
+    color: "#475569",
+  },
+  emergencyDetailHintsBox: {
+    marginTop: 0,
+    marginBottom: 12,
+    padding: 10,
+    borderRadius: 12,
+    backgroundColor: "#F8FAFC",
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  emergencyDetailHintLine: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: "#64748B",
+    lineHeight: 17,
+    marginBottom: 8,
+  },
+  emergencyDetailHintLineLast: {
+    marginBottom: 0,
+  },
+  emergencyDetailHintLead: {
+    fontWeight: "900",
+    color: "#475569",
+  },
+  emergencyDetailActions: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  emergencyDetailCloseBtn: {
+    marginTop: 12,
+    alignItems: "center",
+    paddingVertical: 8,
+  },
+  emergencyDetailCloseBtnText: {
+    fontSize: 15,
+    fontWeight: "800",
+    color: BLUE,
+  },
+
+  emergencyConfirmCard: {
+    width: "100%",
+    maxWidth: 400,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 22,
+    padding: 20,
+    borderWidth: 1,
+    borderColor: "#E8EDF3",
+    shadowColor: "#0F172A",
+    shadowOpacity: 0.12,
+    shadowRadius: 24,
+    shadowOffset: { width: 0, height: 12 },
+    elevation: 8,
+  },
+  emergencyConfirmHeader: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 14,
+    marginBottom: 16,
+    paddingBottom: 16,
+    borderBottomWidth: 1,
+    borderBottomColor: "#F1F5F9",
+  },
+  emergencyConfirmIconWrap: {
+    width: 48,
+    height: 48,
+    borderRadius: 16,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+  },
+  emergencyConfirmIconWrapAccept: {
+    backgroundColor: WARN_AMBER_SOFT_BG,
+    borderColor: WARN_AMBER_SOFT_BORDER,
+  },
+  emergencyConfirmIconWrapReject: {
+    backgroundColor: EMERGENCY_REJECT_ROSE_BG,
+    borderColor: EMERGENCY_REJECT_ROSE_BORDER,
+  },
+  emergencyConfirmHeaderText: {
+    flex: 1,
+    minWidth: 0,
+  },
+  emergencyConfirmTitle: {
+    fontSize: 20,
+    fontWeight: "900",
+    color: "#0F172A",
+    lineHeight: 26,
+  },
+  emergencyConfirmSubtitle: {
+    marginTop: 6,
+    fontSize: 14,
+    fontWeight: "600",
+    color: "#64748B",
+    lineHeight: 20,
+  },
+  emergencyConfirmContext: {
+    backgroundColor: "#F8FAFC",
+    borderRadius: 14,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    marginBottom: 12,
+  },
+  emergencyConfirmContextName: {
+    fontSize: 15,
+    fontWeight: "900",
+    color: "#334155",
+  },
+  emergencyConfirmContextShift: {
+    marginTop: 4,
+    fontSize: 14,
+    fontWeight: "700",
+    color: "#64748B",
+    lineHeight: 20,
+  },
+  emergencyConfirmMessageBox: {
+    borderRadius: 14,
+    padding: 14,
+    borderWidth: 1,
+  },
+  emergencyConfirmMessageBoxAccept: {
+    backgroundColor: WARN_AMBER_SOFT_BG,
+    borderColor: WARN_AMBER_SOFT_BORDER,
+  },
+  emergencyConfirmMessageBoxReject: {
+    backgroundColor: "#F1F5F9",
+    borderColor: "#E2E8F0",
+  },
+  emergencyConfirmMessageText: {
+    fontSize: 15,
+    fontWeight: "600",
+    color: "#334155",
+    lineHeight: 23,
+  },
+  emergencyConfirmActions: {
     flexDirection: "row",
     gap: 12,
+    marginTop: 22,
+  },
+  emergencyConfirmBackBtn: {
+    flex: 1,
+    paddingVertical: 14,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    backgroundColor: "#F8FAFC",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  emergencyConfirmBackBtnText: {
+    fontSize: 16,
+    fontWeight: "800",
+    color: "#475569",
+  },
+  emergencyConfirmPrimaryAccept: {
+    flex: 1,
+    paddingVertical: 14,
+    borderRadius: 14,
+    backgroundColor: EMERGENCY_ACCEPT_GREEN,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  emergencyConfirmPrimaryAcceptText: {
+    fontSize: 16,
+    fontWeight: "900",
+    color: "#FFFFFF",
+  },
+  emergencyConfirmPrimaryReject: {
+    flex: 1,
+    paddingVertical: 14,
+    borderRadius: 14,
+    backgroundColor: EMERGENCY_REJECT_ROSE_BG,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: EMERGENCY_REJECT_ROSE_BORDER,
+  },
+  emergencyConfirmPrimaryRejectText: {
+    fontSize: 16,
+    fontWeight: "900",
+    color: EMERGENCY_REJECT_ROSE_TEXT,
+  },
+
+  emergencyOutcomeCard: {
+    width: "100%",
+    maxWidth: 400,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 22,
+    padding: 22,
+    borderWidth: 1,
+    borderColor: "#E8EDF3",
+    shadowColor: "#0F172A",
+    shadowOpacity: 0.12,
+    shadowRadius: 24,
+    shadowOffset: { width: 0, height: 12 },
+    elevation: 8,
+  },
+  emergencyOutcomeHeader: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: 14,
+    marginBottom: 16,
+  },
+  emergencyOutcomeIconWrap: {
+    width: 52,
+    height: 52,
+    borderRadius: 18,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+  },
+  emergencyOutcomeIconWrapSuccess: {
+    backgroundColor: "#DCFCE7",
+    borderColor: "#86EFAC",
+  },
+  emergencyOutcomeIconWrapError: {
+    backgroundColor: EMERGENCY_REJECT_ROSE_BG,
+    borderColor: EMERGENCY_REJECT_ROSE_BORDER,
+  },
+  emergencyOutcomeHeaderText: {
+    flex: 1,
+    minWidth: 0,
+    paddingTop: 2,
+  },
+  emergencyOutcomeTitle: {
+    fontSize: 22,
+    fontWeight: "900",
+    color: "#0F172A",
+    lineHeight: 28,
+  },
+  emergencyOutcomeSubtitle: {
     marginTop: 6,
-    marginBottom: 14,
+    fontSize: 14,
+    fontWeight: "600",
+    color: "#64748B",
+    lineHeight: 20,
+  },
+  emergencyOutcomeMessageBox: {
+    borderRadius: 16,
+    padding: 16,
+    borderWidth: 1,
+  },
+  emergencyOutcomeMessageBoxSuccess: {
+    backgroundColor: "#F0FDF4",
+    borderColor: "#BBF7D0",
+  },
+  emergencyOutcomeMessageBoxError: {
+    backgroundColor: "#FEF2F2",
+    borderColor: "#FECACA",
+  },
+  emergencyOutcomeMessageText: {
+    fontSize: 15,
+    fontWeight: "600",
+    color: "#334155",
+    lineHeight: 23,
+  },
+  emergencyOutcomePrimaryBtn: {
+    marginTop: 20,
+    borderRadius: 14,
+    paddingVertical: 15,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  emergencyOutcomePrimaryBtnSuccess: {
+    backgroundColor: EMERGENCY_ACCEPT_GREEN,
+  },
+  emergencyOutcomePrimaryBtnError: {
+    backgroundColor: "#0F172A",
+  },
+  emergencyOutcomePrimaryBtnText: {
+    fontSize: 16,
+    fontWeight: "900",
+    color: "#FFFFFF",
+  },
+
+  kpiRow: {
+    flexDirection: "row",
+    flexWrap: "nowrap",
+    gap: 10,
+    marginTop: 8,
+    marginBottom: 20,
+    paddingBottom: 4,
+    borderBottomWidth: 1,
+    borderBottomColor: "#EEF2F6",
   },
   kpiCard: {
     flex: 1,
+    minWidth: 0,
     borderWidth: 1,
-    borderColor: "#E2E8F0",
-    backgroundColor: "#FFFFFF",
-    borderRadius: 16,
-    padding: 12,
+    borderColor: "#E8EDF3",
+    backgroundColor: "#FAFBFD",
+    borderRadius: 18,
+    paddingVertical: 16,
+    paddingHorizontal: 8,
+    alignItems: "center",
+    justifyContent: "center",
+    minHeight: 88,
+    shadowColor: "#64748B",
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    shadowOffset: { width: 0, height: 2 },
+    elevation: 1,
   },
-  kpiLabel: { color: "#64748B", fontWeight: "900", fontSize: 12 },
-  kpiValue: { marginTop: 6, fontSize: 20, fontWeight: "900", color: "#0F172A" },
+  kpiLabel: {
+    color: "#475569",
+    fontWeight: "900",
+    fontSize: 12,
+    textAlign: "center",
+    letterSpacing: 0.2,
+  },
+  kpiValue: {
+    marginTop: 8,
+    fontSize: 24,
+    fontWeight: "900",
+    color: BLUE,
+    textAlign: "center",
+  },
 
-  tabRow: {
+  tabRowScroll: {
     flexDirection: "row",
-    gap: 10,
+    gap: 8,
+    paddingBottom: 3,
     marginBottom: 14,
+    alignItems: "center",
   },
   tab: {
-    flex: 1,
     borderWidth: 1,
     borderColor: "#E2E8F0",
     backgroundColor: "#FFFFFF",
-    paddingVertical: 10,
-    borderRadius: 14,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 12,
     alignItems: "center",
   },
   tabActive: {
     borderColor: "#DBEAFE",
     backgroundColor: "#EFF6FF",
   },
-  tabText: { color: "#475569", fontWeight: "900" },
-  tabTextActive: { color: BLUE },
+  tabText: { color: "#475569", fontWeight: "800", fontSize: 13 },
+  tabTextActive: { color: BLUE, fontSize: 13, fontWeight: "900" },
 
   section: { marginTop: 6, marginBottom: 8 },
   sectionHeader: {
@@ -1422,6 +3411,64 @@ const styles = StyleSheet.create({
   chipCompleted: { backgroundColor: "#F1F5F9", borderColor: "#E2E8F0" },
   chipTextCompleted: { color: "#334155" },
 
+  chipNoShow: { backgroundColor: "#FFF1F2", borderColor: "#FECACA" },
+  chipTextNoShow: { color: "#B91C1C" },
+
+  chipCancelledSoft: {
+    backgroundColor: "#F8FAFC",
+    borderColor: "#E2E8F0",
+  },
+  chipTextCancelledSoft: { color: "#64748B" },
+
+  chipExpired: {
+    backgroundColor: WARN_AMBER_SOFT_BG,
+    borderColor: WARN_AMBER_SOFT_BORDER,
+  },
+  chipTextExpired: { color: WARN_AMBER_ICON },
+
+  cancelledShiftNote: {
+    fontSize: 13,
+    color: "#64748B",
+    fontWeight: "700",
+    lineHeight: 19,
+  },
+
+  editPostedShiftBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    marginBottom: 12,
+    paddingVertical: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "#DBEAFE",
+    backgroundColor: "#EFF6FF",
+  },
+  editPostedShiftBtnText: {
+    fontWeight: "900",
+    color: BLUE,
+    fontSize: 14,
+  },
+
+  cancelPostedShiftBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    marginBottom: 12,
+    paddingVertical: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "#FCD34D",
+    backgroundColor: "#FFFBEB",
+  },
+  cancelPostedShiftBtnText: {
+    fontWeight: "900",
+    color: "#B45309",
+    fontSize: 14,
+  },
+
   appsHeader: {
     flexDirection: "row",
     alignItems: "center",
@@ -1448,6 +3495,16 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   appSkills: { marginTop: 6, color: "#334155", fontWeight: "900" },
+
+  appNoShowStat: {
+    marginTop: 8,
+    fontSize: 13,
+    color: "#64748B",
+    fontWeight: "800",
+  },
+  appNoShowStatHighlight: {
+    color: "#B45309",
+  },
 
   appActions: { flexDirection: "row", gap: 10, marginTop: 12 },
   profileOverviewBtn: {
@@ -1516,6 +3573,73 @@ const styles = StyleSheet.create({
   },
   completeBtnText: { color: "#FFFFFF", fontWeight: "900" },
 
+  cancelAcceptedShiftBtn: {
+    marginTop: 10,
+    borderWidth: 1,
+    borderColor: "#FDBA74",
+    backgroundColor: "#FFF7ED",
+    borderRadius: 14,
+    paddingVertical: 12,
+    alignItems: "center",
+  },
+  cancelAcceptedShiftBtnText: { color: "#C2410C", fontWeight: "900" },
+
+  noShowBtn: {
+    marginTop: 10,
+    borderWidth: 1,
+    borderColor: "#FECACA",
+    backgroundColor: "#FFF1F2",
+    borderRadius: 14,
+    paddingVertical: 12,
+    alignItems: "center",
+  },
+  noShowBtnText: { color: "#B91C1C", fontWeight: "900" },
+
+  shiftCardDescription: {
+    marginTop: 10,
+    fontSize: 14,
+    color: "#475569",
+    fontWeight: "700",
+    lineHeight: 20,
+  },
+  shiftSkillsOnCard: {
+    marginTop: 10,
+  },
+  noShowSectionLabel: {
+    fontSize: 12,
+    fontWeight: "900",
+    color: "#64748B",
+    textTransform: "uppercase",
+    letterSpacing: 0.4,
+    marginBottom: 4,
+  },
+  noShowMeta: {
+    marginTop: 8,
+    fontSize: 13,
+    color: "#64748B",
+    fontWeight: "700",
+  },
+  noShowNoteLabel: {
+    marginTop: 10,
+    fontSize: 12,
+    fontWeight: "900",
+    color: "#64748B",
+  },
+  noShowNote: {
+    marginTop: 6,
+    fontSize: 14,
+    color: "#334155",
+    fontWeight: "700",
+    lineHeight: 20,
+  },
+  noShowExplainer: {
+    marginTop: 12,
+    fontSize: 14,
+    color: "#475569",
+    fontWeight: "700",
+    lineHeight: 20,
+  },
+
   primaryButton: {
     marginTop: 12,
     backgroundColor: BLUE,
@@ -1570,6 +3694,67 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     alignItems: "center",
     padding: 24,
+  },
+  cancelPostedModalCard: {
+    backgroundColor: "#FFFFFF",
+    borderRadius: 16,
+    padding: 20,
+    width: "100%",
+    maxWidth: 360,
+  },
+  cancelPostedModalTitle: {
+    fontSize: 18,
+    fontWeight: "900",
+    color: "#0F172A",
+  },
+  cancelPostedModalShiftTitle: {
+    marginTop: 6,
+    fontSize: 14,
+    color: "#64748B",
+    fontWeight: "700",
+    lineHeight: 20,
+  },
+  cancelPostedModalMessage: {
+    marginTop: 14,
+    fontSize: 14,
+    fontWeight: "600",
+    color: "#475569",
+    lineHeight: 21,
+  },
+  cancelPostedModalActions: {
+    flexDirection: "row",
+    gap: 12,
+    marginTop: 20,
+  },
+  cancelPostedModalSecondaryBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+    backgroundColor: "#F8FAFC",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  cancelPostedModalSecondaryBtnText: {
+    fontSize: 15,
+    fontWeight: "800",
+    color: "#475569",
+  },
+  cancelPostedModalPrimaryBtn: {
+    flex: 1,
+    paddingVertical: 12,
+    borderRadius: 14,
+    backgroundColor: WARN_AMBER_SOFT_BG,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: WARN_AMBER_SOFT_BORDER,
+  },
+  cancelPostedModalPrimaryBtnText: {
+    fontSize: 15,
+    fontWeight: "900",
+    color: WARN_AMBER_ICON,
   },
   ratingModal: {
     backgroundColor: "#fff",
