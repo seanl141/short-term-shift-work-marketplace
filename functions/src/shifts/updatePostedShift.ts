@@ -4,6 +4,7 @@ import {
   type Shift,
   type UpdatePostedShiftInput,
   validateShiftStartTimeWindow,
+  validateShiftScheduleBounds,
 } from "@shiftmarketplace/shared";
 
 export const updatePostedShift = onCall(async (request) => {
@@ -34,13 +35,9 @@ export const updatePostedShift = onCall(async (request) => {
     throw new HttpsError("invalid-argument", "Invalid hourly rate.");
   }
 
-  const startMs = new Date(data.startTime).getTime();
-  const endMs = new Date(data.endTime).getTime();
-  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
-    throw new HttpsError(
-      "invalid-argument",
-      "End time must be after start time.",
-    );
+  const schedule = validateShiftScheduleBounds(data.startTime, data.endTime);
+  if (!schedule.ok) {
+    throw new HttpsError("invalid-argument", schedule.message);
   }
 
   const startWindow = validateShiftStartTimeWindow(data.startTime);

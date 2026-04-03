@@ -18,6 +18,9 @@ import { router, useLocalSearchParams } from "expo-router";
 import type { CreateShiftInput } from "@shiftmarketplace/shared";
 import {
   getShiftStartTimeBounds,
+  SHIFT_MAX_DURATION_HOURS,
+  SHIFT_MAX_DURATION_MS,
+  validateShiftScheduleBounds,
   validateShiftStartTimeWindow,
 } from "@shiftmarketplace/shared";
 import {
@@ -146,6 +149,79 @@ function StartTimeWindowErrorModal({
       </View>
     </Modal>
   );
+}
+
+/** Schedule validation (duration, order) — matches app card style, not system Alert. */
+function ScheduleNoticeModal({
+  visible,
+  title,
+  body,
+  hint,
+  variant,
+  onDismiss,
+}: {
+  visible: boolean;
+  title: string;
+  body: string;
+  hint?: string;
+  variant: "limit" | "times";
+  onDismiss: () => void;
+}) {
+  const limit = variant === "limit";
+  return (
+    <Modal visible={visible} animationType="fade" transparent>
+      <View style={noticeModalStyles.wrap}>
+        <Pressable style={noticeModalStyles.backdropHit} onPress={onDismiss} />
+        <View style={noticeModalStyles.sheet}>
+          <View
+            style={limit ? noticeModalStyles.iconWrapLimit : noticeModalStyles.iconWrap}
+          >
+            <Ionicons
+              name={limit ? "hourglass-outline" : "swap-vertical-outline"}
+              size={28}
+              color={limit ? "#B45309" : BLUE}
+            />
+          </View>
+          <Text style={noticeModalStyles.title}>{title}</Text>
+          <Text
+            style={[noticeModalStyles.body, !hint && noticeModalStyles.bodySpacingBeforeBtn]}
+          >
+            {body}
+          </Text>
+          {hint ? <Text style={noticeModalStyles.hint}>{hint}</Text> : null}
+          <Pressable
+            style={({ pressed }) => [noticeModalStyles.btn, pressed && { opacity: 0.92 }]}
+            onPress={onDismiss}
+          >
+            <Text style={noticeModalStyles.btnText}>Got it</Text>
+          </Pressable>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function scheduleNoticeFromBoundsMessage(message: string): {
+  title: string;
+  body: string;
+  hint?: string;
+  variant: "limit" | "times";
+} {
+  const limitPhrase = `${SHIFT_MAX_DURATION_HOURS} hours`;
+  if (message.toLowerCase().includes(limitPhrase.toLowerCase())) {
+    return {
+      title: `Shifts are limited to ${SHIFT_MAX_DURATION_HOURS} hours`,
+      body: `From start to finish, one shift can run for at most ${SHIFT_MAX_DURATION_HOURS} hours. Shorten the block or change your start time so the end falls within that window.`,
+      hint: "Need longer coverage? Post another shift right after this one.",
+      variant: "limit",
+    };
+  }
+  return {
+    title: "Check start and end",
+    body: message,
+    hint: undefined,
+    variant: "times",
+  };
 }
 
 function DateTimeModal({
@@ -482,6 +558,12 @@ export default function PostShiftScreen() {
   const [startOpen, setStartOpen] = useState(false);
   const [endOpen, setEndOpen] = useState(false);
   const [startWindowError, setStartWindowError] = useState<string | null>(null);
+  const [scheduleNotice, setScheduleNotice] = useState<{
+    title: string;
+    body: string;
+    hint?: string;
+    variant: "limit" | "times";
+  } | null>(null);
 
   const shiftStartWindow = useMemo(
     () => getShiftStartTimeBounds(),
@@ -541,8 +623,12 @@ export default function PostShiftScreen() {
       return;
     }
 
-    if (endTime <= startTime) {
-      Alert.alert("Invalid Times", "End time must be after start time.");
+    const scheduleCheck = validateShiftScheduleBounds(
+      startTime.toISOString(),
+      endTime.toISOString(),
+    );
+    if (!scheduleCheck.ok) {
+      setScheduleNotice(scheduleNoticeFromBoundsMessage(scheduleCheck.message));
       return;
     }
 
@@ -747,11 +833,14 @@ export default function PostShiftScreen() {
           onConfirm={(next) => {
             setStartOpen(false);
             setStartTime(next);
+            const maxEnd = new Date(next.getTime() + SHIFT_MAX_DURATION_MS);
             // If end is now before start, nudge end to +2 hours to keep backend valid
             if (endTime <= next) {
               const bumped = new Date(next);
               bumped.setHours(bumped.getHours() + 2);
               setEndTime(bumped);
+            } else if (endTime.getTime() > maxEnd.getTime()) {
+              setEndTime(maxEnd);
             }
           }}
         />
@@ -763,9 +852,23 @@ export default function PostShiftScreen() {
           onCancel={() => setEndOpen(false)}
           onConfirm={(next) => {
             setEndOpen(false);
-            // keep constraint: end must be after start (don’t silently break backend)
             if (next <= startTime) {
-              Alert.alert("Invalid Times", "End time must be after start time.");
+              setScheduleNotice({
+                title: "End time comes first",
+                body: "The shift has to end after it starts. Pick a later time on the same day or the next day.",
+                hint: undefined,
+                variant: "times",
+              });
+              return;
+            }
+            const maxEnd = new Date(startTime.getTime() + SHIFT_MAX_DURATION_MS);
+            if (next.getTime() > maxEnd.getTime()) {
+              setScheduleNotice({
+                title: `Shifts are limited to ${SHIFT_MAX_DURATION_HOURS} hours`,
+                body: `That end time would make this shift longer than ${SHIFT_MAX_DURATION_HOURS} hours. Choose an earlier end, or move the start time so your block fits.`,
+                hint: "For very long jobs, split them into two (or more) shifts.",
+                variant: "limit",
+              });
               return;
             }
             setEndTime(next);
@@ -776,6 +879,15 @@ export default function PostShiftScreen() {
           visible={startWindowError !== null}
           message={startWindowError ?? ""}
           onDismiss={() => setStartWindowError(null)}
+        />
+
+        <ScheduleNoticeModal
+          visible={scheduleNotice !== null}
+          title={scheduleNotice?.title ?? ""}
+          body={scheduleNotice?.body ?? ""}
+          hint={scheduleNotice?.hint}
+          variant={scheduleNotice?.variant ?? "times"}
+          onDismiss={() => setScheduleNotice(null)}
         />
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -1060,6 +1172,18 @@ const noticeModalStyles = StyleSheet.create({
     alignSelf: "center",
     marginBottom: 16,
   },
+  iconWrapLimit: {
+    width: 56,
+    height: 56,
+    borderRadius: 18,
+    backgroundColor: "rgba(180, 83, 9, 0.12)",
+    alignItems: "center",
+    justifyContent: "center",
+    alignSelf: "center",
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: "rgba(245, 158, 11, 0.35)",
+  },
   title: {
     fontSize: 20,
     fontWeight: "900",
@@ -1073,6 +1197,9 @@ const noticeModalStyles = StyleSheet.create({
     color: "#475569",
     textAlign: "center",
     lineHeight: 22,
+  },
+  bodySpacingBeforeBtn: {
+    marginBottom: 22,
   },
   hint: {
     marginTop: 12,

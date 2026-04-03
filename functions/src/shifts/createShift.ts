@@ -5,6 +5,7 @@ import {
   CreateShiftInput,
   UserProfile,
   validateShiftStartTimeWindow,
+  validateShiftScheduleBounds,
 } from "@shiftmarketplace/shared";
 
 export const createShift = onCall(async (request) => {
@@ -50,13 +51,9 @@ export const createShift = onCall(async (request) => {
     throw new HttpsError("invalid-argument", startWindow.message);
   }
 
-  const startMs = new Date(input.startTime).getTime();
-  const endMs = new Date(input.endTime).getTime();
-  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
-    throw new HttpsError(
-      "invalid-argument",
-      "End time must be after start time.",
-    );
+  const schedule = validateShiftScheduleBounds(input.startTime, input.endTime);
+  if (!schedule.ok) {
+    throw new HttpsError("invalid-argument", schedule.message);
   }
 
   const shiftRef = db.collection("shifts").doc();
