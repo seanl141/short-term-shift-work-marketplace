@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 import {
+  Alert,
   View,
   Text,
   ScrollView,
@@ -7,12 +8,13 @@ import {
   RefreshControl,
   ActivityIndicator,
   Pressable,
+  Modal,
 } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Calendar } from "react-native-calendars";
 import type { Shift } from "@shiftmarketplace/shared";
-import { getShifts } from "@/api/shifts";
+import { getShifts, workerCancelAcceptedShift } from "@/api/shifts";
 import { auth } from "@/lib/firebase";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
@@ -49,6 +51,13 @@ const formatDateTime = (startIso: string, endIso: string) => {
 export default function CalendarScreen() {
   const uid = auth.currentUser?.uid ?? "";
   const [shifts, setShifts] = useState<Shift[]>([]);
+  const [cancellingShiftId, setCancellingShiftId] = useState<string | null>(
+    null,
+  );
+  const [cancelModalShift, setCancelModalShift] = useState<Shift | null>(null);
+  const [cancelSuccessShift, setCancelSuccessShift] = useState<Shift | null>(
+    null,
+  );
   const [markedDates, setMarkedDates] = useState<
     Record<string, { marked: boolean; dotColor: string }>
   >({});
@@ -126,6 +135,52 @@ export default function CalendarScreen() {
   const shiftsForSelectedDate = selectedDate
     ? shifts.filter((s) => s.startTime.startsWith(selectedDate))
     : [];
+
+  const canCancelShift = (shift: Shift) => {
+    const startMs = new Date(shift.startTime).getTime();
+    if (Number.isNaN(startMs)) return false;
+    return startMs - Date.now() >= 2 * 60 * 60 * 1000;
+  };
+
+  const confirmCancel = useCallback(
+    (shift: Shift) => {
+      if (!canCancelShift(shift)) {
+        Alert.alert(
+          "Too late to cancel",
+          "You can only cancel more than 2 hours before the scheduled start.",
+        );
+        return;
+      }
+      setCancelModalShift(shift);
+    },
+    [loadShifts],
+  );
+
+  const closeCancelModal = useCallback(() => setCancelModalShift(null), []);
+  const closeCancelSuccessModal = useCallback(
+    () => setCancelSuccessShift(null),
+    [],
+  );
+
+  const handleConfirmCancelShift = useCallback(async () => {
+    if (!cancelModalShift) return;
+    const shift = cancelModalShift;
+    setCancellingShiftId(shift.id);
+    try {
+      await workerCancelAcceptedShift({ shiftId: shift.id });
+      closeCancelModal();
+      setCancelSuccessShift(shift);
+      await loadShifts(false);
+    } catch (err: unknown) {
+      const msg =
+        err && typeof err === "object" && "message" in err
+          ? String((err as { message: string }).message)
+          : "Could not cancel this shift.";
+      Alert.alert("Error", msg);
+    } finally {
+      setCancellingShiftId(null);
+    }
+  }, [cancelModalShift, closeCancelModal, loadShifts]);
 
   const goBack = () => {
     if (router.canGoBack()) router.back();
@@ -242,11 +297,157 @@ export default function CalendarScreen() {
                 <Text style={styles.cardValue}>
                   {formatDateTime(shift.startTime, shift.endTime)}
                 </Text>
+
+                {canCancelShift(shift) ? (
+                  <Pressable
+                    style={({ pressed }) => [
+                      styles.cancelBtn,
+                      pressed && { opacity: 0.92 },
+                      cancellingShiftId === shift.id && { opacity: 0.6 },
+                    ]}
+                    onPress={() => confirmCancel(shift)}
+                    disabled={cancellingShiftId === shift.id}
+                    accessibilityRole="button"
+                    accessibilityLabel="Cancel shift"
+                  >
+                    <Ionicons name="close-circle" size={18} color="#B45309" />
+                    <Text style={styles.cancelBtnText}>
+                      {cancellingShiftId === shift.id
+                        ? "Cancelling…"
+                        : "Cancel shift"}
+                    </Text>
+                  </Pressable>
+                ) : (
+                  <Text style={styles.cancelHint}>
+                    Cancellation closes 2 hours before start.
+                  </Text>
+                )}
               </View>
             ))}
           </>
         )}
       </ScrollView>
+
+      <Modal
+        visible={cancelModalShift !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={closeCancelModal}
+      >
+        <Pressable
+          style={styles.modalOverlay}
+          onPress={closeCancelModal}
+          accessibilityLabel="Close"
+        >
+          <Pressable
+            style={styles.cancelModalCard}
+            onPress={(e) => e.stopPropagation()}
+          >
+            <View style={styles.cancelModalHeader}>
+              <View style={styles.cancelModalIconCircle}>
+                <Ionicons name="warning" size={22} color="#B45309" />
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.cancelModalTitle}>Cancel shift?</Text>
+                {cancelModalShift ? (
+                  <Text style={styles.cancelModalSub} numberOfLines={2}>
+                    {cancelModalShift.title} ·{" "}
+                    {formatDateTime(cancelModalShift.startTime, cancelModalShift.endTime)}
+                  </Text>
+                ) : null}
+              </View>
+            </View>
+
+            <View style={styles.cancelModalNote}>
+              <Text style={styles.cancelModalNoteText}>
+                You can only cancel more than 2 hours before the scheduled start.
+                If you cancel, you will not be paid for this shift, and you
+                won{"'"}t be able to apply for it again.
+              </Text>
+            </View>
+
+            <View style={styles.cancelModalActions}>
+              <Pressable
+                style={styles.cancelModalSecondaryBtn}
+                onPress={closeCancelModal}
+                accessibilityRole="button"
+                accessibilityLabel="Not now"
+              >
+                <Text style={styles.cancelModalSecondaryBtnText}>Not now</Text>
+              </Pressable>
+              <Pressable
+                style={[
+                  styles.cancelModalPrimaryBtn,
+                  cancellingShiftId === cancelModalShift?.id && { opacity: 0.6 },
+                ]}
+                onPress={() => void handleConfirmCancelShift()}
+                disabled={!cancelModalShift || cancellingShiftId === cancelModalShift?.id}
+                accessibilityRole="button"
+                accessibilityLabel="Cancel shift"
+              >
+                <Ionicons name="close-circle" size={18} color="#92400E" />
+                <Text style={styles.cancelModalPrimaryBtnText}>
+                  {cancellingShiftId === cancelModalShift?.id ? "Cancelling…" : "Cancel shift"}
+                </Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      <Modal
+        visible={cancelSuccessShift !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={closeCancelSuccessModal}
+      >
+        <Pressable
+          style={styles.modalOverlay}
+          onPress={closeCancelSuccessModal}
+          accessibilityLabel="Close"
+        >
+          <Pressable
+            style={styles.successModalCard}
+            onPress={(e) => e.stopPropagation()}
+          >
+            <View style={styles.successModalHeader}>
+              <View style={styles.successModalIconCircle}>
+                <Ionicons name="checkmark-circle" size={24} color="#166534" />
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.successModalTitle}>Shift cancelled</Text>
+                {cancelSuccessShift ? (
+                  <Text style={styles.successModalSub} numberOfLines={2}>
+                    {cancelSuccessShift.title} ·{" "}
+                    {formatDateTime(
+                      cancelSuccessShift.startTime,
+                      cancelSuccessShift.endTime,
+                    )}
+                  </Text>
+                ) : null}
+              </View>
+            </View>
+
+            <View style={styles.successModalNote}>
+              <Text style={styles.successModalNoteText}>
+                This shift is now in your Shift History as Cancelled. You won
+                {"'"}t be able to apply for it again.
+              </Text>
+            </View>
+
+            <View style={styles.successModalActions}>
+              <Pressable
+                style={styles.successModalPrimaryBtn}
+                onPress={closeCancelSuccessModal}
+                accessibilityRole="button"
+                accessibilityLabel="Done"
+              >
+                <Text style={styles.successModalPrimaryBtnText}>Done</Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -388,5 +589,178 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "900",
     color: BLUE,
+  },
+  cancelBtn: {
+    marginTop: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: "#FEF3C7",
+    borderWidth: 1,
+    borderColor: "#F59E0B",
+    borderRadius: 12,
+    paddingVertical: 12,
+  },
+  cancelBtnText: { color: "#92400E", fontWeight: "900" },
+  cancelHint: {
+    marginTop: 10,
+    color: "#64748B",
+    fontWeight: "700",
+    fontSize: 12,
+  },
+
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(15, 23, 42, 0.45)",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 18,
+  },
+  cancelModalCard: {
+    width: "100%",
+    maxWidth: 520,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 18,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  cancelModalHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  cancelModalIconCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "#FEF3C7",
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "#F59E0B",
+  },
+  cancelModalTitle: {
+    fontSize: 20,
+    fontWeight: "900",
+    color: "#0F172A",
+  },
+  cancelModalSub: {
+    marginTop: 2,
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#475569",
+  },
+  cancelModalNote: {
+    marginTop: 14,
+    backgroundColor: "#FFFBEB",
+    borderRadius: 14,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: "#FDE68A",
+  },
+  cancelModalNoteText: {
+    color: "#92400E",
+    fontWeight: "700",
+    lineHeight: 18,
+    fontSize: 13,
+  },
+  cancelModalActions: {
+    marginTop: 14,
+    flexDirection: "row",
+    gap: 12,
+  },
+  cancelModalSecondaryBtn: {
+    flex: 1,
+    borderRadius: 14,
+    paddingVertical: 12,
+    backgroundColor: "#F1F5F9",
+    alignItems: "center",
+  },
+  cancelModalSecondaryBtnText: {
+    fontWeight: "900",
+    color: "#0F172A",
+  },
+  cancelModalPrimaryBtn: {
+    flex: 1,
+    borderRadius: 14,
+    paddingVertical: 12,
+    backgroundColor: "#FEF3C7",
+    borderWidth: 1,
+    borderColor: "#F59E0B",
+    alignItems: "center",
+    justifyContent: "center",
+    flexDirection: "row",
+    gap: 8,
+  },
+  cancelModalPrimaryBtnText: {
+    fontWeight: "900",
+    color: "#92400E",
+  },
+
+  successModalCard: {
+    width: "100%",
+    maxWidth: 520,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 18,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  successModalHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  successModalIconCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "#DCFCE7",
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "#86EFAC",
+  },
+  successModalTitle: {
+    fontSize: 20,
+    fontWeight: "900",
+    color: "#0F172A",
+  },
+  successModalSub: {
+    marginTop: 2,
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#475569",
+  },
+  successModalNote: {
+    marginTop: 14,
+    backgroundColor: "#FFFBEB",
+    borderRadius: 14,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: "#FDE68A",
+  },
+  successModalNoteText: {
+    color: "#92400E",
+    fontWeight: "700",
+    lineHeight: 18,
+    fontSize: 13,
+  },
+  successModalActions: {
+    marginTop: 14,
+    flexDirection: "row",
+  },
+  successModalPrimaryBtn: {
+    flex: 1,
+    borderRadius: 14,
+    paddingVertical: 12,
+    backgroundColor: "#0F172A",
+    alignItems: "center",
+  },
+  successModalPrimaryBtnText: {
+    fontWeight: "900",
+    color: "#FFFFFF",
   },
 });

@@ -20,6 +20,7 @@ export { rejectApplication } from "./shifts/rejectApplication";
 export { completeShift } from "./shifts/completeShift";
 export { reportWorkerNoShow } from "./shifts/reportWorkerNoShow";
 export { businessCancelAcceptedShift } from "./shifts/businessCancelAcceptedShift";
+export { workerCancelAcceptedShift } from "./shifts/workerCancelAcceptedShift";
 export { geocode } from "./location/geocode";
 export { createPaymentIntent } from "./payments/createPaymentIntent";
 export { createConnectOnboardingLink } from "./payments/createConnectOnboardingLink";

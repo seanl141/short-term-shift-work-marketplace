@@ -3,6 +3,7 @@ import {
   ActivityIndicator,
   Alert,
   FlatList,
+  Modal,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -16,10 +17,15 @@ import * as WebBrowser from "expo-web-browser";
 import { signOut } from "firebase/auth";
 import type {
   Shift,
+  ShiftApplication,
   ShiftApplicationStatus,
   UserProfile,
 } from "@shiftmarketplace/shared";
-import { createApplication, getMyApplications } from "../../api/applications";
+import {
+  createApplication,
+  getApplicationsForBusiness,
+  getMyApplications,
+} from "../../api/applications";
 import { clearOnboardingIntentRole } from "../../lib/onboardingIntent";
 import {
   createConnectOnboardingLink,
@@ -27,7 +33,11 @@ import {
   type ConnectAccountStatus,
 } from "../../api/connect";
 import { getPayoutsForWorker, type PayoutItem } from "../../api/payouts";
-import { getShifts } from "../../api/shifts";
+import {
+  getShifts,
+  getShiftsByIds,
+  workerCancelAcceptedShift,
+} from "../../api/shifts";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { auth } from "../../lib/firebase";
 import {
@@ -42,6 +52,9 @@ const BLUE = "#1D4ED8";
 
 const employerCancelDismissedStorageKey = (workerUid: string) =>
   `worker:employerCancelDismissed:${workerUid}`;
+
+const workerCancelDismissedStorageKey = (businessUid: string) =>
+  `business:workerCancelDismissed:${businessUid}`;
 
 const statusLabel: Record<string, string> = {
   posted: "Open",
@@ -78,6 +91,9 @@ export default function HomeScreen() {
   const [refreshing, setRefreshing] = useState(false);
 
   const [actionShiftId, setActionShiftId] = useState<string | null>(null);
+  const [cancellingAcceptedShiftId, setCancellingAcceptedShiftId] = useState<
+    string | null
+  >(null);
   const [applicationStatusByShiftId, setApplicationStatusByShiftId] = useState<
     Record<string, ShiftApplicationStatus>
   >({});
@@ -88,6 +104,16 @@ export default function HomeScreen() {
   >([]);
   const [dismissedEmployerCancelShiftIds, setDismissedEmployerCancelShiftIds] =
     useState<string[]>([]);
+  const [businessApplications, setBusinessApplications] = useState<
+    ShiftApplication[]
+  >([]);
+  const [businessShiftById, setBusinessShiftById] = useState<
+    Record<string, Shift>
+  >({});
+  const [
+    dismissedWorkerCancelApplicationIds,
+    setDismissedWorkerCancelApplicationIds,
+  ] = useState<string[]>([]);
   const [payouts, setPayouts] = useState<PayoutItem[]>([]);
   const [error, setError] = useState<string | null>(null);
 
@@ -129,6 +155,9 @@ export default function HomeScreen() {
           setApplicationStatusByShiftId({});
           setEmployerCancelledShifts([]);
           setDismissedEmployerCancelShiftIds([]);
+          setBusinessApplications([]);
+          setBusinessShiftById({});
+          setDismissedWorkerCancelApplicationIds([]);
           return;
         }
 
@@ -182,8 +211,14 @@ export default function HomeScreen() {
 
         setEmployerCancelledShifts([]);
         setDismissedEmployerCancelShiftIds([]);
+        setBusinessApplications([]);
+        setBusinessShiftById({});
+        setDismissedWorkerCancelApplicationIds([]);
 
-        const recentShifts = await getShifts({ limit: 100 });
+        const [recentShifts, apps] = await Promise.all([
+          getShifts({ limit: 100 }),
+          getApplicationsForBusiness(),
+        ]);
         setShifts(
           recentShifts
             .filter((shift) => shift.businessId === uid)
@@ -197,6 +232,38 @@ export default function HomeScreen() {
         setPayouts([]);
         setConnectStatus(null);
         setApplicationStatusByShiftId({});
+
+        setBusinessApplications(apps);
+        const shiftMap: Record<string, Shift> = {};
+        for (const s of recentShifts) shiftMap[s.id] = s;
+
+        const cancelledApps = apps.filter(
+          (a) => a.status === "cancelled_by_worker",
+        );
+        const missingShiftIds = [
+          ...new Set(cancelledApps.map((a) => a.shiftId)),
+        ].filter((id) => !shiftMap[id]);
+        if (missingShiftIds.length > 0) {
+          try {
+            const extra = await getShiftsByIds(missingShiftIds.slice(0, 200));
+            for (const s of extra) shiftMap[s.id] = s;
+          } catch {
+            // ignore
+          }
+        }
+        setBusinessShiftById(shiftMap);
+
+        let dismissedAppIds: string[] = [];
+        try {
+          const raw = await AsyncStorage.getItem(
+            workerCancelDismissedStorageKey(uid),
+          );
+          if (raw) dismissedAppIds = JSON.parse(raw) as string[];
+          if (!Array.isArray(dismissedAppIds)) dismissedAppIds = [];
+        } catch {
+          dismissedAppIds = [];
+        }
+        setDismissedWorkerCancelApplicationIds(dismissedAppIds);
       } catch {
         setError(
           "Unable to load your dashboard. Pull to refresh and try again.",
@@ -224,7 +291,9 @@ export default function HomeScreen() {
     setConnectLoading(true);
     try {
       const { url } = await createConnectOnboardingLink();
-      await WebBrowser.openBrowserAsync(url, { presentationStyle: 1 });
+      await WebBrowser.openBrowserAsync(url, {
+        presentationStyle: WebBrowser.WebBrowserPresentationStyle.FORM_SHEET,
+      });
       await loadDashboard(true);
     } catch (err: unknown) {
       const msg =
@@ -278,6 +347,48 @@ export default function HomeScreen() {
     dismissedEmployerCancelShiftIds,
   ]);
 
+  const visibleWorkerCancelNotices = useMemo(() => {
+    if (!isBusiness) return [];
+    return businessApplications
+      .filter(
+        (a) =>
+          a.status === "cancelled_by_worker" &&
+          !dismissedWorkerCancelApplicationIds.includes(a.id),
+      )
+      .sort(
+        (a, b) =>
+          new Date(b.reviewedAt ?? b.createdAt).getTime() -
+          new Date(a.reviewedAt ?? a.createdAt).getTime(),
+      )
+      .filter((a) => !!businessShiftById[a.shiftId]);
+  }, [
+    isBusiness,
+    businessApplications,
+    dismissedWorkerCancelApplicationIds,
+    businessShiftById,
+  ]);
+
+  const handleDismissWorkerCancelNotices = useCallback(async () => {
+    if (!uid) return;
+    const toDismiss = visibleWorkerCancelNotices;
+    if (toDismiss.length === 0) return;
+    const merged = [
+      ...new Set([
+        ...dismissedWorkerCancelApplicationIds,
+        ...toDismiss.map((a) => a.id),
+      ]),
+    ];
+    setDismissedWorkerCancelApplicationIds(merged);
+    try {
+      await AsyncStorage.setItem(
+        workerCancelDismissedStorageKey(uid),
+        JSON.stringify(merged),
+      );
+    } catch {
+      // ignore
+    }
+  }, [uid, visibleWorkerCancelNotices, dismissedWorkerCancelApplicationIds]);
+
   const handleConnectGoogleCalendar = useCallback(async () => {
     if (!uid) return;
 
@@ -286,7 +397,9 @@ export default function HomeScreen() {
         uid,
       )}`;
 
-      await WebBrowser.openBrowserAsync(url, { presentationStyle: 1 });
+      await WebBrowser.openBrowserAsync(url, {
+        presentationStyle: WebBrowser.WebBrowserPresentationStyle.FORM_SHEET,
+      });
       await loadDashboard(true);
     } catch {
       Alert.alert("Error", "Unable to connect Google Calendar.");
@@ -329,7 +442,9 @@ export default function HomeScreen() {
   const headerTitle = isBusiness ? "Business Dashboard" : "Worker Dashboard";
   const headerSubtitle = `Welcome, ${user?.displayName ?? "there"}!`;
 
-  const googleCalendarConnected = profile?.googleCalendar?.connected === true;
+  const googleCalendarConnected =
+    (profile as unknown as { googleCalendar?: { connected?: boolean } })
+      ?.googleCalendar?.connected === true;
 
   const shouldShowConnectCompleteBanner =
     isWorker && !!connectStatus?.detailsSubmitted && !connectBannerDismissed;
@@ -371,7 +486,12 @@ export default function HomeScreen() {
   const workerJobsList = useMemo(() => {
     const base = shifts.slice(0, 12).map((shift, idx) => ({ shift, idx }));
     const rank = (status?: string) => {
-      if (status === "rejected" || status === "cancelled_by_business") return 2;
+      if (
+        status === "rejected" ||
+        status === "cancelled_by_business" ||
+        status === "cancelled_by_worker"
+      )
+        return 2;
       if (status === "pending" || status === "accepted") return 1;
       return 0; // not applied yet -> can apply
     };
@@ -417,6 +537,61 @@ export default function HomeScreen() {
     applicationStatusByShiftId,
     dismissedEmployerCancelShiftIds,
   ]);
+
+  const canWorkerCancelAcceptedShift = (shift: Shift) => {
+    const startMs = new Date(shift.startTime).getTime();
+    if (Number.isNaN(startMs)) return false;
+    return startMs - Date.now() >= 2 * 60 * 60 * 1000;
+  };
+
+  const confirmWorkerCancelAcceptedShift = useCallback(
+    (shift: Shift) => {
+      if (!canWorkerCancelAcceptedShift(shift)) {
+        Alert.alert(
+          "Too late to cancel",
+          "You can only cancel more than 2 hours before the scheduled start.",
+        );
+        return;
+      }
+      setCancelAcceptedModalShift(shift);
+    },
+    [loadDashboard],
+  );
+
+  const [cancelAcceptedModalShift, setCancelAcceptedModalShift] = useState<
+    Shift | null
+  >(null);
+  const [cancelSuccessShift, setCancelSuccessShift] = useState<Shift | null>(
+    null,
+  );
+  const closeCancelAcceptedModal = useCallback(
+    () => setCancelAcceptedModalShift(null),
+    [],
+  );
+  const closeCancelSuccessModal = useCallback(
+    () => setCancelSuccessShift(null),
+    [],
+  );
+
+  const handleConfirmWorkerCancel = useCallback(async () => {
+    if (!cancelAcceptedModalShift) return;
+    const shift = cancelAcceptedModalShift;
+    setCancellingAcceptedShiftId(shift.id);
+    try {
+      await workerCancelAcceptedShift({ shiftId: shift.id });
+      closeCancelAcceptedModal();
+      setCancelSuccessShift(shift);
+      await loadDashboard(true);
+    } catch (err: unknown) {
+      const msg =
+        err && typeof err === "object" && "message" in err
+          ? String((err as { message: string }).message)
+          : "Could not cancel this shift.";
+      Alert.alert("Error", msg);
+    } finally {
+      setCancellingAcceptedShiftId(null);
+    }
+  }, [cancelAcceptedModalShift, closeCancelAcceptedModal, loadDashboard]);
 
   const workerJobsCarouselRef = useRef<FlatList<Shift> | null>(null);
   const [workerJobsCarouselWidth, setWorkerJobsCarouselWidth] = useState(0);
@@ -815,61 +990,96 @@ export default function HomeScreen() {
                 <>
                   <Text style={styles.sectionTitle}>Your upcoming shifts</Text>
                   {upcomingAcceptedShifts.map((shift) => (
-                    <Pressable
-                      key={shift.id}
-                      style={({ pressed }) => [
-                        styles.acceptedCard,
-                        pressed && { opacity: 0.93 },
-                      ]}
-                      onPress={() => router.push("/(app)/calendar")}
-                      accessibilityRole="button"
-                      accessibilityLabel={`View ${shift.title} in calendar`}
-                    >
-                      <View style={styles.acceptedCardHeader}>
-                        <Text
-                          style={styles.acceptedCardTitle}
-                          numberOfLines={1}
+                    <View key={shift.id} style={styles.acceptedCard}>
+                      <Pressable
+                        style={({ pressed }) => [pressed && { opacity: 0.93 }]}
+                        onPress={() => router.push("/(app)/calendar")}
+                        accessibilityRole="button"
+                        accessibilityLabel={`View ${shift.title} in calendar`}
+                      >
+                        <View style={styles.acceptedCardHeader}>
+                          <Text
+                            style={styles.acceptedCardTitle}
+                            numberOfLines={1}
+                          >
+                            {shift.title}
+                          </Text>
+                          <Text style={styles.acceptedCardRate}>
+                            €{shift.hourlyRate}/hr
+                          </Text>
+                        </View>
+                        <View style={styles.acceptedCardRow}>
+                          <Ionicons
+                            name="business-outline"
+                            size={14}
+                            color={BLUE}
+                          />
+                          <Text
+                            style={styles.acceptedCardMeta}
+                            numberOfLines={1}
+                          >
+                            {shift.businessName || "—"}
+                          </Text>
+                        </View>
+                        <View style={styles.acceptedCardRow}>
+                          <Ionicons
+                            name="location-outline"
+                            size={14}
+                            color={BLUE}
+                          />
+                          <Text
+                            style={styles.acceptedCardMeta}
+                            numberOfLines={1}
+                          >
+                            {shift.location || "—"}
+                          </Text>
+                        </View>
+                        <View style={styles.acceptedCardRow}>
+                          <Ionicons
+                            name="calendar-outline"
+                            size={14}
+                            color={BLUE}
+                          />
+                          <Text style={styles.acceptedCardMeta}>
+                            {formatDateTime(shift.startTime)}
+                            {shift.endTime
+                              ? ` – ${formatDateTime(shift.endTime)}`
+                              : ""}
+                          </Text>
+                        </View>
+                      </Pressable>
+
+                      {canWorkerCancelAcceptedShift(shift) ? (
+                        <Pressable
+                          style={({ pressed }) => [
+                            styles.acceptedCancelBtn,
+                            pressed && { opacity: 0.92 },
+                            cancellingAcceptedShiftId === shift.id && {
+                              opacity: 0.6,
+                            },
+                          ]}
+                          onPress={() => confirmWorkerCancelAcceptedShift(shift)}
+                          disabled={cancellingAcceptedShiftId === shift.id}
+                          accessibilityRole="button"
+                          accessibilityLabel="Cancel shift"
                         >
-                          {shift.title}
+                          <Ionicons
+                            name="close-circle"
+                            size={18}
+                            color="#B45309"
+                          />
+                          <Text style={styles.acceptedCancelBtnText}>
+                            {cancellingAcceptedShiftId === shift.id
+                              ? "Cancelling…"
+                              : "Cancel shift"}
+                          </Text>
+                        </Pressable>
+                      ) : (
+                        <Text style={styles.acceptedCancelHint}>
+                          Cancellation closes 2 hours before start.
                         </Text>
-                        <Text style={styles.acceptedCardRate}>
-                          €{shift.hourlyRate}/hr
-                        </Text>
-                      </View>
-                      <View style={styles.acceptedCardRow}>
-                        <Ionicons
-                          name="business-outline"
-                          size={14}
-                          color={BLUE}
-                        />
-                        <Text style={styles.acceptedCardMeta} numberOfLines={1}>
-                          {shift.businessName || "—"}
-                        </Text>
-                      </View>
-                      <View style={styles.acceptedCardRow}>
-                        <Ionicons
-                          name="location-outline"
-                          size={14}
-                          color={BLUE}
-                        />
-                        <Text style={styles.acceptedCardMeta} numberOfLines={1}>
-                          {shift.location || "—"}
-                        </Text>
-                      </View>
-                      <View style={styles.acceptedCardRow}>
-                        <Ionicons
-                          name="calendar-outline"
-                          size={14}
-                          color={BLUE}
-                        />
-                        <Text style={styles.acceptedCardMeta}>
-                          {formatDateTime(shift.startTime)}
-                          {shift.endTime
-                            ? ` – ${formatDateTime(shift.endTime)}`
-                            : ""}
-                        </Text>
-                      </View>
-                    </Pressable>
+                      )}
+                    </View>
                   ))}
                   <Pressable
                     style={({ pressed }) => [
@@ -1271,6 +1481,65 @@ export default function HomeScreen() {
                 <Text style={styles.secondaryButtonText}>Your Shifts</Text>
               </Pressable>
 
+              {visibleWorkerCancelNotices.length > 0 ? (
+                <View style={styles.workerCancelBanner}>
+                  <Pressable
+                    style={({ pressed }) => [
+                      styles.workerCancelBannerMain,
+                      pressed && { opacity: 0.92 },
+                    ]}
+                    onPress={() => router.push("/(app)/business-shifts")}
+                    accessibilityRole="button"
+                    accessibilityLabel={
+                      visibleWorkerCancelNotices.length === 1
+                        ? "A worker cancelled an accepted shift. Opens your shifts."
+                        : `${visibleWorkerCancelNotices.length} workers cancelled accepted shifts. Opens your shifts.`
+                    }
+                  >
+                    <View style={styles.workerCancelBannerIcon}>
+                      <Ionicons name="warning" size={22} color="#C2410C" />
+                    </View>
+                    <View style={styles.workerCancelBannerContent}>
+                      <Text style={styles.workerCancelBannerTitle}>
+                        {visibleWorkerCancelNotices.length === 1
+                          ? "Worker cancelled"
+                          : `${visibleWorkerCancelNotices.length} cancellations`}
+                      </Text>
+                      <Text
+                        style={styles.workerCancelBannerSub}
+                        numberOfLines={1}
+                      >
+                        {visibleWorkerCancelNotices[0]!.workerName || "Worker"} ·{" "}
+                        {businessShiftById[visibleWorkerCancelNotices[0]!.shiftId]!
+                          .title}{" "}
+                        ·{" "}
+                        {formatDateTime(
+                          businessShiftById[visibleWorkerCancelNotices[0]!.shiftId]!
+                            .startTime,
+                        )}
+                        {visibleWorkerCancelNotices.length > 1
+                          ? ` · +${visibleWorkerCancelNotices.length - 1} more`
+                          : ""}
+                      </Text>
+                    </View>
+                  </Pressable>
+                  <Pressable
+                    style={({ pressed }) => [
+                      styles.workerCancelBannerDismissBtn,
+                      pressed && { opacity: 0.88 },
+                    ]}
+                    onPress={() => void handleDismissWorkerCancelNotices()}
+                    hitSlop={{ top: 10, bottom: 10, left: 6, right: 4 }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Dismiss worker cancellation notice"
+                  >
+                    <Text style={styles.workerCancelBannerDismissText}>
+                      Dismiss
+                    </Text>
+                  </Pressable>
+                </View>
+              ) : null}
+
               <Pressable
                 style={({ pressed }) => [
                   styles.secondaryButton,
@@ -1472,6 +1741,131 @@ export default function HomeScreen() {
           </Pressable>
         </View>
       </ScrollView>
+
+      <Modal
+        visible={cancelAcceptedModalShift !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={closeCancelAcceptedModal}
+      >
+        <Pressable
+          style={styles.modalOverlay}
+          onPress={closeCancelAcceptedModal}
+          accessibilityLabel="Close"
+        >
+          <Pressable
+            style={styles.cancelModalCard}
+            onPress={(e) => e.stopPropagation()}
+          >
+            <View style={styles.cancelModalHeader}>
+              <View style={styles.cancelModalIconCircle}>
+                <Ionicons name="warning" size={22} color="#B45309" />
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.cancelModalTitle}>Cancel shift?</Text>
+                {cancelAcceptedModalShift ? (
+                  <Text style={styles.cancelModalSub} numberOfLines={2}>
+                    {cancelAcceptedModalShift.title} ·{" "}
+                    {formatDateTime(cancelAcceptedModalShift.startTime)}
+                  </Text>
+                ) : null}
+              </View>
+            </View>
+
+            <View style={styles.cancelModalNote}>
+              <Text style={styles.cancelModalNoteText}>
+                You can only cancel more than 2 hours before the scheduled start.
+                If you cancel, you will not be paid for this shift, and you
+                won{"'"}t be able to apply for it again.
+              </Text>
+            </View>
+
+            <View style={styles.cancelModalActions}>
+              <Pressable
+                style={styles.cancelModalSecondaryBtn}
+                onPress={closeCancelAcceptedModal}
+                accessibilityRole="button"
+                accessibilityLabel="Not now"
+              >
+                <Text style={styles.cancelModalSecondaryBtnText}>Not now</Text>
+              </Pressable>
+              <Pressable
+                style={[
+                  styles.cancelModalPrimaryBtn,
+                  cancellingAcceptedShiftId === cancelAcceptedModalShift?.id && {
+                    opacity: 0.6,
+                  },
+                ]}
+                onPress={() => void handleConfirmWorkerCancel()}
+                disabled={
+                  !cancelAcceptedModalShift ||
+                  cancellingAcceptedShiftId === cancelAcceptedModalShift?.id
+                }
+                accessibilityRole="button"
+                accessibilityLabel="Cancel shift"
+              >
+                <Ionicons name="close-circle" size={18} color="#92400E" />
+                <Text style={styles.cancelModalPrimaryBtnText}>
+                  {cancellingAcceptedShiftId === cancelAcceptedModalShift?.id
+                    ? "Cancelling…"
+                    : "Cancel shift"}
+                </Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      <Modal
+        visible={cancelSuccessShift !== null}
+        transparent
+        animationType="fade"
+        onRequestClose={closeCancelSuccessModal}
+      >
+        <Pressable
+          style={styles.modalOverlay}
+          onPress={closeCancelSuccessModal}
+          accessibilityLabel="Close"
+        >
+          <Pressable
+            style={styles.successModalCard}
+            onPress={(e) => e.stopPropagation()}
+          >
+            <View style={styles.successModalHeader}>
+              <View style={styles.successModalIconCircle}>
+                <Ionicons name="checkmark-circle" size={24} color="#166534" />
+              </View>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.successModalTitle}>Shift cancelled</Text>
+                {cancelSuccessShift ? (
+                  <Text style={styles.successModalSub} numberOfLines={2}>
+                    {cancelSuccessShift.title} ·{" "}
+                    {formatDateTime(cancelSuccessShift.startTime)}
+                  </Text>
+                ) : null}
+              </View>
+            </View>
+
+            <View style={styles.successModalNote}>
+              <Text style={styles.successModalNoteText}>
+                This shift is now in your Shift History as Cancelled. You won
+                {"'"}t be able to apply for it again.
+              </Text>
+            </View>
+
+            <View style={styles.successModalActions}>
+              <Pressable
+                style={styles.successModalPrimaryBtn}
+                onPress={closeCancelSuccessModal}
+                accessibilityRole="button"
+                accessibilityLabel="Done"
+              >
+                <Text style={styles.successModalPrimaryBtnText}>Done</Text>
+              </Pressable>
+            </View>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -1854,6 +2248,65 @@ const styles = StyleSheet.create({
     color: "#C2410C",
   },
 
+  /* ── Worker cancelled accepted shift(s) banner (business) ── */
+  workerCancelBanner: {
+    marginTop: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "#FFF7ED",
+    borderWidth: 1,
+    borderColor: "#FDBA74",
+    borderRadius: 14,
+    paddingVertical: 10,
+    paddingLeft: 12,
+    paddingRight: 8,
+  },
+  workerCancelBannerMain: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    minWidth: 0,
+  },
+  workerCancelBannerDismissBtn: {
+    flexShrink: 0,
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#FDBA74",
+  },
+  workerCancelBannerDismissText: {
+    fontSize: 13,
+    fontWeight: "800",
+    color: "#9A3412",
+  },
+  workerCancelBannerIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: "#FFEDD5",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  workerCancelBannerContent: {
+    flex: 1,
+    minWidth: 0,
+  },
+  workerCancelBannerTitle: {
+    fontSize: 14,
+    fontWeight: "900",
+    color: "#9A3412",
+  },
+  workerCancelBannerSub: {
+    marginTop: 2,
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#C2410C",
+  },
+
   /* ── Upcoming shift notification banner ── */
   upcomingBanner: {
     marginTop: 12,
@@ -1927,6 +2380,179 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "700",
     color: "#475569",
+  },
+  acceptedCancelBtn: {
+    marginTop: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    backgroundColor: "#FEF3C7",
+    borderWidth: 1,
+    borderColor: "#F59E0B",
+    borderRadius: 14,
+    paddingVertical: 12,
+  },
+  acceptedCancelBtnText: { color: "#92400E", fontWeight: "900" },
+  acceptedCancelHint: {
+    marginTop: 10,
+    color: "#64748B",
+    fontWeight: "700",
+    fontSize: 12,
+  },
+
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(15, 23, 42, 0.45)",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 18,
+  },
+  cancelModalCard: {
+    width: "100%",
+    maxWidth: 520,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 18,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  cancelModalHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  cancelModalIconCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "#FEF3C7",
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "#F59E0B",
+  },
+  cancelModalTitle: {
+    fontSize: 20,
+    fontWeight: "900",
+    color: "#0F172A",
+  },
+  cancelModalSub: {
+    marginTop: 2,
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#475569",
+  },
+  cancelModalNote: {
+    marginTop: 14,
+    backgroundColor: "#FFFBEB",
+    borderRadius: 14,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: "#FDE68A",
+  },
+  cancelModalNoteText: {
+    color: "#92400E",
+    fontWeight: "700",
+    lineHeight: 18,
+    fontSize: 13,
+  },
+  cancelModalActions: {
+    marginTop: 14,
+    flexDirection: "row",
+    gap: 12,
+  },
+  cancelModalSecondaryBtn: {
+    flex: 1,
+    borderRadius: 14,
+    paddingVertical: 12,
+    backgroundColor: "#F1F5F9",
+    alignItems: "center",
+  },
+  cancelModalSecondaryBtnText: {
+    fontWeight: "900",
+    color: "#0F172A",
+  },
+  cancelModalPrimaryBtn: {
+    flex: 1,
+    borderRadius: 14,
+    paddingVertical: 12,
+    backgroundColor: "#FEF3C7",
+    borderWidth: 1,
+    borderColor: "#F59E0B",
+    alignItems: "center",
+    justifyContent: "center",
+    flexDirection: "row",
+    gap: 8,
+  },
+  cancelModalPrimaryBtnText: {
+    fontWeight: "900",
+    color: "#92400E",
+  },
+
+  successModalCard: {
+    width: "100%",
+    maxWidth: 520,
+    backgroundColor: "#FFFFFF",
+    borderRadius: 18,
+    padding: 16,
+    borderWidth: 1,
+    borderColor: "#E2E8F0",
+  },
+  successModalHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 12,
+  },
+  successModalIconCircle: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: "#DCFCE7",
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 1,
+    borderColor: "#86EFAC",
+  },
+  successModalTitle: {
+    fontSize: 20,
+    fontWeight: "900",
+    color: "#0F172A",
+  },
+  successModalSub: {
+    marginTop: 2,
+    fontSize: 13,
+    fontWeight: "700",
+    color: "#475569",
+  },
+  successModalNote: {
+    marginTop: 14,
+    backgroundColor: "#FFFBEB",
+    borderRadius: 14,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: "#FDE68A",
+  },
+  successModalNoteText: {
+    color: "#92400E",
+    fontWeight: "700",
+    lineHeight: 18,
+    fontSize: 13,
+  },
+  successModalActions: {
+    marginTop: 14,
+    flexDirection: "row",
+  },
+  successModalPrimaryBtn: {
+    flex: 1,
+    borderRadius: 14,
+    paddingVertical: 12,
+    backgroundColor: "#0F172A",
+    alignItems: "center",
+  },
+  successModalPrimaryBtnText: {
+    fontWeight: "900",
+    color: "#FFFFFF",
   },
 
   /* ── View all in Calendar link ── */

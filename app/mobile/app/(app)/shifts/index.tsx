@@ -516,7 +516,9 @@ export default function ShiftsScreen() {
         if (applicationStatusFilter === "applied")
           return appStatus === "pending";
         return (
-          appStatus === "rejected" || appStatus === "cancelled_by_business"
+          appStatus === "rejected" ||
+          appStatus === "cancelled_by_business" ||
+          appStatus === "cancelled_by_worker"
         );
       });
     }
@@ -776,12 +778,15 @@ export default function ShiftsScreen() {
             const isRejected = appStatus === "rejected";
             const isBusinessCancelled =
               appStatus === "cancelled_by_business";
+            const isWorkerCancelled = appStatus === "cancelled_by_worker";
             const buttonDisabled = applyingShiftId === item.id || hasApplied;
             const label =
               applyingShiftId === item.id
                 ? "Applying..."
                 : isBusinessCancelled
                   ? "Cancelled by employer"
+                  : isWorkerCancelled
+                    ? "Cancelled by you"
                   : isRejected
                     ? "Rejected"
                     : appStatus === "pending"
@@ -795,7 +800,7 @@ export default function ShiftsScreen() {
                   style={[
                     styles.takeButton,
                     buttonDisabled && styles.takeButtonDisabled,
-                    (isRejected || isBusinessCancelled) &&
+                    (isRejected || isBusinessCancelled || isWorkerCancelled) &&
                       styles.takeButtonRejected,
                   ]}
                   onPress={() => onApplyForShift(item.id)}

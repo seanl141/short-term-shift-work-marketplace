@@ -42,7 +42,9 @@ export interface UpdatePostedShiftInput extends CreateShiftInput {
 }
 export type ShiftApplicationStatus = "pending" | "accepted" | "rejected"
 /** Shift was cancelled by the business before start (worker’s booking ended). */
- | "cancelled_by_business";
+ | "cancelled_by_business"
+/** Assigned worker cancelled before start (shift reopened). */
+ | "cancelled_by_worker";
 export interface ShiftApplication {
     id: string;
     shiftId: string;

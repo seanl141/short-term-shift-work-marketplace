@@ -208,6 +208,7 @@ export default function ShiftDetailScreen() {
   const hasApplied = applicationStatus != null;
   const isRejected = applicationStatus === "rejected";
   const isBusinessCancelled = applicationStatus === "cancelled_by_business";
+  const isWorkerCancelled = applicationStatus === "cancelled_by_worker";
   const isOwnShift = shift.businessId === userId;
 
   const businessRatingStats = (() => {
@@ -225,6 +226,8 @@ export default function ShiftDetailScreen() {
     ? "Applying..."
     : isBusinessCancelled
       ? "Cancelled by employer"
+      : isWorkerCancelled
+        ? "Cancelled by you"
       : isRejected
         ? "Rejected"
         : applicationStatus === "pending"
@@ -502,7 +505,7 @@ export default function ShiftDetailScreen() {
               style={[
                 styles.applyButton,
                 (hasApplied || applying) && styles.applyButtonDisabled,
-                (isRejected || isBusinessCancelled) &&
+                (isRejected || isBusinessCancelled || isWorkerCancelled) &&
                   styles.applyButtonRejected,
               ]}
               onPress={onApply}
