@@ -1,6 +1,5 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import {
-  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -19,6 +18,7 @@ import {
   clearOnboardingIntentRole,
   getOnboardingIntentRole,
 } from "../../lib/onboardingIntent";
+import { AppTextNoticeModal } from "../../components/AppTextNoticeModal";
 
 const BLUE = "#1D4ED8";
 
@@ -64,6 +64,7 @@ export default function RoleSelectionScreen() {
   const [experienceSummary, setExperienceSummary] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [locationNoticeOpen, setLocationNoticeOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -90,10 +91,7 @@ export default function RoleSelectionScreen() {
     try {
       const permission = await Location.requestForegroundPermissionsAsync();
       if (permission.status !== "granted") {
-        Alert.alert(
-          "Location permission",
-          "We could not access your location. You can continue without it.",
-        );
+        setLocationNoticeOpen(true);
         return null;
       }
 
@@ -166,6 +164,7 @@ export default function RoleSelectionScreen() {
   };
 
   return (
+    <Fragment>
     <KeyboardAvoidingView
       style={styles.container}
       behavior={Platform.OS === "ios" ? "padding" : undefined}
@@ -257,6 +256,15 @@ export default function RoleSelectionScreen() {
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
+
+    <AppTextNoticeModal
+      visible={locationNoticeOpen}
+      title="Location permission"
+      message="We could not access your location. You can continue without it."
+      tone="info"
+      onDismiss={() => setLocationNoticeOpen(false)}
+    />
+    </Fragment>
   );
 }
 

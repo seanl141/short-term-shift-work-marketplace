@@ -1,6 +1,5 @@
 import { useCallback, useRef, useState } from "react";
 import {
-  Alert,
   View,
   Text,
   ScrollView,
@@ -29,6 +28,10 @@ import { auth } from "@/lib/firebase";
 import { useChatUnread } from "@/lib/useChatUnread";
 import { Ionicons } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
+import {
+  AppTextNoticeModal,
+  type TextNoticeTone,
+} from "@/components/AppTextNoticeModal";
 
 const BLUE = "#1D4ED8";
 
@@ -95,6 +98,11 @@ export default function CalendarScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const hasAutoSelected = useRef(false);
+  const [textNotice, setTextNotice] = useState<{
+    title: string;
+    message: string;
+    tone: TextNoticeTone;
+  } | null>(null);
 
   const router = useRouter();
   const { unreadChatIds } = useChatUnread(uid);
@@ -219,10 +227,12 @@ export default function CalendarScreen() {
   const confirmCancel = useCallback(
     (shift: Shift) => {
       if (!canCancelShift(shift)) {
-        Alert.alert(
-          "Too late to cancel",
-          "You can only cancel more than 2 hours before the scheduled start.",
-        );
+        setTextNotice({
+          title: "Too late to cancel",
+          message:
+            "You can only cancel more than 2 hours before the scheduled start.",
+          tone: "warning",
+        });
         return;
       }
       setCancelModalShift(shift);
@@ -265,18 +275,20 @@ export default function CalendarScreen() {
     if (!emergencyModalShift) return;
     const trimmed = emergencyReason.trim();
     if (trimmed.length < EMERGENCY_REASON_MIN) {
-      Alert.alert(
-        "Add a bit more detail",
-        `Please write at least ${EMERGENCY_REASON_MIN} characters so the business can understand your situation.`,
-      );
+      setTextNotice({
+        title: "Add a bit more detail",
+        message: `Please write at least ${EMERGENCY_REASON_MIN} characters so the business can understand your situation.`,
+        tone: "warning",
+      });
       return;
     }
     const user = auth.currentUser;
     if (!user) {
-      Alert.alert(
-        "Sign in required",
-        "You need to be signed in to submit this request.",
-      );
+      setTextNotice({
+        title: "Sign in required",
+        message: "You need to be signed in to submit this request.",
+        tone: "info",
+      });
       return;
     }
     setEmergencySubmitting(true);
@@ -311,7 +323,11 @@ export default function CalendarScreen() {
         msg =
           "Your login session is not valid for the server. Sign out, sign in again, then retry.";
       }
-      Alert.alert("Error", msg);
+      setTextNotice({
+        title: "Error",
+        message: msg,
+        tone: "error",
+      });
     } finally {
       setEmergencySubmitting(false);
     }
@@ -336,7 +352,11 @@ export default function CalendarScreen() {
         err && typeof err === "object" && "message" in err
           ? String((err as { message: string }).message)
           : "Could not cancel this shift.";
-      Alert.alert("Error", msg);
+      setTextNotice({
+        title: "Error",
+        message: msg,
+        tone: "error",
+      });
     } finally {
       setCancellingShiftId(null);
     }
@@ -351,10 +371,12 @@ export default function CalendarScreen() {
     (shift: Shift) => {
       const otherUid = shift.businessId?.trim() ?? "";
       if (!otherUid) {
-        Alert.alert(
-          "Unavailable",
-          "We couldn’t find the business contact for this shift.",
-        );
+        setTextNotice({
+          title: "Unavailable",
+          message:
+            "We couldn’t find the business contact for this shift.",
+          tone: "info",
+        });
         return;
       }
       router.push({
@@ -975,6 +997,14 @@ export default function CalendarScreen() {
           </Pressable>
         </Pressable>
       </Modal>
+
+      <AppTextNoticeModal
+        visible={textNotice !== null}
+        title={textNotice?.title ?? ""}
+        message={textNotice?.message ?? ""}
+        tone={textNotice?.tone ?? "error"}
+        onDismiss={() => setTextNotice(null)}
+      />
     </SafeAreaView>
   );
 }

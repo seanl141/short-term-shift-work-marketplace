@@ -1,11 +1,29 @@
 import { onCall, HttpsError } from "firebase-functions/v2/https";
-import { getFirestore } from "firebase-admin/firestore";
+import { getFirestore, type DocumentData } from "firebase-admin/firestore";
 import type {
   UserProfile,
   Shift,
   ShiftApplication,
   ShiftApplicationStatus,
 } from "@shiftmarketplace/shared";
+
+const VALID_APPLICATION_STATUSES = new Set<string>([
+  "pending",
+  "accepted",
+  "rejected",
+  "cancelled_by_business",
+  "cancelled_by_worker",
+  "cancelled_by_worker_excused",
+  "withdrawn",
+]);
+
+function normalizeApplicationStatus(data: DocumentData): ShiftApplicationStatus {
+  const s = data.status;
+  if (typeof s === "string" && VALID_APPLICATION_STATUSES.has(s)) {
+    return s as ShiftApplicationStatus;
+  }
+  return "pending";
+}
 
 export const createApplication = onCall(async (request) => {
   if (!request.auth) {
@@ -70,43 +88,64 @@ export const createApplication = onCall(async (request) => {
       db
         .collection("shiftApplications")
         .where("shiftId", "==", shiftId)
-        .where("workerId", "==", workerId)
-        .limit(1),
+        .where("workerId", "==", workerId),
     );
 
     if (!existingQuery.empty) {
-      const existingDoc = existingQuery.docs[0];
-      const existing = existingDoc.data() as ShiftApplication;
-      const st = existing.status as ShiftApplicationStatus;
+      const docs = existingQuery.docs;
+      const statuses = docs.map((d) => normalizeApplicationStatus(d.data()));
 
-      if (st === "pending" || st === "accepted") {
-        throw new HttpsError(
-          "already-exists",
-          "You have already applied for this shift.",
-        );
-      }
-
-      if (st === "cancelled_by_worker" || st === "cancelled_by_worker_excused") {
-        throw new HttpsError(
-          "failed-precondition",
-          "You cannot apply again for this shift.",
-        );
+      for (const st of statuses) {
+        if (st === "pending" || st === "accepted") {
+          throw new HttpsError(
+            "already-exists",
+            "You have already applied for this shift.",
+          );
+        }
+        if (st === "cancelled_by_worker" || st === "cancelled_by_worker_excused") {
+          throw new HttpsError(
+            "failed-precondition",
+            "You cannot apply again for this shift.",
+          );
+        }
+        if (st === "rejected") {
+          throw new HttpsError(
+            "failed-precondition",
+            "Your application was rejected for this shift; you cannot apply again.",
+          );
+        }
       }
 
       const canReapply: ShiftApplicationStatus[] = [
         "withdrawn",
-        "rejected",
         "cancelled_by_business",
       ];
 
-      if (!canReapply.includes(st)) {
-        throw new HttpsError(
-          "failed-precondition",
-          "You cannot apply again for this shift.",
-        );
+      for (const st of statuses) {
+        if (!canReapply.includes(st)) {
+          throw new HttpsError(
+            "failed-precondition",
+            "You cannot apply again for this shift.",
+          );
+        }
       }
 
-      transaction.update(existingDoc.ref, {
+      const sorted = [...docs].sort((a, b) => {
+        const ta = new Date(
+          (a.data() as ShiftApplication).createdAt ?? "",
+        ).getTime();
+        const tb = new Date(
+          (b.data() as ShiftApplication).createdAt ?? "",
+        ).getTime();
+        return tb - ta;
+      });
+
+      const primaryDoc = sorted[0]!;
+      for (let i = 1; i < sorted.length; i++) {
+        transaction.delete(sorted[i]!.ref);
+      }
+
+      transaction.update(primaryDoc.ref, {
         status: "pending",
         createdAt: new Date().toISOString(),
         reviewedAt: null,
@@ -117,7 +156,7 @@ export const createApplication = onCall(async (request) => {
 
       return {
         success: true,
-        applicationId: existingDoc.id,
+        applicationId: primaryDoc.id,
         message: "Application submitted.",
       };
     }

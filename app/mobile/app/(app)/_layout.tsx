@@ -1,16 +1,18 @@
-import { useEffect, useState } from "react";
-import { ActivityIndicator, Alert, StyleSheet, View } from "react-native";
+import { Fragment, useEffect, useState } from "react";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { Stack, usePathname, useRouter } from "expo-router";
 import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "../../lib/firebase";
 import { getUserRole } from "../../lib/profile";
 import { isChatUnreadForUser, subscribeMyChats } from "../../lib/chat";
+import { AppConfirmModal } from "../../components/AppConfirmModal";
 
 export default function AppLayout() {
   const router = useRouter();
   const pathname = usePathname();
   const [checking, setChecking] = useState(true);
   const [uid, setUid] = useState<string>("");
+  const [chatPrompt, setChatPrompt] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -83,10 +85,7 @@ export default function AppLayout() {
       const chat = chatById.get(firstId)?.data ?? null;
       const preview = typeof chat?.lastMessageText === "string" ? chat.lastMessageText : "New message";
 
-      Alert.alert("New message", preview, [
-        { text: "Dismiss", style: "cancel" },
-        { text: "Open", onPress: () => router.push("/(app)/messages") },
-      ]);
+      setChatPrompt(preview);
     });
   }, [pathname, router, uid]);
 
@@ -99,6 +98,7 @@ export default function AppLayout() {
   }
 
   return (
+    <Fragment>
     <Stack screenOptions={{ headerShown: false }}>
       <Stack.Screen
         name="home"
@@ -110,6 +110,20 @@ export default function AppLayout() {
       <Stack.Screen name="messages/[chatId]" />
       <Stack.Screen name="messages/new" />
     </Stack>
+
+    <AppConfirmModal
+      visible={chatPrompt !== null}
+      title="New message"
+      message={chatPrompt ?? ""}
+      cancelLabel="Dismiss"
+      confirmLabel="Open"
+      onCancel={() => setChatPrompt(null)}
+      onConfirm={() => {
+        setChatPrompt(null);
+        router.push("/(app)/messages");
+      }}
+    />
+    </Fragment>
   );
 }
 

@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Modal,
   Pressable,
@@ -22,6 +21,7 @@ import type {
   BusinessRating,
   UserProfile,
 } from "@shiftmarketplace/shared";
+import { applicationStatusByShiftIdFromApplications } from "@shiftmarketplace/shared";
 import {
   createApplication,
   getMyApplications,
@@ -34,6 +34,12 @@ import { getUserProfile } from "../../../lib/profile";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { useUnreadShifts } from "../../../lib/useUnreadShifts";
+import { AppConfirmModal } from "../../../components/AppConfirmModal";
+import {
+  AppTextNoticeModal,
+  type TextNoticeTone,
+} from "../../../components/AppTextNoticeModal";
+import { ApplicationSubmittedModal } from "../../../components/ApplicationSubmittedModal";
 import { WithdrawApplicationDialog } from "../../../components/WithdrawApplicationDialog";
 import { WithdrawSuccessDialog } from "../../../components/WithdrawSuccessDialog";
 
@@ -53,7 +59,7 @@ const statusLabel: Record<string, string> = {
   cancelled: "Cancelled",
   expired: "Expired",
   cancelled_no_show: "Worker no-show",
-  cancelled_by_worker_excused: "Excused (no pay)",
+  cancelled_by_worker_excused: "Excused",
 };
 
 const isUnknownBusinessName = (value?: string) => {
@@ -161,6 +167,16 @@ export default function ShiftsScreen() {
   } | null>(null);
   const [withdrawSuccess, setWithdrawSuccess] = useState<{
     title: string;
+  } | null>(null);
+  const [applySubmittedOpen, setApplySubmittedOpen] = useState(false);
+  const [textNotice, setTextNotice] = useState<{
+    title: string;
+    message: string;
+    tone: TextNoticeTone;
+  } | null>(null);
+  const [businessShiftSheet, setBusinessShiftSheet] = useState<{
+    shift: Shift;
+    body: string;
   } | null>(null);
   /** Per-shift application status so worker sees Rejected vs Applied vs none */
   const [applicationStatusByShiftId, setApplicationStatusByShiftId] = useState<
@@ -293,14 +309,16 @@ export default function ShiftsScreen() {
             getMyApplications(),
           ]);
           setShifts(openShifts);
-          const statusByShift: Record<string, ShiftApplicationStatus> = {};
-          for (const a of myApps) {
-            statusByShift[a.shiftId] = a.status;
-          }
-          setApplicationStatusByShiftId(statusByShift);
+          setApplicationStatusByShiftId(
+            applicationStatusByShiftIdFromApplications(myApps),
+          );
         }
       } catch {
-        Alert.alert("Error", "Unable to load shifts right now.");
+        setTextNotice({
+          title: "Error",
+          message: "Unable to load shifts right now.",
+          tone: "error",
+        });
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -668,20 +686,21 @@ export default function ShiftsScreen() {
     setApplyingShiftId(shiftId);
     try {
       await createApplication({ shiftId });
-      Alert.alert(
-        "Applied",
-        "Your application has been submitted. The business will review it.",
-      );
       setApplicationStatusByShiftId((prev) => ({
         ...prev,
         [shiftId]: "pending",
       }));
+      setApplySubmittedOpen(true);
     } catch (error: unknown) {
       const message =
         error && typeof error === "object" && "message" in error
           ? String((error as { message: string }).message)
           : "Unable to apply for this shift.";
-      Alert.alert("Error", message);
+      setTextNotice({
+        title: "Error",
+        message,
+        tone: "error",
+      });
     } finally {
       setApplyingShiftId(null);
     }
@@ -704,7 +723,11 @@ export default function ShiftsScreen() {
         error && typeof error === "object" && "message" in error
           ? String((error as { message: string }).message)
           : "Something went wrong. Please try again.";
-      Alert.alert("Could not withdraw", message);
+      setTextNotice({
+        title: "Could not withdraw",
+        message,
+        tone: "error",
+      });
     } finally {
       setWithdrawingShiftId(null);
     }
@@ -714,31 +737,14 @@ export default function ShiftsScreen() {
     const businessName = resolveBusinessName(shift);
     const acceptedBy = await getWorkerNameForDetails(shift);
 
-    Alert.alert(
-      shift.title,
-      `Business: ${businessName}\nStatus: ${
+    setBusinessShiftSheet({
+      shift,
+      body: `Business: ${businessName}\nStatus: ${
         statusLabel[shift.status] ?? shift.status
       }\nLocation: ${shift.location}\nStart: ${formatTime(
         shift.startTime,
       )}\nEnd: ${formatTime(shift.endTime)}\nAccepted by: ${acceptedBy}`,
-      shift.assignedWorkerId
-        ? [
-            { text: "Close", style: "cancel" },
-            {
-              text: "Message worker",
-              onPress: () =>
-                router.push({
-                  pathname: "/(app)/messages/new",
-                  params: {
-                    otherUid: shift.assignedWorkerId as string,
-                    shiftId: shift.id,
-                    shiftTitle: shift.title,
-                  },
-                }),
-            },
-          ]
-        : [{ text: "Close", style: "cancel" }],
-    );
+    });
   };
 
   const renderShift = ({ item }: { item: Shift }) => {
@@ -826,6 +832,7 @@ export default function ShiftsScreen() {
             const blocksApply =
               appStatus === "pending" ||
               appStatus === "accepted" ||
+              appStatus === "rejected" ||
               appStatus === "cancelled_by_worker" ||
               appStatus === "cancelled_by_worker_excused";
             const isPending = appStatus === "pending";
@@ -1537,6 +1544,57 @@ export default function ShiftsScreen() {
         visible={withdrawSuccess != null}
         shiftTitle={withdrawSuccess?.title}
         onDismiss={() => setWithdrawSuccess(null)}
+      />
+
+      <ApplicationSubmittedModal
+        visible={applySubmittedOpen}
+        onDismiss={() => setApplySubmittedOpen(false)}
+      />
+
+      <AppTextNoticeModal
+        visible={textNotice !== null}
+        title={textNotice?.title ?? ""}
+        message={textNotice?.message ?? ""}
+        tone={textNotice?.tone ?? "error"}
+        onDismiss={() => setTextNotice(null)}
+      />
+
+      <AppConfirmModal
+        visible={
+          businessShiftSheet !== null &&
+          Boolean(businessShiftSheet.shift.assignedWorkerId)
+        }
+        title={businessShiftSheet?.shift.title ?? ""}
+        message={businessShiftSheet?.body ?? ""}
+        cancelLabel="Close"
+        confirmLabel="Message worker"
+        onCancel={() => setBusinessShiftSheet(null)}
+        onConfirm={() => {
+          const s = businessShiftSheet;
+          setBusinessShiftSheet(null);
+          const uid = s?.shift.assignedWorkerId;
+          if (uid) {
+            router.push({
+              pathname: "/(app)/messages/new",
+              params: {
+                otherUid: uid,
+                shiftId: s.shift.id,
+                shiftTitle: s.shift.title,
+              },
+            });
+          }
+        }}
+      />
+
+      <AppTextNoticeModal
+        visible={
+          businessShiftSheet !== null &&
+          !businessShiftSheet.shift.assignedWorkerId
+        }
+        title={businessShiftSheet?.shift.title ?? ""}
+        message={businessShiftSheet?.body ?? ""}
+        tone="info"
+        onDismiss={() => setBusinessShiftSheet(null)}
       />
     </SafeAreaView>
   );

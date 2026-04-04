@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Modal,
   Pressable,
   RefreshControl,
@@ -24,6 +23,7 @@ import { auth } from "../../../lib/firebase";
 import { getUserProfile } from "../../../lib/profile";
 import { getBusinessRatingsForBusiness, getWorkerRatingsForWorker } from "../../../api/ratings";
 import { getShiftsByIds } from "../../../api/shifts";
+import { AppTextNoticeModal } from "../../../components/AppTextNoticeModal";
 
 const BLUE = "#1D4ED8";
 
@@ -87,6 +87,7 @@ export default function ReceivedReviewsScreen() {
     "newest",
   );
   const [filterOpen, setFilterOpen] = useState(false);
+  const [loadErrorOpen, setLoadErrorOpen] = useState(false);
 
   const isWorker = profile?.role === "worker";
   const isBusiness = profile?.role === "business";
@@ -163,7 +164,7 @@ export default function ReceivedReviewsScreen() {
         for (const it of items) if (it.profile) map[it.id] = it.profile;
         setCounterpartyById(map);
       } catch {
-        Alert.alert("Error", "Unable to load your received reviews.");
+        setLoadErrorOpen(true);
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -583,6 +584,14 @@ export default function ReceivedReviewsScreen() {
 
         <View style={{ height: 20 }} />
       </ScrollView>
+
+      <AppTextNoticeModal
+        visible={loadErrorOpen}
+        title="Error"
+        message="Unable to load your received reviews."
+        tone="error"
+        onDismiss={() => setLoadErrorOpen(false)}
+      />
     </SafeAreaView>
   );
 }

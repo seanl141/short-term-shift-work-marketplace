@@ -1,12 +1,21 @@
 import React, { useMemo, useState } from "react";
-import { View, Text, Pressable, Alert } from "react-native";
+import { View, Text, Pressable } from "react-native";
 import { httpsCallable } from "firebase/functions";
 import { useStripe } from "@stripe/stripe-react-native";
 import { functions, auth } from "../lib/firebase";
+import {
+  AppTextNoticeModal,
+  type TextNoticeTone,
+} from "../components/AppTextNoticeModal";
 
 export default function PaymentTestScreen() {
   const { initPaymentSheet, presentPaymentSheet } = useStripe();
   const [loading, setLoading] = useState(false);
+  const [notice, setNotice] = useState<{
+    title: string;
+    message: string;
+    tone: TextNoticeTone;
+  } | null>(null);
   const [paymentStatus, setPaymentStatus] = useState<"unpaid" | "paid">("unpaid");
 
   const shift = useMemo(
@@ -68,7 +77,11 @@ export default function PaymentTestScreen() {
       const clientSecret = res.data.clientSecret as string;
 
       if (!clientSecret) {
-        Alert.alert("Error", "No clientSecret returned");
+        setNotice({
+          title: "Error",
+          message: "No clientSecret returned",
+          tone: "error",
+        });
         return;
       }
 
@@ -78,22 +91,38 @@ export default function PaymentTestScreen() {
         merchantDisplayName: "Shift Marketplace",
       });
       if (init.error) {
-        Alert.alert("Init failed", init.error.message);
+        setNotice({
+          title: "Init failed",
+          message: init.error.message,
+          tone: "error",
+        });
         return;
       }
 
       // 3) Present PaymentSheet
       const present = await presentPaymentSheet();
       if (present.error) {
-        Alert.alert("Payment not completed", present.error.message);
+        setNotice({
+          title: "Payment not completed",
+          message: present.error.message,
+          tone: "error",
+        });
         return;
       }
 
       setPaymentStatus("paid");
-      Alert.alert("Payment successful", "Employer has paid for the shift.");
+      setNotice({
+        title: "Payment successful",
+        message: "Employer has paid for the shift.",
+        tone: "success",
+      });
     } catch (e: any) {
       console.error("PAYMENT ERROR:", e);
-      Alert.alert("Error", e?.message ?? "Unknown error");
+      setNotice({
+        title: "Error",
+        message: e?.message ?? "Unknown error",
+        tone: "error",
+      });
     } finally {
       setLoading(false);
     }
@@ -141,6 +170,14 @@ export default function PaymentTestScreen() {
           Use test card 4242 4242 4242 4242 in Stripe PaymentSheet.
         </Text>
       </View>
+
+      <AppTextNoticeModal
+        visible={notice !== null}
+        title={notice?.title ?? ""}
+        message={notice?.message ?? ""}
+        tone={notice?.tone ?? "error"}
+        onDismiss={() => setNotice(null)}
+      />
     </View>
   );
 }

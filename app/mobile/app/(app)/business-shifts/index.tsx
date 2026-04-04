@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Modal,
   Pressable,
@@ -48,6 +47,17 @@ import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { chatIdForShift } from "../../../lib/chat";
 import { useChatUnread } from "../../../lib/useChatUnread";
+import {
+  AppNoticeModal,
+  appNoticeModalStyles,
+} from "../../../components/AppNoticeModal";
+import { AppConfirmModal } from "../../../components/AppConfirmModal";
+import {
+  AppTextNoticeModal,
+  type TextNoticeTone,
+} from "../../../components/AppTextNoticeModal";
+import { ApplicationOutcomeModal } from "../../../components/ApplicationOutcomeModal";
+import { RatingSubmittedModal } from "../../../components/RatingSubmittedModal";
 
 const BLUE = "#1D4ED8";
 /** Warning palette for cancel-shift confirmation (matches open-shift cancel button). */
@@ -112,6 +122,20 @@ function canReportWorkerNoShow(shift: Shift): boolean {
   const endMs = new Date(shift.endTime).getTime();
   if (Number.isNaN(endMs)) return false;
   return Date.now() > endMs;
+}
+
+/** When the API only echoes the title, show clearer copy instead of redundant text. */
+function shiftCancelledNoticeBody(
+  apiMessage: string | undefined,
+  kind: "posted" | "accepted",
+): string {
+  const raw = apiMessage?.trim() ?? "";
+  if (raw && !/^shift cancelled\.?$/i.test(raw)) {
+    return raw;
+  }
+  return kind === "posted"
+    ? "This shift is no longer visible to workers. Pending applications were closed."
+    : "The assigned worker was notified. Any card authorization was released when possible.";
 }
 
 function getCallableErrorMessage(err: unknown, fallback: string): string {
@@ -208,6 +232,12 @@ export default function BusinessShiftsScreen() {
   const [completingShiftId, setCompletingShiftId] = useState<string | null>(
     null,
   );
+  const [shiftCompleteNotice, setShiftCompleteNotice] = useState<string | null>(
+    null,
+  );
+  const [shiftCancelledNotice, setShiftCancelledNotice] = useState<string | null>(
+    null,
+  );
   const [noShowModalShift, setNoShowModalShift] = useState<Shift | null>(null);
   const [noShowNote, setNoShowNote] = useState("");
   const [reportingNoShowId, setReportingNoShowId] = useState<string | null>(
@@ -227,6 +257,19 @@ export default function BusinessShiftsScreen() {
   const [ratingStars, setRatingStars] = useState(5);
   const [ratingComment, setRatingComment] = useState("");
   const [submittingRating, setSubmittingRating] = useState(false);
+  const [ratingThanksOpen, setRatingThanksOpen] = useState(false);
+  const [applicationOutcome, setApplicationOutcome] = useState<{
+    variant: "accepted" | "rejected";
+    message: string;
+  } | null>(null);
+  const [textNotice, setTextNotice] = useState<{
+    title: string;
+    message: string;
+    tone: TextNoticeTone;
+    scrollable?: boolean;
+  } | null>(null);
+  const [businessCancelAcceptedPending, setBusinessCancelAcceptedPending] =
+    useState<Shift | null>(null);
   const [activeFilter, setActiveFilter] = useState<FilterTab>("all");
   const [emergencyRequests, setEmergencyRequests] = useState<
     EmergencyExceptionRequestRow[]
@@ -333,10 +376,12 @@ export default function BusinessShiftsScreen() {
           "  firebase deploy --only functions:getShifts",
           "• Project: confirm app/.env uses the same Firebase project you deployed to.",
         ].join("\n");
-        Alert.alert(
-          "Your shifts could not load",
-          detail.trim() ? `${detail}\n\n${hint}` : hint,
-        );
+        setTextNotice({
+          title: "Your shifts could not load",
+          message: detail.trim() ? `${detail}\n\n${hint}` : hint,
+          tone: "error",
+          scrollable: true,
+        });
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -557,20 +602,23 @@ export default function BusinessShiftsScreen() {
           });
 
           if (init.error) {
-            Alert.alert(
-              "Payment setup failed",
-              init.error.message ?? "Please try again.",
-            );
+            setTextNotice({
+              title: "Payment setup failed",
+              message: init.error.message ?? "Please try again.",
+              tone: "error",
+            });
             return;
           }
 
           const present = await presentPaymentSheet();
           if (present.error) {
-            Alert.alert(
-              "Payment not completed",
-              present.error.message ??
+            setTextNotice({
+              title: "Payment not completed",
+              message:
+                present.error.message ??
                 "Payment was cancelled or failed. You can accept again later or reject this application.",
-            );
+              tone: "error",
+            });
             await load(false);
             return;
           }
@@ -582,22 +630,27 @@ export default function BusinessShiftsScreen() {
             });
           }
 
-          Alert.alert(
-            "Accepted",
-            `Worker accepted. €${(data.amountCents / 100).toFixed(
+          setApplicationOutcome({
+            variant: "accepted",
+            message: `Worker accepted. €${(data.amountCents / 100).toFixed(
               2,
             )} will be captured when you mark the shift as completed.`,
-          );
+          });
         } else {
-          Alert.alert(
-            "Accepted",
-            "You have accepted this worker for the shift.",
-          );
+          setApplicationOutcome({
+            variant: "accepted",
+            message:
+              "You have accepted this worker for the shift.",
+          });
         }
 
         await load(false);
       } catch (err: unknown) {
-        Alert.alert("Error", getCallableErrorMessage(err, "Failed to accept."));
+        setTextNotice({
+          title: "Error",
+          message: getCallableErrorMessage(err, "Failed to accept."),
+          tone: "error",
+        });
       } finally {
         setActionApplicationId(null);
       }
@@ -610,10 +663,18 @@ export default function BusinessShiftsScreen() {
       setActionApplicationId(applicationId);
       try {
         await rejectApplication({ applicationId });
-        Alert.alert("Rejected", "Application rejected.");
+        setApplicationOutcome({
+          variant: "rejected",
+          message:
+            "This application is closed. The worker is no longer in the running for this shift.",
+        });
         await load(false);
       } catch (err: unknown) {
-        Alert.alert("Error", getCallableErrorMessage(err, "Failed to reject."));
+        setTextNotice({
+          title: "Error",
+          message: getCallableErrorMessage(err, "Failed to reject."),
+          tone: "error",
+        });
       } finally {
         setActionApplicationId(null);
       }
@@ -629,14 +690,18 @@ export default function BusinessShiftsScreen() {
         const message =
           result?.message ??
           "Payment has been captured and the worker payout has been recorded.";
-        Alert.alert("Shift completed", message);
+        setShiftCompleteNotice(message);
         await load(false);
       } catch (err: unknown) {
         const msg = getCallableErrorMessage(
           err,
           "Shift completed but payout is processing (may take a short while).",
         );
-        Alert.alert("Error", msg);
+        setTextNotice({
+          title: "Error",
+          message: msg,
+          tone: "error",
+        });
       } finally {
         setCompletingShiftId(null);
       }
@@ -662,61 +727,51 @@ export default function BusinessShiftsScreen() {
         shiftId: noShowModalShift.id,
         note: noShowNote.trim() || undefined,
       });
-      Alert.alert(
-        "No-show recorded",
-        result?.message ??
+      setTextNotice({
+        title: "No-show recorded",
+        message:
+          result?.message ??
           "The payment hold has been released when applicable.",
-      );
+        tone: "success",
+      });
       closeNoShowModal();
       await load(false);
     } catch (err: unknown) {
-      Alert.alert(
-        "Error",
-        getCallableErrorMessage(err, "Could not submit no-show report."),
-      );
+      setTextNotice({
+        title: "Error",
+        message: getCallableErrorMessage(
+          err,
+          "Could not submit no-show report.",
+        ),
+        tone: "error",
+      });
     } finally {
       setReportingNoShowId(null);
     }
   }, [noShowModalShift, noShowNote, closeNoShowModal, load]);
 
-  const confirmBusinessCancelShift = useCallback(
-    (shift: Shift) => {
-      Alert.alert(
-        "Cancel this shift?",
-        "The assigned worker will see this shift as cancelled. Any card authorization will be released. You can only do this more than 2 hours before the scheduled start.",
-        [
-          { text: "Not now", style: "cancel" },
-          {
-            text: "Cancel shift",
-            style: "destructive",
-            onPress: () => {
-              void (async () => {
-                setCancellingShiftId(shift.id);
-                try {
-                  const result = await businessCancelAcceptedShift({
-                    shiftId: shift.id,
-                  });
-                  Alert.alert(
-                    "Shift cancelled",
-                    result?.message ?? "The shift has been cancelled.",
-                  );
-                  await load(false);
-                } catch (err: unknown) {
-                  Alert.alert(
-                    "Error",
-                    getCallableErrorMessage(
-                      err,
-                      "Could not cancel this shift.",
-                    ),
-                  );
-                } finally {
-                  setCancellingShiftId(null);
-                }
-              })();
-            },
-          },
-        ],
-      );
+  const confirmBusinessCancelShift = useCallback((shift: Shift) => {
+    setBusinessCancelAcceptedPending(shift);
+  }, []);
+
+  const runBusinessCancelAccepted = useCallback(
+    async (shift: Shift) => {
+      setCancellingShiftId(shift.id);
+      try {
+        const result = await businessCancelAcceptedShift({ shiftId: shift.id });
+        setShiftCancelledNotice(
+          shiftCancelledNoticeBody(result?.message, "accepted"),
+        );
+        await load(false);
+      } catch (err: unknown) {
+        setTextNotice({
+          title: "Error",
+          message: getCallableErrorMessage(err, "Could not cancel this shift."),
+          tone: "error",
+        });
+      } finally {
+        setCancellingShiftId(null);
+      }
     },
     [load],
   );
@@ -739,16 +794,16 @@ export default function BusinessShiftsScreen() {
     setCancellingShiftId(shift.id);
     try {
       const result = await cancelPostedShift({ shiftId: shift.id });
-      Alert.alert(
-        "Shift cancelled",
-        result?.message ?? "This shift has been cancelled.",
+      setShiftCancelledNotice(
+        shiftCancelledNoticeBody(result?.message, "posted"),
       );
       await load(false);
     } catch (err: unknown) {
-      Alert.alert(
-        "Error",
-        getCallableErrorMessage(err, "Could not cancel this shift."),
-      );
+      setTextNotice({
+        title: "Error",
+        message: getCallableErrorMessage(err, "Could not cancel this shift."),
+        tone: "error",
+      });
     } finally {
       setCancellingShiftId(null);
     }
@@ -831,12 +886,15 @@ export default function BusinessShiftsScreen() {
         rating: ratingStars,
         comment: ratingComment.trim() || undefined,
       });
-      Alert.alert("Thanks", "Your rating has been submitted.");
       closeRateModal();
+      setRatingThanksOpen(true);
       await load(false);
     } catch (err: unknown) {
-      const msg = getCallableErrorMessage(err, "Failed to submit rating.");
-      Alert.alert("Error", msg);
+      setTextNotice({
+        title: "Error",
+        message: getCallableErrorMessage(err, "Failed to submit rating."),
+        tone: "error",
+      });
     } finally {
       setSubmittingRating(false);
     }
@@ -2705,6 +2763,78 @@ export default function BusinessShiftsScreen() {
           </Pressable>
         </Pressable>
       </Modal>
+
+      <AppNoticeModal
+        visible={shiftCompleteNotice !== null}
+        onDismiss={() => setShiftCompleteNotice(null)}
+      >
+        <View style={appNoticeModalStyles.iconWrapSuccess}>
+          <Ionicons name="checkmark-circle" size={32} color="#16A34A" />
+        </View>
+        <Text style={appNoticeModalStyles.title}>Shift completed</Text>
+        <Text
+          style={[
+            appNoticeModalStyles.body,
+            appNoticeModalStyles.bodySpacingBeforeBtn,
+          ]}
+        >
+          {shiftCompleteNotice ?? ""}
+        </Text>
+      </AppNoticeModal>
+
+      <AppNoticeModal
+        visible={shiftCancelledNotice !== null}
+        onDismiss={() => setShiftCancelledNotice(null)}
+      >
+        <View style={appNoticeModalStyles.iconWrapMuted}>
+          <Ionicons name="checkmark-done-outline" size={30} color="#475569" />
+        </View>
+        <Text style={appNoticeModalStyles.title}>Shift cancelled</Text>
+        <Text
+          style={[
+            appNoticeModalStyles.body,
+            appNoticeModalStyles.bodySpacingBeforeBtn,
+          ]}
+        >
+          {shiftCancelledNotice ?? ""}
+        </Text>
+      </AppNoticeModal>
+
+      <RatingSubmittedModal
+        visible={ratingThanksOpen}
+        onDismiss={() => setRatingThanksOpen(false)}
+      />
+
+      <ApplicationOutcomeModal
+        visible={applicationOutcome !== null}
+        variant={applicationOutcome?.variant ?? "accepted"}
+        message={applicationOutcome?.message ?? ""}
+        onDismiss={() => setApplicationOutcome(null)}
+      />
+
+      <AppTextNoticeModal
+        visible={textNotice !== null}
+        title={textNotice?.title ?? ""}
+        message={textNotice?.message ?? ""}
+        tone={textNotice?.tone ?? "error"}
+        scrollable={textNotice?.scrollable}
+        onDismiss={() => setTextNotice(null)}
+      />
+
+      <AppConfirmModal
+        visible={businessCancelAcceptedPending !== null}
+        title="Cancel this shift?"
+        message="The assigned worker will see this shift as cancelled. Any card authorization will be released. You can only do this more than 2 hours before the scheduled start."
+        cancelLabel="Not now"
+        confirmLabel="Cancel shift"
+        confirmDestructive
+        onCancel={() => setBusinessCancelAcceptedPending(null)}
+        onConfirm={() => {
+          const s = businessCancelAcceptedPending;
+          setBusinessCancelAcceptedPending(null);
+          if (s) void runBusinessCancelAccepted(s);
+        }}
+      />
     </SafeAreaView>
   );
 }
