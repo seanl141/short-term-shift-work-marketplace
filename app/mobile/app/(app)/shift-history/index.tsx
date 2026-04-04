@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Modal,
   Pressable,
   RefreshControl,
@@ -21,6 +20,11 @@ import {
   rateBusinessForShift,
   getBusinessRatingsForShifts,
 } from "../../../api/ratings";
+import {
+  AppTextNoticeModal,
+  type TextNoticeTone,
+} from "../../../components/AppTextNoticeModal";
+import { RatingSubmittedModal } from "../../../components/RatingSubmittedModal";
 import { chatIdForShift } from "../../../lib/chat";
 import { auth } from "../../../lib/firebase";
 import { useChatUnread } from "../../../lib/useChatUnread";
@@ -100,6 +104,12 @@ export default function ShiftHistoryScreen() {
   const [ratingStars, setRatingStars] = useState(5);
   const [ratingComment, setRatingComment] = useState("");
   const [submittingRating, setSubmittingRating] = useState(false);
+  const [ratingThanksOpen, setRatingThanksOpen] = useState(false);
+  const [textNotice, setTextNotice] = useState<{
+    title: string;
+    message: string;
+    tone: TextNoticeTone;
+  } | null>(null);
   const [noShowInstructionShift, setNoShowInstructionShift] =
     useState<Shift | null>(null);
   const [historyFilter, setHistoryFilter] = useState<HistoryFilterTab>("all");
@@ -131,7 +141,11 @@ export default function ShiftHistoryScreen() {
         setRatingsByShiftId({});
       }
     } catch {
-      Alert.alert("Error", "Unable to load your shift history.");
+      setTextNotice({
+        title: "Error",
+        message: "Unable to load your shift history.",
+        tone: "error",
+      });
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -160,10 +174,12 @@ export default function ShiftHistoryScreen() {
     (shift: Shift) => {
       const otherUid = shift.businessId?.trim() ?? "";
       if (!otherUid) {
-        Alert.alert(
-          "Unavailable",
-          "We couldn’t find the business contact for this shift.",
-        );
+        setTextNotice({
+          title: "Unavailable",
+          message:
+            "We couldn’t find the business contact for this shift.",
+          tone: "info",
+        });
         return;
       }
       router.push({
@@ -192,12 +208,16 @@ export default function ShiftHistoryScreen() {
         rating: ratingStars,
         comment: ratingComment.trim() || undefined,
       });
-      Alert.alert("Thanks", "Your rating has been submitted.");
       closeRateModal();
+      setRatingThanksOpen(true);
       await load(false);
     } catch (err: unknown) {
       const msg = getCallableErrorMessage(err, "Failed to submit rating.");
-      Alert.alert("Error", msg);
+      setTextNotice({
+        title: "Error",
+        message: msg,
+        tone: "error",
+      });
     } finally {
       setSubmittingRating(false);
     }
@@ -240,17 +260,6 @@ export default function ShiftHistoryScreen() {
       return shifts.filter((s) => s.status === "cancelled_by_worker_excused");
     return shifts.filter((s) => s.status === "cancelled_no_show");
   }, [shifts, historyFilter]);
-
-  const totalEarnings = useMemo(() => {
-    return completedShifts.reduce((sum, s) => {
-      if (!s.hourlyRate || !s.startTime || !s.endTime) return sum;
-      const start = new Date(s.startTime).getTime();
-      const end = new Date(s.endTime).getTime();
-      if (Number.isNaN(start) || Number.isNaN(end)) return sum;
-      const hours = (end - start) / (1000 * 60 * 60);
-      return sum + hours * s.hourlyRate;
-    }, 0);
-  }, [completedShifts]);
 
   /* ── Loading state ── */
   if (loading) {
@@ -305,10 +314,6 @@ export default function ShiftHistoryScreen() {
           <View style={styles.kpiCard}>
             <Text style={styles.kpiLabel}>No-show</Text>
             <Text style={styles.kpiValue}>{noShowShifts.length}</Text>
-          </View>
-          <View style={styles.kpiCard}>
-            <Text style={styles.kpiLabel}>Est. earnings</Text>
-            <Text style={styles.kpiValue}>€{totalEarnings.toFixed(0)}</Text>
           </View>
         </View>
 
@@ -781,6 +786,19 @@ export default function ShiftHistoryScreen() {
           </Pressable>
         </Pressable>
       </Modal>
+
+      <RatingSubmittedModal
+        visible={ratingThanksOpen}
+        onDismiss={() => setRatingThanksOpen(false)}
+      />
+
+      <AppTextNoticeModal
+        visible={textNotice !== null}
+        title={textNotice?.title ?? ""}
+        message={textNotice?.message ?? ""}
+        tone={textNotice?.tone ?? "error"}
+        onDismiss={() => setTextNotice(null)}
+      />
     </SafeAreaView>
   );
 }

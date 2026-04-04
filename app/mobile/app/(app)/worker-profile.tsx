@@ -1,7 +1,6 @@
 import { useCallback, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
   Modal,
   Platform,
@@ -20,6 +19,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { auth } from "../../lib/firebase";
 import { getUserProfile, updateWorkerProfile } from "../../lib/profile";
 import { getMyNoShowCount30d } from "../../api/shifts";
+import { AppTextNoticeModal } from "../../components/AppTextNoticeModal";
 
 const BLUE = "#1D4ED8";
 
@@ -65,6 +65,7 @@ export default function WorkerProfileScreen() {
   const [skills, setSkills] = useState("");
   const [noShowCount30d, setNoShowCount30d] = useState(0);
   const [noShowHelpVisible, setNoShowHelpVisible] = useState(false);
+  const [saveSuccessOpen, setSaveSuccessOpen] = useState(false);
 
   const loadProfile = useCallback(async () => {
     if (!uid) {
@@ -147,7 +148,7 @@ export default function WorkerProfileScreen() {
           : prev,
       );
 
-      Alert.alert("Profile updated", "Your worker profile has been saved.");
+      setSaveSuccessOpen(true);
     } catch (saveError) {
       setError(errorMessageFor(saveError));
     } finally {
@@ -368,6 +369,14 @@ export default function WorkerProfileScreen() {
           </Pressable>
         </Pressable>
       </Modal>
+
+      <AppTextNoticeModal
+        visible={saveSuccessOpen}
+        title="Profile updated"
+        message="Your worker profile has been saved."
+        tone="success"
+        onDismiss={() => setSaveSuccessOpen(false)}
+      />
     </SafeAreaView>
   );
 }

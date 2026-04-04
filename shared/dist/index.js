@@ -18,4 +18,5 @@ __exportStar(require("./types/user"), exports);
 __exportStar(require("./types/shift"), exports);
 __exportStar(require("./types/rating"), exports);
 __exportStar(require("./shiftStartWindow"), exports);
+__exportStar(require("./shiftApplicationStatusResolve"), exports);
 //# sourceMappingURL=index.js.map

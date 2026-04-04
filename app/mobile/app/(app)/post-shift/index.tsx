@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Modal,
   Platform,
   Pressable,
@@ -28,8 +27,14 @@ import {
   getShiftsByIds,
   updatePostedShift,
 } from "../../../api/shifts";
+import { AppTextNoticeModal } from "../../../components/AppTextNoticeModal";
+import {
+  APP_NOTICE_BLUE,
+  AppNoticeModal,
+  appNoticeModalStyles,
+} from "../../../components/AppNoticeModal";
 
-const BLUE = "#1D4ED8";
+const BLUE = APP_NOTICE_BLUE;
 
 type PickerValue = Date;
 
@@ -129,25 +134,71 @@ function StartTimeWindowErrorModal({
   onDismiss: () => void;
 }) {
   return (
-    <Modal visible={visible} animationType="fade" transparent>
-      <View style={noticeModalStyles.wrap}>
-        <Pressable style={noticeModalStyles.backdropHit} onPress={onDismiss} />
-        <View style={noticeModalStyles.sheet}>
-          <View style={noticeModalStyles.iconWrap}>
-            <Ionicons name="time-outline" size={28} color={BLUE} />
-          </View>
-          <Text style={noticeModalStyles.title}>Start time not allowed</Text>
-          <Text style={noticeModalStyles.body}>{message}</Text>
-          <Text style={noticeModalStyles.hint}>Allowed window: 1–48 hours from now.</Text>
-          <Pressable
-            style={({ pressed }) => [noticeModalStyles.btn, pressed && { opacity: 0.92 }]}
-            onPress={onDismiss}
-          >
-            <Text style={noticeModalStyles.btnText}>Got it</Text>
-          </Pressable>
-        </View>
+    <AppNoticeModal visible={visible} onDismiss={onDismiss}>
+      <View style={appNoticeModalStyles.iconWrap}>
+        <Ionicons name="time-outline" size={28} color={BLUE} />
       </View>
-    </Modal>
+      <Text style={appNoticeModalStyles.title}>Start time not allowed</Text>
+      <Text style={appNoticeModalStyles.body}>{message}</Text>
+      <Text style={appNoticeModalStyles.hint}>
+        Allowed window: 1–48 hours from now.
+      </Text>
+    </AppNoticeModal>
+  );
+}
+
+/** Required-field validation — same visual language as schedule notices. */
+function MissingFieldsModal({
+  visible,
+  onDismiss,
+}: {
+  visible: boolean;
+  onDismiss: () => void;
+}) {
+  const items = ["Job title", "Location", "Hourly rate (€)"];
+  return (
+    <AppNoticeModal visible={visible} onDismiss={onDismiss}>
+      <View style={appNoticeModalStyles.iconWrapLimit}>
+        <Ionicons name="alert-circle-outline" size={30} color="#B45309" />
+      </View>
+      <Text style={appNoticeModalStyles.title}>Required fields</Text>
+      <Text style={appNoticeModalStyles.bodyIntro}>
+        Add the following before you can post this shift:
+      </Text>
+      <View style={appNoticeModalStyles.checklist}>
+        {items.map((label) => (
+          <View key={label} style={appNoticeModalStyles.checklistRow}>
+            <View style={appNoticeModalStyles.checklistBullet} />
+            <Text style={appNoticeModalStyles.checklistText}>{label}</Text>
+          </View>
+        ))}
+      </View>
+    </AppNoticeModal>
+  );
+}
+
+function InvalidRateModal({
+  visible,
+  onDismiss,
+}: {
+  visible: boolean;
+  onDismiss: () => void;
+}) {
+  return (
+    <AppNoticeModal visible={visible} onDismiss={onDismiss}>
+      <View style={appNoticeModalStyles.iconWrapLimit}>
+        <Ionicons name="cash-outline" size={28} color="#B45309" />
+      </View>
+      <Text style={appNoticeModalStyles.title}>Invalid rate</Text>
+      <Text
+        style={[
+          appNoticeModalStyles.body,
+          appNoticeModalStyles.bodySpacingBeforeBtn,
+        ]}
+      >
+        Please enter a valid hourly rate (e.g. 14.50).
+      </Text>
+    </AppNoticeModal>
   );
 }
 
@@ -169,35 +220,27 @@ function ScheduleNoticeModal({
 }) {
   const limit = variant === "limit";
   return (
-    <Modal visible={visible} animationType="fade" transparent>
-      <View style={noticeModalStyles.wrap}>
-        <Pressable style={noticeModalStyles.backdropHit} onPress={onDismiss} />
-        <View style={noticeModalStyles.sheet}>
-          <View
-            style={limit ? noticeModalStyles.iconWrapLimit : noticeModalStyles.iconWrap}
-          >
-            <Ionicons
-              name={limit ? "hourglass-outline" : "swap-vertical-outline"}
-              size={28}
-              color={limit ? "#B45309" : BLUE}
-            />
-          </View>
-          <Text style={noticeModalStyles.title}>{title}</Text>
-          <Text
-            style={[noticeModalStyles.body, !hint && noticeModalStyles.bodySpacingBeforeBtn]}
-          >
-            {body}
-          </Text>
-          {hint ? <Text style={noticeModalStyles.hint}>{hint}</Text> : null}
-          <Pressable
-            style={({ pressed }) => [noticeModalStyles.btn, pressed && { opacity: 0.92 }]}
-            onPress={onDismiss}
-          >
-            <Text style={noticeModalStyles.btnText}>Got it</Text>
-          </Pressable>
-        </View>
+    <AppNoticeModal visible={visible} onDismiss={onDismiss}>
+      <View
+        style={limit ? appNoticeModalStyles.iconWrapLimit : appNoticeModalStyles.iconWrap}
+      >
+        <Ionicons
+          name={limit ? "hourglass-outline" : "swap-vertical-outline"}
+          size={28}
+          color={limit ? "#B45309" : BLUE}
+        />
       </View>
-    </Modal>
+      <Text style={appNoticeModalStyles.title}>{title}</Text>
+      <Text
+        style={[
+          appNoticeModalStyles.body,
+          !hint && appNoticeModalStyles.bodySpacingBeforeBtn,
+        ]}
+      >
+        {body}
+      </Text>
+      {hint ? <Text style={appNoticeModalStyles.hint}>{hint}</Text> : null}
+    </AppNoticeModal>
   );
 }
 
@@ -336,11 +379,7 @@ function DateTimeModal({
     if (timeWindow) {
       const v = validateShiftStartTimeWindow(next.toISOString());
       if (!v.ok) {
-        if (onStartTimeWindowError) {
-          onStartTimeWindowError(v.message);
-        } else {
-          Alert.alert("Invalid start time", v.message);
-        }
+        onStartTimeWindowError?.(v.message);
         return;
       }
     }
@@ -564,6 +603,19 @@ export default function PostShiftScreen() {
     hint?: string;
     variant: "limit" | "times";
   } | null>(null);
+  const [missingFieldsOpen, setMissingFieldsOpen] = useState(false);
+  const [invalidRateOpen, setInvalidRateOpen] = useState(false);
+  const [postOutcome, setPostOutcome] = useState<{
+    variant: "success" | "error";
+    title: string;
+    message: string;
+  } | null>(null);
+  const [textNotice, setTextNotice] = useState<{
+    title: string;
+    message: string;
+    tone: "error" | "info";
+    exitOnDismiss?: boolean;
+  } | null>(null);
 
   const shiftStartWindow = useMemo(
     () => getShiftStartTimeBounds(),
@@ -582,8 +634,12 @@ export default function PostShiftScreen() {
         const s = shifts[0];
         if (cancelled) return;
         if (!s || s.status !== "posted") {
-          Alert.alert("Unavailable", "This shift cannot be edited.");
-          router.back();
+          setTextNotice({
+            title: "Unavailable",
+            message: "This shift cannot be edited.",
+            tone: "info",
+            exitOnDismiss: true,
+          });
           return;
         }
         setForm({
@@ -599,8 +655,12 @@ export default function PostShiftScreen() {
         setEndTime(new Date(s.endTime));
       } catch {
         if (!cancelled) {
-          Alert.alert("Error", "Could not load this shift.");
-          router.back();
+          setTextNotice({
+            title: "Error",
+            message: "Could not load this shift.",
+            tone: "error",
+            exitOnDismiss: true,
+          });
         }
       } finally {
         if (!cancelled) setPrefillLoading(false);
@@ -613,13 +673,13 @@ export default function PostShiftScreen() {
 
   const submit = async () => {
     if (!form.title.trim() || !form.location.trim() || !form.hourlyRate.trim()) {
-      Alert.alert("Missing Fields", "Please fill in Job title, Location, and Hourly rate.");
+      setMissingFieldsOpen(true);
       return;
     }
 
     const rate = Number(form.hourlyRate);
     if (!Number.isFinite(rate) || rate <= 0) {
-      Alert.alert("Invalid rate", "Please enter a valid hourly rate (e.g. 14.50).");
+      setInvalidRateOpen(true);
       return;
     }
 
@@ -657,12 +717,19 @@ export default function PostShiftScreen() {
 
       if (isEditMode) {
         await updatePostedShift({ shiftId: editShiftId, ...payload });
-        Alert.alert("Success", "Shift updated.");
+        setPostOutcome({
+          variant: "success",
+          title: "Shift updated",
+          message: "Your changes have been saved.",
+        });
       } else {
         await createShift(payload);
-        Alert.alert("Success", "Shift posted successfully!");
+        setPostOutcome({
+          variant: "success",
+          title: "Shift posted",
+          message: "Your shift is now listed so workers can apply.",
+        });
       }
-      router.back();
     } catch (err: unknown) {
       const msg =
         err && typeof err === "object" && "message" in err
@@ -670,7 +737,11 @@ export default function PostShiftScreen() {
           : isEditMode
             ? "Failed to update shift."
             : "Failed to post shift.";
-      Alert.alert("Error", msg);
+      setPostOutcome({
+        variant: "error",
+        title: isEditMode ? "Couldn't save changes" : "Couldn't post shift",
+        message: msg,
+      });
     } finally {
       setLoading(false);
     }
@@ -679,6 +750,18 @@ export default function PostShiftScreen() {
   const goBack = () => {
     if (router.canGoBack()) router.back();
     else router.replace("/(app)/home");
+  };
+
+  const dismissPostOutcome = () => {
+    const leave = postOutcome?.variant === "success";
+    setPostOutcome(null);
+    if (leave) goBack();
+  };
+
+  const dismissTextNotice = () => {
+    const exit = textNotice?.exitOnDismiss;
+    setTextNotice(null);
+    if (exit) goBack();
   };
 
   return (
@@ -849,6 +932,7 @@ export default function PostShiftScreen() {
           visible={endOpen && (!isEditMode || !prefillLoading)}
           title="End time"
           value={endTime}
+          onStartTimeWindowError={(msg) => setStartWindowError(msg)}
           onCancel={() => setEndOpen(false)}
           onConfirm={(next) => {
             setEndOpen(false);
@@ -889,6 +973,56 @@ export default function PostShiftScreen() {
           variant={scheduleNotice?.variant ?? "times"}
           onDismiss={() => setScheduleNotice(null)}
         />
+
+        <MissingFieldsModal
+          visible={missingFieldsOpen}
+          onDismiss={() => setMissingFieldsOpen(false)}
+        />
+
+        <InvalidRateModal
+          visible={invalidRateOpen}
+          onDismiss={() => setInvalidRateOpen(false)}
+        />
+
+        <AppTextNoticeModal
+          visible={textNotice !== null}
+          title={textNotice?.title ?? ""}
+          message={textNotice?.message ?? ""}
+          tone={textNotice?.tone === "info" ? "info" : "error"}
+          onDismiss={dismissTextNotice}
+        />
+
+        <AppNoticeModal
+          visible={postOutcome !== null}
+          onDismiss={dismissPostOutcome}
+        >
+          {postOutcome ? (
+            <>
+              {postOutcome.variant === "success" ? (
+                <View style={appNoticeModalStyles.iconWrapSuccess}>
+                  <Ionicons name="checkmark-circle" size={32} color="#16A34A" />
+                </View>
+              ) : (
+                <View style={appNoticeModalStyles.iconWrapLimit}>
+                  <Ionicons
+                    name="alert-circle-outline"
+                    size={30}
+                    color="#B45309"
+                  />
+                </View>
+              )}
+              <Text style={appNoticeModalStyles.title}>{postOutcome.title}</Text>
+              <Text
+                style={[
+                  appNoticeModalStyles.body,
+                  appNoticeModalStyles.bodySpacingBeforeBtn,
+                ]}
+              >
+                {postOutcome.message}
+              </Text>
+            </>
+          ) : null}
+        </AppNoticeModal>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
@@ -1137,84 +1271,4 @@ const modalStyles = StyleSheet.create({
     backgroundColor: BLUE,
   },
   okText: { fontWeight: "900", color: "#FFFFFF" },
-});
-
-const noticeModalStyles = StyleSheet.create({
-  wrap: {
-    flex: 1,
-    justifyContent: "center",
-    padding: 24,
-  },
-  backdropHit: {
-    ...StyleSheet.absoluteFillObject,
-    backgroundColor: "rgba(15, 23, 42, 0.45)",
-  },
-  sheet: {
-    backgroundColor: "#FFFFFF",
-    borderRadius: 22,
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    paddingVertical: 24,
-    paddingHorizontal: 22,
-    shadowColor: "#000",
-    shadowOpacity: 0.12,
-    shadowRadius: 24,
-    shadowOffset: { width: 0, height: 10 },
-    elevation: 10,
-  },
-  iconWrap: {
-    width: 56,
-    height: 56,
-    borderRadius: 18,
-    backgroundColor: "rgba(29, 78, 216, 0.12)",
-    alignItems: "center",
-    justifyContent: "center",
-    alignSelf: "center",
-    marginBottom: 16,
-  },
-  iconWrapLimit: {
-    width: 56,
-    height: 56,
-    borderRadius: 18,
-    backgroundColor: "rgba(180, 83, 9, 0.12)",
-    alignItems: "center",
-    justifyContent: "center",
-    alignSelf: "center",
-    marginBottom: 16,
-    borderWidth: 1,
-    borderColor: "rgba(245, 158, 11, 0.35)",
-  },
-  title: {
-    fontSize: 20,
-    fontWeight: "900",
-    color: "#0F172A",
-    textAlign: "center",
-    marginBottom: 10,
-  },
-  body: {
-    fontSize: 15,
-    fontWeight: "600",
-    color: "#475569",
-    textAlign: "center",
-    lineHeight: 22,
-  },
-  bodySpacingBeforeBtn: {
-    marginBottom: 22,
-  },
-  hint: {
-    marginTop: 12,
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#94A3B8",
-    textAlign: "center",
-    lineHeight: 18,
-    marginBottom: 22,
-  },
-  btn: {
-    backgroundColor: BLUE,
-    borderRadius: 16,
-    paddingVertical: 14,
-    alignItems: "center",
-  },
-  btnText: { fontWeight: "900", color: "#FFFFFF", fontSize: 16 },
 });

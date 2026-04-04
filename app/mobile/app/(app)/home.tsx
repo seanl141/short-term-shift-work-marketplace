@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Modal,
   Pressable,
@@ -21,6 +20,7 @@ import type {
   ShiftApplicationStatus,
   UserProfile,
 } from "@shiftmarketplace/shared";
+import { applicationStatusByShiftIdFromApplications } from "@shiftmarketplace/shared";
 import {
   createApplication,
   getApplicationsForBusiness,
@@ -53,6 +53,11 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { useChatUnread } from "../../lib/useChatUnread";
 import { WithdrawApplicationDialog } from "../../components/WithdrawApplicationDialog";
+import {
+  AppTextNoticeModal,
+  type TextNoticeTone,
+} from "../../components/AppTextNoticeModal";
+import { ApplicationSubmittedModal } from "../../components/ApplicationSubmittedModal";
 import { WithdrawSuccessDialog } from "../../components/WithdrawSuccessDialog";
 
 const BLUE = "#1D4ED8";
@@ -119,6 +124,12 @@ export default function HomeScreen() {
   } | null>(null);
   const [homeWithdrawSuccess, setHomeWithdrawSuccess] = useState<{
     title: string;
+  } | null>(null);
+  const [applySubmittedOpen, setApplySubmittedOpen] = useState(false);
+  const [textNotice, setTextNotice] = useState<{
+    title: string;
+    message: string;
+    tone: TextNoticeTone;
   } | null>(null);
   const [cancellingAcceptedShiftId, setCancellingAcceptedShiftId] = useState<
     string | null
@@ -227,9 +238,9 @@ export default function HomeScreen() {
 
           setShifts(openShifts);
 
-          const statusByShift: Record<string, ShiftApplicationStatus> = {};
-          for (const a of myApps) statusByShift[a.shiftId] = a.status;
-          setApplicationStatusByShiftId(statusByShift);
+          setApplicationStatusByShiftId(
+            applicationStatusByShiftIdFromApplications(myApps),
+          );
 
           setPayouts(myPayouts);
           setConnectStatus(status);
@@ -394,7 +405,11 @@ export default function HomeScreen() {
         err && typeof err === "object" && "message" in err
           ? String((err as { message: string }).message)
           : "Could not open setup.";
-      Alert.alert("Error", msg);
+      setTextNotice({
+        title: "Error",
+        message: msg,
+        tone: "error",
+      });
     } finally {
       setConnectLoading(false);
     }
@@ -538,7 +553,11 @@ export default function HomeScreen() {
       });
       await loadDashboard(true);
     } catch {
-      Alert.alert("Error", "Unable to connect Google Calendar.");
+      setTextNotice({
+        title: "Error",
+        message: "Unable to connect Google Calendar.",
+        tone: "error",
+      });
     }
   }, [uid, loadDashboard]);
 
@@ -556,20 +575,21 @@ export default function HomeScreen() {
     setActionShiftId(shiftId);
     try {
       await createApplication({ shiftId });
-      Alert.alert(
-        "Applied",
-        "Your application has been submitted. The business will review it.",
-      );
       setApplicationStatusByShiftId((prev) => ({
         ...prev,
         [shiftId]: "pending",
       }));
+      setApplySubmittedOpen(true);
     } catch (err: unknown) {
       const message =
         err && typeof err === "object" && "message" in err
           ? String((err as { message: string }).message)
           : "Unable to apply for this shift right now.";
-      Alert.alert("Unable to apply", message);
+      setTextNotice({
+        title: "Unable to apply",
+        message,
+        tone: "error",
+      });
     } finally {
       setActionShiftId(null);
     }
@@ -592,7 +612,11 @@ export default function HomeScreen() {
         err && typeof err === "object" && "message" in err
           ? String((err as { message: string }).message)
           : "Something went wrong. Please try again.";
-      Alert.alert("Could not withdraw", message);
+      setTextNotice({
+        title: "Could not withdraw",
+        message,
+        tone: "error",
+      });
     } finally {
       setWithdrawingShiftId(null);
     }
@@ -763,15 +787,17 @@ export default function HomeScreen() {
   const confirmWorkerCancelAcceptedShift = useCallback(
     (shift: Shift) => {
       if (!canWorkerCancelAcceptedShift(shift)) {
-        Alert.alert(
-          "Too late to cancel",
-          "You can only cancel more than 2 hours before the scheduled start.",
-        );
+        setTextNotice({
+          title: "Too late to cancel",
+          message:
+            "You can only cancel more than 2 hours before the scheduled start.",
+          tone: "warning",
+        });
         return;
       }
       setCancelAcceptedModalShift(shift);
     },
-    [loadDashboard],
+    [],
   );
 
   const [cancelAcceptedModalShift, setCancelAcceptedModalShift] = useState<
@@ -803,7 +829,11 @@ export default function HomeScreen() {
         err && typeof err === "object" && "message" in err
           ? String((err as { message: string }).message)
           : "Could not cancel this shift.";
-      Alert.alert("Error", msg);
+      setTextNotice({
+        title: "Error",
+        message: msg,
+        tone: "error",
+      });
     } finally {
       setCancellingAcceptedShiftId(null);
     }
@@ -1500,6 +1530,7 @@ export default function HomeScreen() {
                           const blocksApply =
                             appStatus === "pending" ||
                             appStatus === "accepted" ||
+                            appStatus === "rejected" ||
                             appStatus === "cancelled_by_worker" ||
                             appStatus === "cancelled_by_worker_excused";
                           const isPending = appStatus === "pending";
@@ -2346,6 +2377,19 @@ export default function HomeScreen() {
         visible={homeWithdrawSuccess != null}
         shiftTitle={homeWithdrawSuccess?.title}
         onDismiss={() => setHomeWithdrawSuccess(null)}
+      />
+
+      <ApplicationSubmittedModal
+        visible={applySubmittedOpen}
+        onDismiss={() => setApplySubmittedOpen(false)}
+      />
+
+      <AppTextNoticeModal
+        visible={textNotice !== null}
+        title={textNotice?.title ?? ""}
+        message={textNotice?.message ?? ""}
+        tone={textNotice?.tone ?? "error"}
+        onDismiss={() => setTextNotice(null)}
       />
     </SafeAreaView>
   );

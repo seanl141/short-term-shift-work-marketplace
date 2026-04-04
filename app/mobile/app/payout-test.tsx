@@ -1,7 +1,11 @@
 import React, { useMemo, useState } from "react";
-import { View, Text, Pressable, Alert } from "react-native";
+import { View, Text, Pressable } from "react-native";
 import { httpsCallable } from "firebase/functions";
 import { auth, functions } from "../lib/firebase";
+import {
+  AppTextNoticeModal,
+  type TextNoticeTone,
+} from "../components/AppTextNoticeModal";
 
 type PayoutStatus = "none" | "pending" | "paid";
 
@@ -27,6 +31,11 @@ export default function PayoutTest() {
   const [payoutId, setPayoutId] = useState<string | null>(null);
   const [settlementMode, setSettlementMode] = useState<"mock" | "stripe" | null>(null);
   const [loading, setLoading] = useState(false);
+  const [notice, setNotice] = useState<{
+    title: string;
+    message: string;
+    tone: TextNoticeTone;
+  } | null>(null);
 
   const euro = (cents: number) => `€${(cents / 100).toFixed(2)}`;
 
@@ -44,10 +53,18 @@ export default function PayoutTest() {
 
       setPayoutId(res.data.payoutId);
       setPayoutStatus("pending");
-      Alert.alert("Shift completed", "Payout record created (Pending).");
+      setNotice({
+        title: "Shift completed",
+        message: "Payout record created (Pending).",
+        tone: "success",
+      });
     } catch (e: any) {
       console.error(e);
-      Alert.alert("Error", e?.message ?? "Unknown error");
+      setNotice({
+        title: "Error",
+        message: e?.message ?? "Unknown error",
+        tone: "error",
+      });
     } finally {
       setLoading(false);
     }
@@ -55,7 +72,14 @@ export default function PayoutTest() {
 
   const settleWorker = async () => {
     try {
-      if (!payoutId) return Alert.alert("Missing payout", "Mark shift completed first.");
+      if (!payoutId) {
+        setNotice({
+          title: "Missing payout",
+          message: "Mark shift completed first.",
+          tone: "warning",
+        });
+        return;
+      }
 
       const fn = httpsCallable(functions, "issuePayoutToWorker");
       const res: any = await fn({ payoutId });
@@ -64,10 +88,18 @@ export default function PayoutTest() {
       setSettlementMode(mode);
 
       setPayoutStatus("paid");
-      Alert.alert("Settled", `Payout marked as paid (${mode})`);
+      setNotice({
+        title: "Settled",
+        message: `Payout marked as paid (${mode})`,
+        tone: "success",
+      });
     } catch (e: any) {
       console.error(e);
-      Alert.alert("Error", e?.message ?? "Unknown error");
+      setNotice({
+        title: "Error",
+        message: e?.message ?? "Unknown error",
+        tone: "error",
+      });
     } finally {
       setLoading(false);
     }
@@ -177,6 +209,14 @@ export default function PayoutTest() {
           disabled={loading}
         />
       </View>
+
+      <AppTextNoticeModal
+        visible={notice !== null}
+        title={notice?.title ?? ""}
+        message={notice?.message ?? ""}
+        tone={notice?.tone ?? "error"}
+        onDismiss={() => setNotice(null)}
+      />
     </View>
   );
 }

@@ -1,7 +1,6 @@
-import { useCallback, useState, useRef } from "react";
+import { Fragment, useCallback, useState, useRef } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Linking,
   Pressable,
   ScrollView,
@@ -24,8 +23,14 @@ import {
 } from "../../../api/applications";
 import { auth } from "../../../lib/firebase";
 import type { BusinessRating, ShiftDetails } from "@shiftmarketplace/shared";
+import { dominantApplicationStatusForShift } from "@shiftmarketplace/shared";
 import { getBusinessRatingsForBusiness } from "../../../api/ratings";
 import { Modal } from "react-native";
+import {
+  AppTextNoticeModal,
+  type TextNoticeTone,
+} from "../../../components/AppTextNoticeModal";
+import { ApplicationSubmittedModal } from "../../../components/ApplicationSubmittedModal";
 import { WithdrawApplicationDialog } from "../../../components/WithdrawApplicationDialog";
 import { WithdrawSuccessDialog } from "../../../components/WithdrawSuccessDialog";
 
@@ -43,7 +48,7 @@ const statusLabel: Record<string, string> = {
   cancelled: "Cancelled",
   expired: "Expired",
   cancelled_no_show: "Worker no-show",
-  cancelled_by_worker_excused: "Excused (no pay)",
+  cancelled_by_worker_excused: "Excused",
 };
 
 const formatTime = (iso: string) => {
@@ -106,6 +111,12 @@ export default function ShiftDetailScreen() {
   const [withdrawing, setWithdrawing] = useState(false);
   const [withdrawDialogOpen, setWithdrawDialogOpen] = useState(false);
   const [withdrawSuccessOpen, setWithdrawSuccessOpen] = useState(false);
+  const [applySubmittedOpen, setApplySubmittedOpen] = useState(false);
+  const [textNotice, setTextNotice] = useState<{
+    title: string;
+    message: string;
+    tone: TextNoticeTone;
+  } | null>(null);
   const [applicationStatus, setApplicationStatus] = useState<string | null>(
     null,
   );
@@ -150,13 +161,14 @@ export default function ShiftDetailScreen() {
         setBusinessRatingsLoading(false);
       }
 
-      // Check if the worker already applied to this shift
-      const existing = myApps.find((a) => a.shiftId === id);
-      if (existing) {
-        setApplicationStatus(existing.status);
-      }
+      const resolved = dominantApplicationStatusForShift(myApps, id);
+      setApplicationStatus(resolved ?? null);
     } catch {
-      Alert.alert("Error", "Unable to load shift details.");
+      setTextNotice({
+        title: "Error",
+        message: "Unable to load shift details.",
+        tone: "error",
+      });
     } finally {
       setLoading(false);
     }
@@ -174,16 +186,17 @@ export default function ShiftDetailScreen() {
     try {
       await createApplication({ shiftId: id });
       setApplicationStatus("pending");
-      Alert.alert(
-        "Applied",
-        "Your application has been submitted. The business will review it.",
-      );
+      setApplySubmittedOpen(true);
     } catch (error: unknown) {
       const message =
         error && typeof error === "object" && "message" in error
           ? String((error as { message: string }).message)
           : "Unable to apply for this shift.";
-      Alert.alert("Error", message);
+      setTextNotice({
+        title: "Error",
+        message,
+        tone: "error",
+      });
     } finally {
       setApplying(false);
     }
@@ -203,37 +216,57 @@ export default function ShiftDetailScreen() {
       setWithdrawDialogOpen(false);
       setWithdrawSuccessOpen(true);
     } catch (error: unknown) {
-      Alert.alert(
-        "Could not withdraw",
-        getCallableErrorMessage(error, "Something went wrong. Please try again."),
-      );
+      setTextNotice({
+        title: "Could not withdraw",
+        message: getCallableErrorMessage(
+          error,
+          "Something went wrong. Please try again.",
+        ),
+        tone: "error",
+      });
     } finally {
       setWithdrawing(false);
     }
   }, [id]);
 
   // ── Loading state ──────────────────────────────────────────────
+  const textNoticeModal = (
+    <AppTextNoticeModal
+      visible={textNotice !== null}
+      title={textNotice?.title ?? ""}
+      message={textNotice?.message ?? ""}
+      tone={textNotice?.tone ?? "error"}
+      onDismiss={() => setTextNotice(null)}
+    />
+  );
+
   if (loading) {
     return (
-      <SafeAreaView style={styles.safe}>
-        <View style={styles.centered}>
-          <ActivityIndicator size="large" color={BLUE} />
-        </View>
-      </SafeAreaView>
+      <Fragment>
+        <SafeAreaView style={styles.safe}>
+          <View style={styles.centered}>
+            <ActivityIndicator size="large" color={BLUE} />
+          </View>
+        </SafeAreaView>
+        {textNoticeModal}
+      </Fragment>
     );
   }
 
   // ── Error / not found ──────────────────────────────────────────
   if (!details) {
     return (
-      <SafeAreaView style={styles.safe}>
-        <View style={styles.centered}>
-          <Text style={styles.errorText}>Shift not found.</Text>
-          <Pressable style={styles.backButton} onPress={goBack}>
-            <Text style={styles.backButtonText}>Go back</Text>
-          </Pressable>
-        </View>
-      </SafeAreaView>
+      <Fragment>
+        <SafeAreaView style={styles.safe}>
+          <View style={styles.centered}>
+            <Text style={styles.errorText}>Shift not found.</Text>
+            <Pressable style={styles.backButton} onPress={goBack}>
+              <Text style={styles.backButtonText}>Go back</Text>
+            </Pressable>
+          </View>
+        </SafeAreaView>
+        {textNoticeModal}
+      </Fragment>
     );
   }
 
@@ -243,6 +276,7 @@ export default function ShiftDetailScreen() {
   const blocksApply =
     applicationStatus === "pending" ||
     applicationStatus === "accepted" ||
+    applicationStatus === "rejected" ||
     applicationStatus === "cancelled_by_worker" ||
     applicationStatus === "cancelled_by_worker_excused";
   const isRejected = applicationStatus === "rejected";
@@ -692,6 +726,13 @@ export default function ShiftDetailScreen() {
         shiftTitle={details?.shift.title}
         onDismiss={() => setWithdrawSuccessOpen(false)}
       />
+
+      <ApplicationSubmittedModal
+        visible={applySubmittedOpen}
+        onDismiss={() => setApplySubmittedOpen(false)}
+      />
+
+      {textNoticeModal}
     </SafeAreaView>
   );
 }
