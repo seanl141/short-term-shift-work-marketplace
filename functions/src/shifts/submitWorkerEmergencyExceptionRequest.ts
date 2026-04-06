@@ -17,9 +17,9 @@ export const submitWorkerEmergencyExceptionRequest = onCall(async (request) => {
   const shiftId =
     typeof request.data?.shiftId === "string" ? request.data.shiftId.trim() : "";
   const requestIdRaw =
-    typeof request.data?.requestId === "string"
-      ? request.data.requestId.trim()
-      : "";
+    typeof request.data?.requestId === "string" ?
+      request.data.requestId.trim() :
+      "";
   const reasonRaw =
     typeof request.data?.reason === "string" ? request.data.reason : "";
   const reason = reasonRaw.trim();

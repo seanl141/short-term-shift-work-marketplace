@@ -13,9 +13,9 @@ export const acceptShift = onCall(async (request) => {
   const { shiftId } = request.data;
 
   const workerSnapshot = await db.collection("users").doc(workerId).get();
-  const workerProfile = workerSnapshot.exists
-    ? (workerSnapshot.data() as Partial<UserProfile>)
-    : null;
+  const workerProfile = workerSnapshot.exists ?
+    (workerSnapshot.data() as Partial<UserProfile>) :
+    null;
   const assignedWorkerName =
     workerProfile?.fullName?.trim() ||
     (typeof request.auth.token.name === "string" ? request.auth.token.name.trim() : "") ||

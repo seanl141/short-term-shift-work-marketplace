@@ -147,9 +147,9 @@ export const getShiftDetails = onCall(async (request) => {
       description: businessDescription,
       address: businessAddress,
       location:
-        businessLat !== null && businessLng !== null
-          ? { latitude: businessLat, longitude: businessLng }
-          : null,
+        businessLat !== null && businessLng !== null ?
+          { latitude: businessLat, longitude: businessLng } :
+          null,
     },
   };
 });

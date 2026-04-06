@@ -11,9 +11,9 @@ export const getBusinessRatingsForBusiness = onCall(async (request) => {
     (request.data ?? {}) as { businessId?: string; limit?: number };
 
   const targetBusinessId =
-    typeof businessId === "string" && businessId.trim().length > 0
-      ? businessId.trim()
-      : request.auth.uid;
+    typeof businessId === "string" && businessId.trim().length > 0 ?
+      businessId.trim() :
+      request.auth.uid;
 
   if (targetBusinessId !== request.auth.uid) {
     throw new HttpsError(

@@ -75,9 +75,9 @@ export const acceptApplication = onCall(async (request) => {
   let workerStripeAccountId: string | undefined;
   if (payoutsEnabled && app.workerId) {
     const workerDoc = await db.collection("users").doc(app.workerId).get();
-    workerStripeAccountId = workerDoc.exists
-      ? (workerDoc.data()?.stripeAccountId as string | undefined)
-      : undefined;
+    workerStripeAccountId = workerDoc.exists ?
+      (workerDoc.data()?.stripeAccountId as string | undefined) :
+      undefined;
   }
 
   const piParams: Stripe.PaymentIntentCreateParams = {

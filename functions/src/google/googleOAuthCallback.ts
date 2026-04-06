@@ -37,7 +37,7 @@ export const googleOAuthCallback = onRequest(async (req, res) => {
           connectedAt: new Date().toISOString(),
         },
       },
-      { merge: true }
+      { merge: true },
     );
 
     console.log("Google Calendar connected for user", uid);

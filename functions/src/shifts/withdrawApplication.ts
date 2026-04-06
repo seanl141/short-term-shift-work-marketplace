@@ -19,9 +19,9 @@ export const withdrawApplication = onCall(async (request) => {
 
   const db = getFirestore();
   const workerSnapshot = await db.collection("users").doc(workerId).get();
-  const workerProfile = workerSnapshot.exists
-    ? (workerSnapshot.data() as Partial<UserProfile>)
-    : null;
+  const workerProfile = workerSnapshot.exists ?
+    (workerSnapshot.data() as Partial<UserProfile>) :
+    null;
 
   if (workerProfile?.role !== "worker") {
     throw new HttpsError(

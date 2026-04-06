@@ -17,9 +17,9 @@ export const createShift = onCall(async (request) => {
 
   const businessId = request.auth.uid;
   const userSnapshot = await db.collection("users").doc(businessId).get();
-  const userProfile = userSnapshot.exists
-    ? (userSnapshot.data() as Partial<UserProfile>)
-    : null;
+  const userProfile = userSnapshot.exists ?
+    (userSnapshot.data() as Partial<UserProfile>) :
+    null;
 
   if (userProfile?.role && userProfile.role !== "business") {
     throw new HttpsError(

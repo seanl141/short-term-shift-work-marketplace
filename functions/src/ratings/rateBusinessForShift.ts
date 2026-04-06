@@ -30,9 +30,9 @@ export const rateBusinessForShift = onCall(async (request) => {
   }
 
   const comment =
-    input.comment != null && input.comment !== ""
-      ? String(input.comment).trim().slice(0, 500)
-      : null;
+    input.comment != null && input.comment !== "" ?
+      String(input.comment).trim().slice(0, 500) :
+      null;
 
   const db = getFirestore();
   const shiftRef = db.collection("shifts").doc(input.shiftId);

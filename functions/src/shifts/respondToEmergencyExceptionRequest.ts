@@ -29,7 +29,7 @@ function assertRequestData(data: {
   if (actionRaw !== "accept" && actionRaw !== "reject") {
     throw new HttpsError(
       "invalid-argument",
-      'action must be "accept" or "reject".',
+      "action must be \"accept\" or \"reject\".",
     );
   }
   return { requestId, action: actionRaw };
@@ -211,8 +211,8 @@ export const respondToEmergencyExceptionRequest = onCall(async (request) => {
 
   return {
     success: true,
-    message: paymentIntentId
-      ? "Exception accepted. The shift is closed with no pay for this booking; the worker is excused (not counted as a no-show). Payment hold released."
-      : "Exception accepted. The shift is closed with no pay for this booking; the worker is excused (not counted as a no-show).",
+    message: paymentIntentId ?
+      "Exception accepted. The shift is closed with no pay for this booking; the worker is excused (not counted as a no-show). Payment hold released." :
+      "Exception accepted. The shift is closed with no pay for this booking; the worker is excused (not counted as a no-show).",
   };
 });

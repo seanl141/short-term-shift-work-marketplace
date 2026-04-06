@@ -23,7 +23,7 @@ const toRadians = (degrees: number): number => (degrees * Math.PI) / 180;
  *
  * @param a First coordinate
  * @param b Second coordinate
- * @returns Distance in kilometres
+ * @return Distance in kilometres
  */
 export const haversineKm = (a: LatLng, b: LatLng): number => {
   const lat1 = toRadians(a.lat);
@@ -58,12 +58,12 @@ type NominatimSearchResult = { lat: string; lon: string };
  *
  * @param address   Free-text address or postcode
  * @param userAgent Identifying User-Agent string for Nominatim requests
- * @returns Parsed latitude/longitude pair
+ * @return Parsed latitude/longitude pair
  * @throws Error if input is invalid, request fails, or coordinates are malformed
  */
 export const geocodeAddress = async (
   address: string,
-  userAgent: string
+  userAgent: string,
 ): Promise<LatLng> => {
   if (!address?.trim()) {
     throw new Error("Address is required for geocoding.");
@@ -91,7 +91,7 @@ export const geocodeAddress = async (
         method: "GET",
         signal: controller.signal,
         headers: { "User-Agent": userAgent },
-      }
+      },
     );
 
     if (!res.ok) {

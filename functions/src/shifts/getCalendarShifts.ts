@@ -17,18 +17,18 @@ export const getCalendarShifts = onCall(async (request) => {
     profileRole === "worker" ||
     (profileRole !== "business" && tokenRole === "worker");
 
-  const query = isWorkerScope
-    ? db.collection("shifts").where("assignedWorkerId", "==", uid)
-    : db.collection("shifts").where("businessId", "==", uid);
+  const query = isWorkerScope ?
+    db.collection("shifts").where("assignedWorkerId", "==", uid) :
+    db.collection("shifts").where("businessId", "==", uid);
 
   const snapshot = await query.get();
   const shifts = snapshot.docs
     .map((doc) => doc.data())
     .filter((row) => {
       const r = row as { businessId?: string; assignedWorkerId?: string };
-      return isWorkerScope
-        ? r.assignedWorkerId === uid
-        : r.businessId === uid;
+      return isWorkerScope ?
+        r.assignedWorkerId === uid :
+        r.businessId === uid;
     });
 
   return { shifts };

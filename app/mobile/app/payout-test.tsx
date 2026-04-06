@@ -18,18 +18,21 @@ export default function PayoutTest() {
       title: "Barista Shift (4 hours)",
       employerName: "Cafe Demo",
       workerName: auth.currentUser?.displayName ?? "Worker",
-      amountCents: 1200, 
+      amountCents: 1200,
       currency: "eur",
       start: "Today 10:00",
       end: "Today 14:00",
     }),
-    []
+    [],
   );
 
-  const [paymentStatus, setPaymentStatus] = useState<"unpaid" | "paid">("paid"); 
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const [paymentStatus, setPaymentStatus] = useState<"unpaid" | "paid">("paid");
   const [payoutStatus, setPayoutStatus] = useState<PayoutStatus>("none");
   const [payoutId, setPayoutId] = useState<string | null>(null);
-  const [settlementMode, setSettlementMode] = useState<"mock" | "stripe" | null>(null);
+  const [settlementMode, setSettlementMode] = useState<
+    "mock" | "stripe" | null
+  >(null);
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState<{
     title: string;
@@ -46,7 +49,7 @@ export default function PayoutTest() {
       const res: any = await fn({
         shiftId: shift.id,
         employerUid: uid,
-        workerUid: uid, 
+        workerUid: uid,
         amount: shift.amountCents,
         currency: shift.currency,
       });
@@ -111,9 +114,15 @@ export default function PayoutTest() {
     setSettlementMode(null);
   };
 
-
   const Badge = ({ label, value }: { label: string; value: string }) => (
-    <View style={{ flexDirection: "row", gap: 8, alignItems: "center", marginTop: 6 }}>
+    <View
+      style={{
+        flexDirection: "row",
+        gap: 8,
+        alignItems: "center",
+        marginTop: 6,
+      }}
+    >
       <Text style={{ color: "#5b554f" }}>{label}</Text>
       <View
         style={{
@@ -148,13 +157,17 @@ export default function PayoutTest() {
         marginTop: 10,
       }}
     >
-      <Text style={{ color: "#fff", fontWeight: "700", fontSize: 16 }}>{title}</Text>
+      <Text style={{ color: "#fff", fontWeight: "700", fontSize: 16 }}>
+        {title}
+      </Text>
     </Pressable>
   );
 
   return (
     <View style={{ flex: 1, padding: 24, backgroundColor: "#f7f4f1" }}>
-      <Text style={{ fontSize: 22, fontWeight: "700", color: "#1d1c1a" }}>Shift Settlement</Text>
+      <Text style={{ fontSize: 22, fontWeight: "700", color: "#1d1c1a" }}>
+        Shift Settlement
+      </Text>
       <Text style={{ color: "#5b554f", marginTop: 6 }}>
         Demo flow: paid shift → create payout → issue payout
       </Text>
@@ -171,21 +184,36 @@ export default function PayoutTest() {
           elevation: 3,
         }}
       >
-        <Text style={{ fontSize: 18, fontWeight: "700", color: "#1d1c1a" }}>{shift.title}</Text>
+        <Text style={{ fontSize: 18, fontWeight: "700", color: "#1d1c1a" }}>
+          {shift.title}
+        </Text>
         <Text style={{ marginTop: 6, color: "#5b554f" }}>
           {shift.start} – {shift.end}
         </Text>
 
         <View style={{ marginTop: 12 }}>
-          <Text style={{ color: "#5b554f" }}>Employer: {shift.employerName}</Text>
+          <Text style={{ color: "#5b554f" }}>
+            Employer: {shift.employerName}
+          </Text>
           <Text style={{ color: "#5b554f" }}>Worker: {shift.workerName}</Text>
           <Text style={{ marginTop: 6, fontSize: 18, fontWeight: "700" }}>
             {euro(shift.amountCents)}
           </Text>
 
           <Badge label="Payment" value={paymentStatus.toUpperCase()} />
-          <Badge label="Payout" value={payoutStatus === "none" ? "NOT CREATED" : payoutStatus.toUpperCase()} />
-          {payoutId ? <Text style={{ marginTop: 8, color: "#5b554f" }}>Payout ID: {payoutId}</Text> : null}
+          <Badge
+            label="Payout"
+            value={
+              payoutStatus === "none"
+                ? "NOT CREATED"
+                : payoutStatus.toUpperCase()
+            }
+          />
+          {payoutId ? (
+            <Text style={{ marginTop: 8, color: "#5b554f" }}>
+              Payout ID: {payoutId}
+            </Text>
+          ) : null}
           {settlementMode ? (
             <Text style={{ marginTop: 8, color: "#5b554f" }}>
               Settlement mode: {settlementMode.toUpperCase()}

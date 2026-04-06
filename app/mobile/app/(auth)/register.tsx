@@ -10,10 +10,10 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { Link, useRouter } from "expo-router";
+import { Link, useRouter , useLocalSearchParams } from "expo-router";
 import { createUserWithEmailAndPassword, updateProfile } from "firebase/auth";
 import { doc, setDoc } from "firebase/firestore";
-import { useLocalSearchParams } from "expo-router";
+
 import type { RegisterInput, UserProfile, UserRole } from "@shiftmarketplace/shared";
 import { auth, db } from "../../lib/firebase";
 import { getOnboardingIntentRole } from "../../lib/onboardingIntent";

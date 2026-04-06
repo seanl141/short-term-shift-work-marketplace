@@ -21,7 +21,10 @@ import type {
 } from "@shiftmarketplace/shared";
 import { auth } from "../../../lib/firebase";
 import { getUserProfile } from "../../../lib/profile";
-import { getBusinessRatingsForBusiness, getWorkerRatingsForWorker } from "../../../api/ratings";
+import {
+  getBusinessRatingsForBusiness,
+  getWorkerRatingsForWorker,
+} from "../../../api/ratings";
 import { getShiftsByIds } from "../../../api/shifts";
 import { AppTextNoticeModal } from "../../../components/AppTextNoticeModal";
 
@@ -31,9 +34,14 @@ const formatDate = (iso: string) => {
   if (!iso) return "—";
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return "—";
-  return d.toLocaleDateString("en-IE", { day: "2-digit", month: "short", year: "numeric" });
+  return d.toLocaleDateString("en-IE", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
 };
 
+// eslint-disable-next-line @typescript-eslint/no-unused-vars
 const formatDateTime = (iso: string) => {
   if (!iso) return "—";
   const d = new Date(iso);
@@ -78,7 +86,9 @@ export default function ReceivedReviewsScreen() {
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [workerRatings, setWorkerRatings] = useState<ShiftRating[]>([]);
   const [businessRatings, setBusinessRatings] = useState<BusinessRating[]>([]);
-  const [counterpartyById, setCounterpartyById] = useState<Record<string, UserProfile>>({});
+  const [counterpartyById, setCounterpartyById] = useState<
+    Record<string, UserProfile>
+  >({});
   const [shiftById, setShiftById] = useState<Record<string, Shift>>({});
 
   const [starFilter, setStarFilter] = useState<number | null>(null); // null = all
@@ -119,7 +129,9 @@ export default function ReceivedReviewsScreen() {
           setBusinessRatings([]);
 
           try {
-            const shiftIds = Array.from(new Set(ratings.map((r) => r.shiftId).filter(Boolean)));
+            const shiftIds = Array.from(
+              new Set(ratings.map((r) => r.shiftId).filter(Boolean)),
+            );
             const shifts = await getShiftsByIds(shiftIds);
             const map: Record<string, Shift> = {};
             for (const s of shifts) map[s.id] = s;
@@ -132,7 +144,10 @@ export default function ReceivedReviewsScreen() {
             new Set(ratings.map((r) => r.businessId).filter(Boolean)),
           );
           const items = await Promise.all(
-            businessIds.map(async (id) => ({ id, profile: await getUserProfile(id) })),
+            businessIds.map(async (id) => ({
+              id,
+              profile: await getUserProfile(id),
+            })),
           );
           const map: Record<string, UserProfile> = {};
           for (const it of items) if (it.profile) map[it.id] = it.profile;
@@ -145,7 +160,9 @@ export default function ReceivedReviewsScreen() {
         setWorkerRatings([]);
 
         try {
-          const shiftIds = Array.from(new Set(ratings.map((r) => r.shiftId).filter(Boolean)));
+          const shiftIds = Array.from(
+            new Set(ratings.map((r) => r.shiftId).filter(Boolean)),
+          );
           const shifts = await getShiftsByIds(shiftIds);
           const map: Record<string, Shift> = {};
           for (const s of shifts) map[s.id] = s;
@@ -158,7 +175,10 @@ export default function ReceivedReviewsScreen() {
           new Set(ratings.map((r) => r.workerId).filter(Boolean)),
         );
         const items = await Promise.all(
-          workerIds.map(async (id) => ({ id, profile: await getUserProfile(id) })),
+          workerIds.map(async (id) => ({
+            id,
+            profile: await getUserProfile(id),
+          })),
         );
         const map: Record<string, UserProfile> = {};
         for (const it of items) if (it.profile) map[it.id] = it.profile;
@@ -184,9 +204,10 @@ export default function ReceivedReviewsScreen() {
     void load(false);
   };
 
-  const ratings = (isWorker ? workerRatings : businessRatings) as Array<
-    ShiftRating | BusinessRating
-  >;
+  const ratings = (isWorker ? workerRatings : businessRatings) as (
+    | ShiftRating
+    | BusinessRating
+  )[];
 
   const filteredRatings = useMemo(() => {
     let list = ratings.slice();
@@ -227,7 +248,9 @@ export default function ReceivedReviewsScreen() {
   }, [filteredRatings]);
 
   const title = isBusiness ? "Received Reviews" : "Received Reviews";
-  const subtitle = isBusiness ? "What workers said after shifts" : "What businesses said after shifts";
+  const subtitle = isBusiness
+    ? "What workers said after shifts"
+    : "What businesses said after shifts";
 
   const activeFilterSummary = useMemo(() => {
     const parts: string[] = [];
@@ -264,9 +287,14 @@ export default function ReceivedReviewsScreen() {
       <SafeAreaView style={styles.safe}>
         <View style={styles.center}>
           <Text style={styles.emptyTitle}>No account role set</Text>
-          <Text style={styles.emptyText}>Complete onboarding to view reviews.</Text>
+          <Text style={styles.emptyText}>
+            Complete onboarding to view reviews.
+          </Text>
           <Pressable
-            style={({ pressed }) => [styles.primaryButton, pressed && { opacity: 0.95 }]}
+            style={({ pressed }) => [
+              styles.primaryButton,
+              pressed && { opacity: 0.95 },
+            ]}
             onPress={() => router.replace("/(onboarding)/role")}
           >
             <Text style={styles.primaryButtonText}>Complete setup</Text>
@@ -296,7 +324,9 @@ export default function ReceivedReviewsScreen() {
       <ScrollView
         style={styles.container}
         contentContainerStyle={styles.content}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} />
+        }
       >
         <View style={styles.kpiRow}>
           <View style={styles.kpiCard}>
@@ -316,7 +346,10 @@ export default function ReceivedReviewsScreen() {
         <View style={styles.filtersCard}>
           <Pressable
             onPress={() => setFilterOpen(true)}
-            style={({ pressed }) => [styles.filterButton, pressed && { opacity: 0.97 }]}
+            style={({ pressed }) => [
+              styles.filterButton,
+              pressed && { opacity: 0.97 },
+            ]}
             accessibilityRole="button"
             accessibilityLabel="Open filters"
           >
@@ -337,7 +370,10 @@ export default function ReceivedReviewsScreen() {
                         setSort("newest");
                       }}
                       hitSlop={10}
-                      style={({ pressed }) => [styles.clearInline, pressed && { opacity: 0.8 }]}
+                      style={({ pressed }) => [
+                        styles.clearInline,
+                        pressed && { opacity: 0.8 },
+                      ]}
                       accessibilityRole="button"
                       accessibilityLabel="Clear filters"
                     >
@@ -381,7 +417,10 @@ export default function ReceivedReviewsScreen() {
                 <Text style={styles.modalTitle}>Filters</Text>
                 <Pressable
                   onPress={() => setFilterOpen(false)}
-                  style={({ pressed }) => [styles.closeBtn, pressed && { opacity: 0.85 }]}
+                  style={({ pressed }) => [
+                    styles.closeBtn,
+                    pressed && { opacity: 0.85 },
+                  ]}
                   accessibilityRole="button"
                   accessibilityLabel="Close"
                 >
@@ -442,7 +481,9 @@ export default function ReceivedReviewsScreen() {
               >
                 <Text style={styles.rowToggleText}>With comment only</Text>
                 <View style={[styles.pill, commentOnly && styles.pillOn]}>
-                  <Text style={[styles.pillText, commentOnly && styles.pillTextOn]}>
+                  <Text
+                    style={[styles.pillText, commentOnly && styles.pillTextOn]}
+                  >
                     {commentOnly ? "On" : "Off"}
                   </Text>
                 </View>
@@ -513,8 +554,8 @@ export default function ReceivedReviewsScreen() {
           <View style={styles.emptyCard}>
             <Text style={styles.emptyTitle}>No reviews yet</Text>
             <Text style={styles.emptyText}>
-              After you complete shifts, the other party can leave feedback and it will show up
-              here.
+              After you complete shifts, the other party can leave feedback and
+              it will show up here.
             </Text>
           </View>
         ) : filteredRatings.length === 0 ? (
@@ -526,10 +567,16 @@ export default function ReceivedReviewsScreen() {
           </View>
         ) : (
           filteredRatings.map((r) => {
-            const counterpartyId = isWorker ? (r as ShiftRating).businessId : (r as BusinessRating).workerId;
-            const counterparty = counterpartyId ? counterpartyById[counterpartyId] : undefined;
+            const counterpartyId = isWorker
+              ? (r as ShiftRating).businessId
+              : (r as BusinessRating).workerId;
+            const counterparty = counterpartyId
+              ? counterpartyById[counterpartyId]
+              : undefined;
             const counterpartyName =
-              (isWorker ? counterparty?.businessName : counterparty?.fullName) ??
+              (isWorker
+                ? counterparty?.businessName
+                : counterparty?.fullName) ??
               counterparty?.fullName ??
               "Unknown";
 
@@ -550,17 +597,28 @@ export default function ReceivedReviewsScreen() {
                       {counterpartyName}
                     </Text>
                     <Pressable
-                      onPress={() => router.push(`/(app)/shifts/${encodeURIComponent(r.shiftId)}`)}
+                      onPress={() =>
+                        router.push(
+                          `/(app)/shifts/${encodeURIComponent(r.shiftId)}`,
+                        )
+                      }
                       accessibilityRole="button"
                       accessibilityLabel="Open shift details"
-                      style={({ pressed }) => [styles.shiftLinkRow, pressed && { opacity: 0.9 }]}
+                      style={({ pressed }) => [
+                        styles.shiftLinkRow,
+                        pressed && { opacity: 0.9 },
+                      ]}
                     >
                       <View style={{ flex: 1, minWidth: 0 }}>
                         <Text style={styles.metaTitle} numberOfLines={1}>
                           {shiftTitle}
                         </Text>
                       </View>
-                      <Ionicons name="chevron-forward" size={14} color="#64748B" />
+                      <Ionicons
+                        name="chevron-forward"
+                        size={14}
+                        color="#64748B"
+                      />
                     </Pressable>
                   </View>
                   <Text style={styles.date}>{formatDate(r.createdAt)}</Text>
@@ -651,7 +709,12 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 14,
   },
-  emptyTitle: { fontWeight: "900", color: "#0F172A", fontSize: 16, textAlign: "center" },
+  emptyTitle: {
+    fontWeight: "900",
+    color: "#0F172A",
+    fontSize: 16,
+    textAlign: "center",
+  },
   emptyText: {
     marginTop: 8,
     color: "#475569",
@@ -679,18 +742,38 @@ const styles = StyleSheet.create({
   },
   cardTop: { flexDirection: "row", justifyContent: "space-between", gap: 10 },
   cardTitle: { fontSize: 15, fontWeight: "900", color: "#0F172A" },
-  counterparty: { marginTop: 2, fontSize: 14, fontWeight: "800", color: "#475569" },
-  metaTitle: { marginTop: 4, color: "#334155", fontWeight: "900", fontSize: 13 },
+  counterparty: {
+    marginTop: 2,
+    fontSize: 14,
+    fontWeight: "800",
+    color: "#475569",
+  },
+  metaTitle: {
+    marginTop: 4,
+    color: "#334155",
+    fontWeight: "900",
+    fontSize: 13,
+  },
   meta: { marginTop: 4, color: "#64748B", fontWeight: "700", fontSize: 12 },
   date: { color: "#64748B", fontWeight: "800", fontSize: 12 },
   divider: { height: 1, backgroundColor: "#E2E8F0", marginVertical: 12 },
-  shiftLinkRow: { marginTop: 4, flexDirection: "row", alignItems: "center", gap: 6 },
+  shiftLinkRow: {
+    marginTop: 4,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
 
   filtersCard: {
     marginTop: 2,
     marginBottom: 12,
   },
-  filterLabel: { color: "#64748B", fontWeight: "900", fontSize: 12, marginRight: 2 },
+  filterLabel: {
+    color: "#64748B",
+    fontWeight: "900",
+    fontSize: 12,
+    marginRight: 2,
+  },
   filterButton: {
     flexDirection: "row",
     alignItems: "center",
@@ -707,7 +790,12 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 6 },
     elevation: 2,
   },
-  filterIconWrap: { width: 22, height: 22, alignItems: "center", justifyContent: "center" },
+  filterIconWrap: {
+    width: 22,
+    height: 22,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   activeDot: {
     position: "absolute",
     right: -1,
@@ -855,4 +943,3 @@ const styles = StyleSheet.create({
   },
   noComment: { marginTop: 10, color: "#94A3B8", fontWeight: "800" },
 });
-

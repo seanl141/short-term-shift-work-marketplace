@@ -21,7 +21,7 @@ export const markPayoutPaid = onCall(async (request) => {
 
   await ref.set(
     { status: "paid", paidAt: new Date().toISOString() },
-    { merge: true }
+    { merge: true },
   );
 
   return { payoutId: String(payoutId), status: "paid" };

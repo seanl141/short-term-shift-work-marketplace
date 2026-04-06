@@ -39,9 +39,9 @@ export const createApplication = onCall(async (request) => {
   }
 
   const workerSnapshot = await db.collection("users").doc(workerId).get();
-  const workerProfile = workerSnapshot.exists
-    ? (workerSnapshot.data() as Partial<UserProfile>)
-    : null;
+  const workerProfile = workerSnapshot.exists ?
+    (workerSnapshot.data() as Partial<UserProfile>) :
+    null;
 
   if (workerProfile?.role !== "worker") {
     throw new HttpsError(
@@ -56,9 +56,9 @@ export const createApplication = onCall(async (request) => {
     "Worker";
   const skills = Array.isArray(workerProfile?.skills) ? workerProfile.skills : [];
   const experienceSummary =
-    typeof workerProfile?.experienceSummary === "string"
-      ? workerProfile.experienceSummary.trim()
-      : "";
+    typeof workerProfile?.experienceSummary === "string" ?
+      workerProfile.experienceSummary.trim() :
+      "";
 
   return db.runTransaction(async (transaction) => {
     const shiftRef = db.collection("shifts").doc(shiftId);

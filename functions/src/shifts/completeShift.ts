@@ -22,9 +22,9 @@ function mapCoreFailureToHttps(
     const actionable =
       st === "requires_payment_method" ||
       st === "requires_confirmation" ||
-      st === "requires_action"
-        ? "Payment is not authorized yet. Please authorize payment for this shift first."
-        : `PaymentIntent is currently ${st}.`;
+      st === "requires_action" ?
+        "Payment is not authorized yet. Please authorize payment for this shift first." :
+        `PaymentIntent is currently ${st}.`;
     return `${actionable} PaymentIntent ${paymentIntentId ?? "unknown"}.`;
   }
   if (message.startsWith("capture_failed:")) {

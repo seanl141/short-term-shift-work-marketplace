@@ -8,7 +8,7 @@ import {
   Text,
   UIManager,
   View,
-} from "react-native";
+ Modal } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useFocusEffect } from "@react-navigation/native";
@@ -25,7 +25,7 @@ import { auth } from "../../../lib/firebase";
 import type { BusinessRating, ShiftDetails } from "@shiftmarketplace/shared";
 import { dominantApplicationStatusForShift } from "@shiftmarketplace/shared";
 import { getBusinessRatingsForBusiness } from "../../../api/ratings";
-import { Modal } from "react-native";
+
 import {
   AppTextNoticeModal,
   type TextNoticeTone,

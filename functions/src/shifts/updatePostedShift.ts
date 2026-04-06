@@ -82,9 +82,9 @@ export const updatePostedShift = onCall(async (request) => {
       );
     }
 
-    const requiredSkills = Array.isArray(data.requiredSkills)
-      ? data.requiredSkills
-      : [];
+    const requiredSkills = Array.isArray(data.requiredSkills) ?
+      data.requiredSkills :
+      [];
 
     transaction.update(shiftRef, {
       title: data.title!.trim(),

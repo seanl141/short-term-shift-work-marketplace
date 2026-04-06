@@ -28,24 +28,24 @@ export const getShifts = onCall(async (request) => {
   const uid = request.auth.uid;
   const raw = request.data || {};
   const status =
-    typeof raw.status === "string" && raw.status.length > 0
-      ? raw.status
-      : undefined;
+    typeof raw.status === "string" && raw.status.length > 0 ?
+      raw.status :
+      undefined;
   const mine = raw.mine === true;
   const parsedLimit = Number(raw.limit);
   const limit = Math.min(
-    Number.isFinite(parsedLimit) && parsedLimit > 0
-      ? Math.floor(parsedLimit)
-      : 25,
+    Number.isFinite(parsedLimit) && parsedLimit > 0 ?
+      Math.floor(parsedLimit) :
+      25,
     MAX_LIMIT,
   );
 
   let mineScope: MineScope | null = null;
   if (mine) {
     const userSnap = await db.collection("users").doc(uid).get();
-    const profileRole = userSnap.exists
-      ? userSnap.data()?.role
-      : undefined;
+    const profileRole = userSnap.exists ?
+      userSnap.data()?.role :
+      undefined;
     mineScope = resolveMineScope(
       profileRole,
       request.auth.token.role as string | undefined,

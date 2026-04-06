@@ -122,9 +122,9 @@ export const reportWorkerNoShow = onCall(async (request) => {
 
   return {
     success: true,
-    message: paymentIntentId
-      ? "No-show recorded. The payment authorization has been released."
-      : "No-show recorded.",
+    message: paymentIntentId ?
+      "No-show recorded. The payment authorization has been released." :
+      "No-show recorded.",
     shiftId,
   };
 });

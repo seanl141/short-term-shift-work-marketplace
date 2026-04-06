@@ -84,7 +84,12 @@ function setTimeParts(base: Date, hour24: number, minute: number) {
   return next;
 }
 
-function setDateParts(base: Date, year: number, monthIndex0: number, day: number) {
+function setDateParts(
+  base: Date,
+  year: number,
+  monthIndex0: number,
+  day: number,
+) {
   const next = new Date(base);
   next.setFullYear(year);
   next.setMonth(monthIndex0);
@@ -222,7 +227,11 @@ function ScheduleNoticeModal({
   return (
     <AppNoticeModal visible={visible} onDismiss={onDismiss}>
       <View
-        style={limit ? appNoticeModalStyles.iconWrapLimit : appNoticeModalStyles.iconWrap}
+        style={
+          limit
+            ? appNoticeModalStyles.iconWrapLimit
+            : appNoticeModalStyles.iconWrap
+        }
       >
         <Ionicons
           name={limit ? "hourglass-outline" : "swap-vertical-outline"}
@@ -322,7 +331,7 @@ function DateTimeModal({
     const firstWeekday = startWeekday(viewYear, viewMonth);
     const totalDays = daysInMonth(viewYear, viewMonth);
 
-    const cells: Array<{ key: string; day: number | null }> = [];
+    const cells: { key: string; day: number | null }[] = [];
     for (let i = 0; i < firstWeekday; i++) {
       cells.push({ key: `e-${i}`, day: null });
     }
@@ -392,7 +401,11 @@ function DateTimeModal({
         <View style={modalStyles.sheet}>
           <View style={modalStyles.header}>
             <Text style={modalStyles.headerTitle}>{title}</Text>
-            <Pressable onPress={onCancel} hitSlop={10} style={modalStyles.iconBtn}>
+            <Pressable
+              onPress={onCancel}
+              hitSlop={10}
+              style={modalStyles.iconBtn}
+            >
               <Ionicons name="close" size={22} color="#0F172A" />
             </Pressable>
           </View>
@@ -406,21 +419,29 @@ function DateTimeModal({
 
             <View style={modalStyles.calendarCard}>
               <View style={modalStyles.monthRow}>
-                <Pressable onPress={goPrevMonth} style={modalStyles.monthBtn} hitSlop={10}>
+                <Pressable
+                  onPress={goPrevMonth}
+                  style={modalStyles.monthBtn}
+                  hitSlop={10}
+                >
                   <Ionicons name="chevron-back" size={18} color="#0F172A" />
                 </Pressable>
                 <Text style={modalStyles.monthLabel}>{monthLabel}</Text>
-                <Pressable onPress={goNextMonth} style={modalStyles.monthBtn} hitSlop={10}>
+                <Pressable
+                  onPress={goNextMonth}
+                  style={modalStyles.monthBtn}
+                  hitSlop={10}
+                >
                   <Ionicons name="chevron-forward" size={18} color="#0F172A" />
                 </Pressable>
               </View>
 
               <View style={modalStyles.weekRow}>
-              {["S", "M", "T", "W", "T", "F", "S"].map((w, i) => (
-                 <Text key={`${w}-${i}`} style={modalStyles.weekLabel}>
-                  {w}
-                 </Text>
-              ))}
+                {["S", "M", "T", "W", "T", "F", "S"].map((w, i) => (
+                  <Text key={`${w}-${i}`} style={modalStyles.weekLabel}>
+                    {w}
+                  </Text>
+                ))}
               </View>
 
               <View style={modalStyles.grid}>
@@ -482,7 +503,9 @@ function DateTimeModal({
                     const cleaned = t.replace(/[^0-9]/g, "");
                     setHourText(cleaned);
                   }}
-                  keyboardType={Platform.OS === "ios" ? "number-pad" : "numeric"}
+                  keyboardType={
+                    Platform.OS === "ios" ? "number-pad" : "numeric"
+                  }
                   style={modalStyles.timeInput}
                   maxLength={2}
                   placeholder="1"
@@ -498,7 +521,9 @@ function DateTimeModal({
                     const cleaned = t.replace(/[^0-9]/g, "");
                     setMinText(cleaned);
                   }}
-                  keyboardType={Platform.OS === "ios" ? "number-pad" : "numeric"}
+                  keyboardType={
+                    Platform.OS === "ios" ? "number-pad" : "numeric"
+                  }
                   style={modalStyles.timeInput}
                   maxLength={2}
                   placeholder="00"
@@ -619,6 +644,7 @@ export default function PostShiftScreen() {
 
   const shiftStartWindow = useMemo(
     () => getShiftStartTimeBounds(),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [startOpen],
   );
 
@@ -672,7 +698,11 @@ export default function PostShiftScreen() {
   }, [editShiftId]);
 
   const submit = async () => {
-    if (!form.title.trim() || !form.location.trim() || !form.hourlyRate.trim()) {
+    if (
+      !form.title.trim() ||
+      !form.location.trim() ||
+      !form.hourlyRate.trim()
+    ) {
       setMissingFieldsOpen(true);
       return;
     }
@@ -775,7 +805,10 @@ export default function PostShiftScreen() {
             <View style={styles.topRow}>
               <Pressable
                 onPress={goBack}
-                style={({ pressed }) => [styles.backIcon, pressed && { opacity: 0.85 }]}
+                style={({ pressed }) => [
+                  styles.backIcon,
+                  pressed && { opacity: 0.85 },
+                ]}
                 hitSlop={10}
               >
                 <Ionicons name="chevron-back" size={22} color="#0F172A" />
@@ -801,106 +834,125 @@ export default function PostShiftScreen() {
 
             {(!isEditMode || !prefillLoading) && (
               <>
-            <Text style={styles.label}>Job title *</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="e.g. Barista (Morning shift)"
-              placeholderTextColor="#94A3B8"
-              value={form.title}
-              onChangeText={(v) => setForm((p) => ({ ...p, title: v }))}
-            />
+                <Text style={styles.label}>Job title *</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="e.g. Barista (Morning shift)"
+                  placeholderTextColor="#94A3B8"
+                  value={form.title}
+                  onChangeText={(v) => setForm((p) => ({ ...p, title: v }))}
+                />
 
-            <Text style={styles.label}>Location *</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="e.g. Dublin 2"
-              placeholderTextColor="#94A3B8"
-              value={form.location}
-              onChangeText={(v) => setForm((p) => ({ ...p, location: v }))}
-            />
+                <Text style={styles.label}>Location *</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="e.g. Dublin 2"
+                  placeholderTextColor="#94A3B8"
+                  value={form.location}
+                  onChangeText={(v) => setForm((p) => ({ ...p, location: v }))}
+                />
 
-            <Text style={styles.label}>Hourly rate (€) *</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="e.g. 14.50"
-              placeholderTextColor="#94A3B8"
-              value={form.hourlyRate}
-              onChangeText={(v) => setForm((p) => ({ ...p, hourlyRate: v }))}
-              keyboardType={Platform.OS === "ios" ? "decimal-pad" : "numeric"}
-            />
+                <Text style={styles.label}>Hourly rate (€) *</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="e.g. 14.50"
+                  placeholderTextColor="#94A3B8"
+                  value={form.hourlyRate}
+                  onChangeText={(v) =>
+                    setForm((p) => ({ ...p, hourlyRate: v }))
+                  }
+                  keyboardType={
+                    Platform.OS === "ios" ? "decimal-pad" : "numeric"
+                  }
+                />
 
-            <Text style={[styles.label, { marginTop: 6 }]}>Schedule</Text>
-            <Text style={styles.scheduleHint}>
-              Start: between 1 and 48 hours from now. End must be after start.
-            </Text>
+                <Text style={[styles.label, { marginTop: 6 }]}>Schedule</Text>
+                <Text style={styles.scheduleHint}>
+                  Start: between 1 and 48 hours from now. End must be after
+                  start.
+                </Text>
 
-            <Pressable
-              style={({ pressed }) => [styles.pickerRow, pressed && { opacity: 0.92 }]}
-              onPress={() => setStartOpen(true)}
-            >
-              <View style={styles.pickerLeft}>
-                <Ionicons name="calendar-outline" size={18} color={BLUE} />
-                <View>
-                  <Text style={styles.pickerLabel}>Start *</Text>
-                  <Text style={styles.pickerValue}>{formatDisplay(startTime)}</Text>
-                </View>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color="#64748B" />
-            </Pressable>
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.pickerRow,
+                    pressed && { opacity: 0.92 },
+                  ]}
+                  onPress={() => setStartOpen(true)}
+                >
+                  <View style={styles.pickerLeft}>
+                    <Ionicons name="calendar-outline" size={18} color={BLUE} />
+                    <View>
+                      <Text style={styles.pickerLabel}>Start *</Text>
+                      <Text style={styles.pickerValue}>
+                        {formatDisplay(startTime)}
+                      </Text>
+                    </View>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color="#64748B" />
+                </Pressable>
 
-            <Pressable
-              style={({ pressed }) => [styles.pickerRow, pressed && { opacity: 0.92 }]}
-              onPress={() => setEndOpen(true)}
-            >
-              <View style={styles.pickerLeft}>
-                <Ionicons name="time-outline" size={18} color={BLUE} />
-                <View>
-                  <Text style={styles.pickerLabel}>End *</Text>
-                  <Text style={styles.pickerValue}>{formatDisplay(endTime)}</Text>
-                </View>
-              </View>
-              <Ionicons name="chevron-forward" size={18} color="#64748B" />
-            </Pressable>
+                <Pressable
+                  style={({ pressed }) => [
+                    styles.pickerRow,
+                    pressed && { opacity: 0.92 },
+                  ]}
+                  onPress={() => setEndOpen(true)}
+                >
+                  <View style={styles.pickerLeft}>
+                    <Ionicons name="time-outline" size={18} color={BLUE} />
+                    <View>
+                      <Text style={styles.pickerLabel}>End *</Text>
+                      <Text style={styles.pickerValue}>
+                        {formatDisplay(endTime)}
+                      </Text>
+                    </View>
+                  </View>
+                  <Ionicons name="chevron-forward" size={18} color="#64748B" />
+                </Pressable>
 
-            <Text style={styles.label}>Description</Text>
-            <TextInput
-              style={[styles.input, styles.textArea]}
-              placeholder="What will the worker do? Any dress code?"
-              placeholderTextColor="#94A3B8"
-              value={form.description}
-              onChangeText={(v) => setForm((p) => ({ ...p, description: v }))}
-              multiline
-              numberOfLines={4}
-            />
+                <Text style={styles.label}>Description</Text>
+                <TextInput
+                  style={[styles.input, styles.textArea]}
+                  placeholder="What will the worker do? Any dress code?"
+                  placeholderTextColor="#94A3B8"
+                  value={form.description}
+                  onChangeText={(v) =>
+                    setForm((p) => ({ ...p, description: v }))
+                  }
+                  multiline
+                  numberOfLines={4}
+                />
 
-            <Text style={styles.label}>Required skills</Text>
-            <TextInput
-              style={styles.input}
-              placeholder="Comma-separated (e.g. Barista, Customer service)"
-              placeholderTextColor="#94A3B8"
-              value={form.requiredSkills}
-              onChangeText={(v) => setForm((p) => ({ ...p, requiredSkills: v }))}
-            />
+                <Text style={styles.label}>Required skills</Text>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Comma-separated (e.g. Barista, Customer service)"
+                  placeholderTextColor="#94A3B8"
+                  value={form.requiredSkills}
+                  onChangeText={(v) =>
+                    setForm((p) => ({ ...p, requiredSkills: v }))
+                  }
+                />
 
-            <Pressable
-              onPress={submit}
-              disabled={loading || prefillLoading}
-              style={({ pressed }) => [
-                styles.submit,
-                pressed && !loading && !prefillLoading && { opacity: 0.95 },
-                (loading || prefillLoading) && { opacity: 0.6 },
-              ]}
-            >
-              <Text style={styles.submitText}>
-                {loading
-                  ? isEditMode
-                    ? "Saving..."
-                    : "Posting..."
-                  : isEditMode
-                    ? "Save changes"
-                    : "Post shift"}
-              </Text>
-            </Pressable>
+                <Pressable
+                  onPress={submit}
+                  disabled={loading || prefillLoading}
+                  style={({ pressed }) => [
+                    styles.submit,
+                    pressed && !loading && !prefillLoading && { opacity: 0.95 },
+                    (loading || prefillLoading) && { opacity: 0.6 },
+                  ]}
+                >
+                  <Text style={styles.submitText}>
+                    {loading
+                      ? isEditMode
+                        ? "Saving..."
+                        : "Posting..."
+                      : isEditMode
+                        ? "Save changes"
+                        : "Post shift"}
+                  </Text>
+                </Pressable>
               </>
             )}
           </View>
@@ -945,7 +997,9 @@ export default function PostShiftScreen() {
               });
               return;
             }
-            const maxEnd = new Date(startTime.getTime() + SHIFT_MAX_DURATION_MS);
+            const maxEnd = new Date(
+              startTime.getTime() + SHIFT_MAX_DURATION_MS,
+            );
             if (next.getTime() > maxEnd.getTime()) {
               setScheduleNotice({
                 title: `Shifts are limited to ${SHIFT_MAX_DURATION_HOURS} hours`,
@@ -1011,7 +1065,9 @@ export default function PostShiftScreen() {
                   />
                 </View>
               )}
-              <Text style={appNoticeModalStyles.title}>{postOutcome.title}</Text>
+              <Text style={appNoticeModalStyles.title}>
+                {postOutcome.title}
+              </Text>
               <Text
                 style={[
                   appNoticeModalStyles.body,
@@ -1191,11 +1247,25 @@ const modalStyles = StyleSheet.create({
     justifyContent: "center",
   },
   monthLabel: { fontWeight: "900", color: "#0F172A" },
-  weekRow: { flexDirection: "row", justifyContent: "space-between", marginTop: 6 },
-  weekLabel: { width: `${100 / 7}%` as any, textAlign: "center", color: "#94A3B8", fontWeight: "900" },
+  weekRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginTop: 6,
+  },
+  weekLabel: {
+    width: `${100 / 7}%` as any,
+    textAlign: "center",
+    color: "#94A3B8",
+    fontWeight: "900",
+  },
 
   grid: { flexDirection: "row", flexWrap: "wrap", marginTop: 8 },
-  dayCell: { width: `${100 / 7}%` as any, padding: 6, alignItems: "center", justifyContent: "center" },
+  dayCell: {
+    width: `${100 / 7}%` as any,
+    padding: 6,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   dayBtn: { borderRadius: 12 },
   daySelected: { backgroundColor: BLUE },
   dayDisabled: { opacity: 0.32 },
@@ -1240,7 +1310,12 @@ const modalStyles = StyleSheet.create({
     borderRadius: 14,
     padding: 3,
   },
-  ampmBtn: { flex: 1, paddingVertical: 10, borderRadius: 12, alignItems: "center" },
+  ampmBtn: {
+    flex: 1,
+    paddingVertical: 10,
+    borderRadius: 12,
+    alignItems: "center",
+  },
   ampmBtnActive: { backgroundColor: "#FFFFFF" },
   ampmText: { fontWeight: "900", color: "#64748B" },
   ampmTextActive: { color: BLUE },

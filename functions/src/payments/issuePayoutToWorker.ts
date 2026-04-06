@@ -62,7 +62,7 @@ export const issuePayoutToWorker = onCall(async (request) => {
         paidAt: new Date().toISOString(),
         updatedAt: new Date().toISOString(),
       },
-      { merge: true }
+      { merge: true },
     );
 
     return {
@@ -100,7 +100,7 @@ export const issuePayoutToWorker = onCall(async (request) => {
       paidAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     },
-    { merge: true }
+    { merge: true },
   );
 
   return {

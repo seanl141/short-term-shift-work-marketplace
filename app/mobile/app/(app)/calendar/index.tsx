@@ -237,6 +237,7 @@ export default function CalendarScreen() {
       }
       setCancelModalShift(shift);
     },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
     [loadShifts],
   );
 
@@ -373,8 +374,7 @@ export default function CalendarScreen() {
       if (!otherUid) {
         setTextNotice({
           title: "Unavailable",
-          message:
-            "We couldn’t find the business contact for this shift.",
+          message: "We couldn’t find the business contact for this shift.",
           tone: "info",
         });
         return;
@@ -517,7 +517,9 @@ export default function CalendarScreen() {
                     </Text>
 
                     <Text style={styles.cardLabel}>Location</Text>
-                    <Text style={styles.cardValue}>{shift.location || "—"}</Text>
+                    <Text style={styles.cardValue}>
+                      {shift.location || "—"}
+                    </Text>
 
                     <Text style={styles.cardLabel}>Time</Text>
                     <Text style={styles.cardValue}>
@@ -653,9 +655,7 @@ export default function CalendarScreen() {
                                 styles.emergencySentEditBtn,
                                 pressed && { opacity: 0.88 },
                               ]}
-                              onPress={() =>
-                                openEmergencyModal(shift, pending)
-                              }
+                              onPress={() => openEmergencyModal(shift, pending)}
                               accessibilityRole="button"
                               accessibilityLabel="Edit emergency request"
                               hitSlop={8}
@@ -725,7 +725,10 @@ export default function CalendarScreen() {
                 {cancelModalShift ? (
                   <Text style={styles.cancelModalSub} numberOfLines={2}>
                     {cancelModalShift.title} ·{" "}
-                    {formatDateTime(cancelModalShift.startTime, cancelModalShift.endTime)}
+                    {formatDateTime(
+                      cancelModalShift.startTime,
+                      cancelModalShift.endTime,
+                    )}
                   </Text>
                 ) : null}
               </View>
@@ -733,9 +736,9 @@ export default function CalendarScreen() {
 
             <View style={styles.cancelModalNote}>
               <Text style={styles.cancelModalNoteText}>
-                You can only cancel more than 2 hours before the scheduled start.
-                If you cancel, you will not be paid for this shift, and you
-                won{"'"}t be able to apply for it again.
+                You can only cancel more than 2 hours before the scheduled
+                start. If you cancel, you will not be paid for this shift, and
+                you won{"'"}t be able to apply for it again.
               </Text>
             </View>
 
@@ -751,16 +754,23 @@ export default function CalendarScreen() {
               <Pressable
                 style={[
                   styles.cancelModalPrimaryBtn,
-                  cancellingShiftId === cancelModalShift?.id && { opacity: 0.6 },
+                  cancellingShiftId === cancelModalShift?.id && {
+                    opacity: 0.6,
+                  },
                 ]}
                 onPress={() => void handleConfirmCancelShift()}
-                disabled={!cancelModalShift || cancellingShiftId === cancelModalShift?.id}
+                disabled={
+                  !cancelModalShift ||
+                  cancellingShiftId === cancelModalShift?.id
+                }
                 accessibilityRole="button"
                 accessibilityLabel="Cancel shift"
               >
                 <Ionicons name="close-circle" size={18} color="#92400E" />
                 <Text style={styles.cancelModalPrimaryBtnText}>
-                  {cancellingShiftId === cancelModalShift?.id ? "Cancelling…" : "Cancel shift"}
+                  {cancellingShiftId === cancelModalShift?.id
+                    ? "Cancelling…"
+                    : "Cancel shift"}
                 </Text>
               </Pressable>
             </View>
@@ -787,81 +797,81 @@ export default function CalendarScreen() {
               style={styles.emergencyModalCard}
               onPress={(e) => e.stopPropagation()}
             >
-            <View style={styles.emergencyModalHeader}>
-              <View style={styles.emergencyModalIconCircle}>
-                <Ionicons name="medkit-outline" size={22} color={BLUE} />
-              </View>
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={styles.emergencyModalTitle}>
-                  {emergencyEditRequestId
-                    ? "Edit your request"
-                    : "Emergency exception request"}
-                </Text>
-                {emergencyModalShift ? (
-                  <Text style={styles.emergencyModalSub} numberOfLines={2}>
-                    {emergencyModalShift.title} ·{" "}
-                    {formatDateTime(
-                      emergencyModalShift.startTime,
-                      emergencyModalShift.endTime,
-                    )}
+              <View style={styles.emergencyModalHeader}>
+                <View style={styles.emergencyModalIconCircle}>
+                  <Ionicons name="medkit-outline" size={22} color={BLUE} />
+                </View>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={styles.emergencyModalTitle}>
+                    {emergencyEditRequestId
+                      ? "Edit your request"
+                      : "Emergency exception request"}
                   </Text>
-                ) : null}
+                  {emergencyModalShift ? (
+                    <Text style={styles.emergencyModalSub} numberOfLines={2}>
+                      {emergencyModalShift.title} ·{" "}
+                      {formatDateTime(
+                        emergencyModalShift.startTime,
+                        emergencyModalShift.endTime,
+                      )}
+                    </Text>
+                  ) : null}
+                </View>
               </View>
-            </View>
 
-            <Text style={styles.emergencyModalLabel}>
-              Explain why you cannot attend (min. {EMERGENCY_REASON_MIN}{" "}
-              characters)
-            </Text>
-            <TextInput
-              style={styles.emergencyModalInput}
-              value={emergencyReason}
-              onChangeText={setEmergencyReason}
-              placeholder="E.g. sudden illness, family emergency, unsafe situation…"
-              placeholderTextColor="#94A3B8"
-              multiline
-              textAlignVertical="top"
-              editable={!emergencySubmitting}
-              maxLength={2500}
-            />
+              <Text style={styles.emergencyModalLabel}>
+                Explain why you cannot attend (min. {EMERGENCY_REASON_MIN}{" "}
+                characters)
+              </Text>
+              <TextInput
+                style={styles.emergencyModalInput}
+                value={emergencyReason}
+                onChangeText={setEmergencyReason}
+                placeholder="E.g. sudden illness, family emergency, unsafe situation…"
+                placeholderTextColor="#94A3B8"
+                multiline
+                textAlignVertical="top"
+                editable={!emergencySubmitting}
+                maxLength={2500}
+              />
 
-            <View style={styles.cancelModalActions}>
-              <Pressable
-                style={styles.cancelModalSecondaryBtn}
-                onPress={closeEmergencyModal}
-                disabled={emergencySubmitting}
-                accessibilityRole="button"
-                accessibilityLabel="Cancel"
-              >
-                <Text style={styles.cancelModalSecondaryBtnText}>Back</Text>
-              </Pressable>
-              <Pressable
-                style={[
-                  styles.emergencyModalSubmitBtn,
-                  (emergencyReason.trim().length < EMERGENCY_REASON_MIN ||
-                    emergencySubmitting) && { opacity: 0.55 },
-                ]}
-                onPress={() => void handleSubmitEmergencyRequest()}
-                disabled={
-                  emergencyReason.trim().length < EMERGENCY_REASON_MIN ||
-                  emergencySubmitting
-                }
-                accessibilityRole="button"
-                accessibilityLabel={
-                  emergencyEditRequestId ? "Save changes" : "Submit request"
-                }
-              >
-                <Text style={styles.emergencyModalSubmitBtnText}>
-                  {emergencySubmitting
-                    ? emergencyEditRequestId
-                      ? "Saving…"
-                      : "Sending…"
-                    : emergencyEditRequestId
-                      ? "Save changes"
-                      : "Submit request"}
-                </Text>
-              </Pressable>
-            </View>
+              <View style={styles.cancelModalActions}>
+                <Pressable
+                  style={styles.cancelModalSecondaryBtn}
+                  onPress={closeEmergencyModal}
+                  disabled={emergencySubmitting}
+                  accessibilityRole="button"
+                  accessibilityLabel="Cancel"
+                >
+                  <Text style={styles.cancelModalSecondaryBtnText}>Back</Text>
+                </Pressable>
+                <Pressable
+                  style={[
+                    styles.emergencyModalSubmitBtn,
+                    (emergencyReason.trim().length < EMERGENCY_REASON_MIN ||
+                      emergencySubmitting) && { opacity: 0.55 },
+                  ]}
+                  onPress={() => void handleSubmitEmergencyRequest()}
+                  disabled={
+                    emergencyReason.trim().length < EMERGENCY_REASON_MIN ||
+                    emergencySubmitting
+                  }
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    emergencyEditRequestId ? "Save changes" : "Submit request"
+                  }
+                >
+                  <Text style={styles.emergencyModalSubmitBtnText}>
+                    {emergencySubmitting
+                      ? emergencyEditRequestId
+                        ? "Saving…"
+                        : "Sending…"
+                      : emergencyEditRequestId
+                        ? "Save changes"
+                        : "Submit request"}
+                  </Text>
+                </Pressable>
+              </View>
             </Pressable>
           </Pressable>
         </KeyboardAvoidingView>
@@ -905,7 +915,8 @@ export default function CalendarScreen() {
                 The business can review your request in the app.
               </Text>
               <Text style={styles.emergencySuccessNoteText}>
-                If you need to explain more or follow up, message them from here.
+                If you need to explain more or follow up, message them from
+                here.
               </Text>
             </View>
 
@@ -937,7 +948,9 @@ export default function CalendarScreen() {
                 accessibilityRole="button"
                 accessibilityLabel="Done"
               >
-                <Text style={styles.emergencySuccessSecondaryBtnText}>Done</Text>
+                <Text style={styles.emergencySuccessSecondaryBtnText}>
+                  Done
+                </Text>
               </Pressable>
             </View>
           </Pressable>

@@ -1700,7 +1700,7 @@ export default function HomeScreen() {
                         const active = idx === workerJobsCarouselIndex;
                         return (
                           <View
-                            // eslint-disable-next-line react/no-array-index-key
+                             
                             key={idx}
                             style={[
                               styles.carouselDot,
@@ -1856,7 +1856,7 @@ export default function HomeScreen() {
                         const active = idx === workerEarningsCarouselIndex;
                         return (
                           <View
-                            // eslint-disable-next-line react/no-array-index-key
+                             
                             key={idx}
                             style={[
                               styles.carouselDot,
@@ -2191,7 +2191,7 @@ export default function HomeScreen() {
                         const active = idx === businessCarouselIndex;
                         return (
                           <View
-                            // eslint-disable-next-line react/no-array-index-key
+                             
                             key={idx}
                             style={[
                               styles.carouselDot,

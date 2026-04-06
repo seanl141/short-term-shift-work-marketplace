@@ -137,9 +137,9 @@ export const businessCancelAcceptedShift = onCall(async (request) => {
 
   return {
     success: true,
-    message: paymentIntentId
-      ? "Shift cancelled. The payment authorization has been released."
-      : "Shift cancelled.",
+    message: paymentIntentId ?
+      "Shift cancelled. The payment authorization has been released." :
+      "Shift cancelled.",
     shiftId,
   };
 });

@@ -45,11 +45,23 @@ export_mobile:
     - cd ../app/mobile && npm install
     - npx expo export --platform android
 
-# ── Stage 3: Lint cloud functions ─────────────────────────
+# ── Stage 3a: Lint cloud functions ─────────────────────────
 lint_functions:
   stage: lint
   image: node:24
   needs: [build_functions]
   script:
     - cd functions && npm install
-    - npx eslint src/
+    - npx eslint "src/**/*.{js,ts}"
+
+# ── Stage 3b: Lint mobile app (frontend) ───────────────────
+lint_mobile:
+  stage: lint
+  image: node:24
+  needs: [export_mobile]
+  before_script:
+    - cp app/mobile/.env.example app/mobile/.env
+  script:
+    - cd shared && npm install
+    - cd ../app/mobile && npm install
+    - npx eslint app/
