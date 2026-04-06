@@ -36,15 +36,15 @@ echo "📦 Step 2/4 — Installing dependencies..."
 
 echo "   → shared/"
 cd "$REPO_ROOT/shared"
-npm ci
+npm ci --silent
 
 echo "   → functions/"
 cd "$REPO_ROOT/functions"
-npm ci
+npm ci --silent
 
 echo "   → app/mobile/"
 cd "$REPO_ROOT/app/mobile"
-npm ci
+npm ci --silent
 
 echo "   ✅ All dependencies installed."
 echo ""

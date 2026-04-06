@@ -1,7 +1,7 @@
 const path = require("path");
 
 // Always load app/mobile/.env (Gradle/Expo may run this file with cwd != app/mobile)
-require("dotenv").config({ path: path.resolve(__dirname, ".env") });
+// require("dotenv").config({ path: path.resolve(__dirname, ".env") });
 
 module.exports = {
     expo: {
@@ -25,7 +25,7 @@ module.exports = {
             package: "com.group10.shorttermshiftworkmarketplace",
             config: {
                 googleMaps: {
-                    apiKey: process.env.GOOGLE_MAPS_API_KEY,
+                    apiKey: process.env.EXPO_PUBLIC_GOOGLE_MAPS_API_KEY,
                 },
             },
             permissions: ["ACCESS_COARSE_LOCATION", "ACCESS_FINE_LOCATION"],

@@ -3,7 +3,7 @@ REM setup.bat — One-command project setup (Windows)
 REM Usage: Double-click or run "setup.bat" from repo root
 
 echo ============================================
-echo   ShiftMarketplace — Project Setup
+echo   ShiftMarketplace - Project Setup
 echo ============================================
 echo.
 

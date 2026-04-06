@@ -116,7 +116,7 @@ App should now open and load successfully.
    npx expo start --dev-client
    ```
 
-4. Press on key `a` to select the option to: `Open with Android`.
+4. Press on key `a` to select option: `Open Android`.
 
 App should now open and load successfully on your emulator.
 
@@ -176,7 +176,7 @@ App should now open and load successfully on your emulator.
     npx expo start --dev-client
    ```
 
-7. Press on key `a` to select the option to: `Open with Android`.
+7. Press on key `a` to select option: `Open Android`.
 
 App should now open and load successfully on your emulator.
 
@@ -197,7 +197,7 @@ EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY=REMOVED_STRIPE_PUBLISHABLE_KEY
 EXPO_PUBLIC_USE_EMULATORS=false
 EXPO_PUBLIC_EMULATOR_HOST=10.0.2.2
 
-GOOGLE_MAPS_API_KEY=REMOVED_GOOGLE_MAPS_KEY
+EXPO_PUBLIC_GOOGLE_MAPS_API_KEY=REMOVED_GOOGLE_MAPS_KEY
 ```
 
 ### `functions/.env`
