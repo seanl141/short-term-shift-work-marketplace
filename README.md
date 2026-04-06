@@ -1,17 +1,40 @@
 # Short-Term Shift Work Marketplace
 
-A Mobile App for Short-Term Shift Work:
+A Mobile Application for Short-Term Shift Work:
 
-- Workers browse and apply for shifts
-- Businesses post shifts, review applications, accept or reject workers, and pay on job completion via Stripe Connect
-- **Rating system**: Businesses can rate workers (1–5 stars, optional comment) after a shift is completed; ratings are stored in Firestore and shown in the Business Dashboard
+- Workers browse and apply for shifts - filtering, location-based approximation, in-app chat messaging, google calendar integration.
+- Businesses post shifts, review applications, accept or reject workers, and pay on job completion via Stripe Connect.
+- Rating system: Businesses can rate workers (1–5 stars, optional comment) after a shift is completed.
+
+## Demo of Live Mobile App (Video)
+
+[YouTube Video](https://youtu.be/UamyJbFtAfk?si=nfhupIkN9Cn9uMx7) demonstrating the main features of our mobile app.
+
+## Table of Contents
+
+| Section                     | Link                          |
+| --------------------------- | ----------------------------- |
+| Prerequisites               | [Go](#prerequisites)          |
+| Use of Scrum Framework      | [Go](#use-of-scrum-framework) |
+| Quick Start (Recommended)   | [Go](#quick-start)            |
+| Manual Setup (Step-by-step) | [Go](#manual-setup)           |
+| Environment Variables       | [Go](#environment-variables)  |
 
 ## Use of Scrum Framework
 
-- Our use of the scrum framework can be seen by viewing our [Team Kanban Board](https://gitlab.scss.tcd.ie/jzhao5/short-term-shift-work-marketplace/-/boards) created within this GitLab project.
-- We start with user stories, which are then transformed into product backlog items, which are split into tasks and further moved across the board depending on their status of completion.
-- We have split the duration of the project into 4 sprints which are tagged as [Milestones](https://gitlab.scss.tcd.ie/jzhao5/short-term-shift-work-marketplace/-/milestones).
-- Additionally, we have been taking notes including our meeting outcomes for each standup that we've had. This can be found at [/meeting-outcomes.md](https://gitlab.scss.tcd.ie/jzhao5/short-term-shift-work-marketplace/-/blob/main/meeting-outcomes.md?ref_type=heads).
+- Our adoption of the Scrum framework is documented through our [**Team Kanban Board**](https://gitlab.scss.tcd.ie/jzhao5/short-term-shift-work-marketplace/-/boards) within this GitLab project.
+- User stories are broken down into product backlog items, which are then split into individual tasks and moved across the board as they progress through development.
+- Each [**issue**](https://gitlab.scss.tcd.ie/jzhao5/short-term-shift-work-marketplace/-/issues?sort=created_date&state=closed&first_page_size=20) includes acceptance criteria to clearly define when a task is considered complete. We also use GitLab [**labels**](https://gitlab.scss.tcd.ie/jzhao5/short-term-shift-work-marketplace/-/labels), issue weights, time tracking, and health status indicators to monitor progress and ensure tasks are delivered on schedule.
+- The project is organised into four sprints, each represented as a [**Milestone**](https://gitlab.scss.tcd.ie/jzhao5/short-term-shift-work-marketplace/-/milestones) in GitLab.
+- Meeting notes and standup outcomes are recorded throughout each sprint. Full details of our Agile process including sprint planning, retrospectives, product backlog refinement, and sprint reviews can be found in our [**Wiki**](https://gitlab.scss.tcd.ie/jzhao5/short-term-shift-work-marketplace/-/wikis/home).
+
+| GitLab Agile Feature               | Link                                                                                                                                   |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Issue Board (Team Kanban Board)    | [Open](https://gitlab.scss.tcd.ie/jzhao5/short-term-shift-work-marketplace/-/boards)                                                   |
+| Issues (Open/Closed)               | [Open](https://gitlab.scss.tcd.ie/jzhao5/short-term-shift-work-marketplace/-/issues?sort=created_date&state=closed&first_page_size=20) |
+| Wiki (Documents our agile process) | [Open](https://gitlab.scss.tcd.ie/jzhao5/short-term-shift-work-marketplace/-/wikis/home)                                               |
+| Sprints (Milestones)               | [Open](https://gitlab.scss.tcd.ie/jzhao5/short-term-shift-work-marketplace/-/milestones?sort=due_date_desc&state=all)                  |
+| Labels (Categorised)               | [Open](https://gitlab.scss.tcd.ie/jzhao5/short-term-shift-work-marketplace/-/labels)                                                   |
 
 ## Project Structure
 
@@ -19,10 +42,6 @@ A Mobile App for Short-Term Shift Work:
 - `functions`: Firebase Cloud Functions (Backend - Deployed to Firebase)
 - `shared`: Shared TypeScript types
 - `firebase`: Firestore rules and indexes
-
-## Demo of Live Mobile App (Video)
-
-[YouTube Video](https://youtu.be/UamyJbFtAfk?si=nfhupIkN9Cn9uMx7) demonstrating the main features of our mobile app.
 
 ## Prerequisites
 
@@ -39,7 +58,7 @@ Make sure you have the following installed, before building the app from source:
 - Our cloud functions are all deployed to Firebase, so no extra setup has to be completed for the backend to work.
 - The app connects to the live Firebase backend automatically, when launched in an emulator.
 
-## Quick Start (Recommended)
+## Quick Start
 
 ### Option A: Install pre-built APK
 
@@ -95,7 +114,7 @@ App should now open and load successfully.
 
 App should now open and load successfully on your emulator.
 
-## Manual Setup: Build from source step-by-step
+## Manual Setup
 
 1. Populate `app/mobile/.env` by copying the environment variables from the `.env.example` template:
 
@@ -155,7 +174,7 @@ App should now open and load successfully on your emulator.
 
 App should now open and load successfully on your emulator.
 
-## Environment File Formats
+## Environment Variables
 
 ### `app/mobile/.env`
 
