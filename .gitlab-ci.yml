@@ -16,7 +16,7 @@ build_shared:
   stage: build_shared
   image: node:24
   script:
-    - cd shared && npm install
+    - cd shared && npm ci
     - npm run build
   artifacts:
     paths:
@@ -30,7 +30,7 @@ build_functions:
   image: node:24
   needs: [build_shared]
   script:
-    - cd functions && npm install
+    - cd functions && npm ci
     - npm run build
 
 # ── Stage 2b: Export Expo bundle (verifies frontend compiles)
@@ -41,8 +41,8 @@ export_mobile:
   before_script:
     - cp app/mobile/.env.example app/mobile/.env
   script:
-    - cd shared && npm install
-    - cd ../app/mobile && npm install
+    - cd shared && npm ci
+    - cd ../app/mobile && npm ci
     - npx expo export --platform android
 
 # ── Stage 3a: Lint cloud functions ─────────────────────────
@@ -51,7 +51,7 @@ lint_functions:
   image: node:24
   needs: [build_functions]
   script:
-    - cd functions && npm install
+    - cd functions && npm ci
     - npx eslint "src/**/*.{js,ts}"
 
 # ── Stage 3b: Lint mobile app (frontend) ───────────────────
@@ -62,6 +62,6 @@ lint_mobile:
   before_script:
     - cp app/mobile/.env.example app/mobile/.env
   script:
-    - cd shared && npm install
-    - cd ../app/mobile && npm install
+    - cd shared && npm ci
+    - cd ../app/mobile && npm ci
     - npx eslint app/
