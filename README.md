@@ -26,78 +26,136 @@ A Mobile App for Short-Term Shift Work:
 
 ## Prerequisites
 
-Make sure you have:
+Make sure you have the following installed, before building the app from source:
 
 - [Node.js](https://nodejs.org/en) (LTS recommended)
 - [Java 17+](https://www.java.com/en/download/manual.jsp)
-- Gradle (comes with Android)
 - [Android Studio](https://developer.android.com/studio) installed (Android 15 & Android SDK 35)
 - [Android Emulator](https://docs.expo.dev/get-started/set-up-your-environment/?platform=android&device=simulated&mode=development-build&buildEnv=local) created & running (Pixel 9 recommended)
+- Gradle (comes with Android)
 
 ## Setup & Installation
 
-Our cloud functions are all deployed to Firebase, so no extra setup has to be completed for backend to work.
+- Our cloud functions are all deployed to Firebase, so no extra setup has to be completed for the backend to work.
+- The app connects to the live Firebase backend automatically, when launched in an emulator.
 
-### Using provided APK
+## Quick Start (Recommended)
 
-The standalone Android build can be found here: `app/mobile/apk/app-debug.apk`.
+### Option A: Install pre-built APK
 
-1. Download `app-debug.apk`
-2. Start an Android emulator
-3. Run `adb install app-release.apk` or drag and drop the APK file onto the emulator
+If you want to run the app without building from source:
+
+1. Download the latest APK from `app/mobile/apk/app-debug.apk`.
+2. Install on an Android emulator or device:
+
+   ```
+   adb install app-release.apk
+   ```
+
+   Or, simply drag and drop the APK file onto your emulator.
 
 App should now open and load successfully.
 
-### Building frontend client from source
+### Option B: Build from source
 
-1. Populate `app/mobile/.env` with the following:
-  ```
-   EXPO_PUBLIC_FIREBASE_API_KEY=REMOVED_FIREBASE_KEY
-   EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=shiftmarketplace-7a085.firebaseapp.com
-   EXPO_PUBLIC_FIREBASE_PROJECT_ID=shiftmarketplace-7a085
-   EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET=shiftmarketplace-7a085.firebasestorage.app
-   EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=1099072336156
-   EXPO_PUBLIC_FIREBASE_APP_ID=1:1099072336156:web:545a5a58874a0c61860ad9
+1. Run the setup script:
 
-   EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY=REMOVED_STRIPE_PUBLISHABLE_KEY
+   **Windows:**
 
-   EXPO_PUBLIC_USE_EMULATORS=false
-   EXPO_PUBLIC_EMULATOR_HOST=10.0.2.2
+   ```
+   setup.bat
+   ```
 
-   GOOGLE_MAPS_API_KEY=REMOVED_GOOGLE_MAPS_KEY
-  ```
-2. Install dependencies
-  ```
+   **MacOS/Linux:**
+
+   ```
+   chmod +x setup.sh
+   ./setup.sh
+   ```
+
+   This installs all dependencies, creates & populates the `.env` file, and builds shared types & cloud functions.
+
+2. Build and run local development client on Android emulator:
+
+   ```
+   cd app/mobile
+   npx expo run:android
+   ```
+
+   The app should launch automatically if the emulator is running before executing `npx expo run:android`.
+   If the app does not launch, proceed to Step 3.
+
+3. Start the Metro bundler:
+
+   ```
+   npx expo start --dev-client
+   ```
+
+4. Press on key `a` to select the option to: `Open with Android`.
+
+App should now open and load successfully on your emulator.
+
+## Manual Setup: Build from source step-by-step
+
+1. Populate `app/mobile/.env` by copying the environment variables from the `.env.example` template:
+
+   **Windows:**
+
+   ```
+   copy app\mobile\.env.example app\mobile\.env
+   ```
+
+   **MacOS/Linux:**
+
+   ```
+   cp app/mobile/.env.example app/mobile/.env
+   ```
+
+2. Install dependencies:
+
+   ```
    cd shared
    npm install
    cd ../functions
    npm install
    cd ../app/mobile
    npm install
-  ```
-3. Build shared types & cloud functions (from repo root)
-  ```
-   cd ..
+   ```
+
+3. Build shared types & cloud functions (from repo root):
+
+   ```
+   cd ../..
    npm run shared:build
    npm run functions:build
-  ```
+   ```
+
 4. Build local development client
-  ```
-   cd mobile
+
+   ```
+   cd app/mobile
    npx expo run:android
-  ```
-5. Install APK on emulator/device (should occur automatically if Emulator is running before executing npx expo run:android)
-  ```
-   adb install <downloaded-apk>
-  ```
-6. Start Metro bundler
-  ```
-   npx expo start --dev-client
-  ```
+   ```
 
-App should now load successfully.
+5. Install APK on emulator/device (should occur automatically if the emulator is running before executing `npx expo run:android`)
 
-## Environment File Formats (Current)
+   ```
+    adb install <downloaded-apk>
+   ```
+
+   If the app does not launch automatically, proceed to Step 6.
+
+6. Start the Metro bundler:
+
+   ```
+    npx expo start --dev-client
+   ```
+
+7. Press on key `a` to select the option to: `Open with Android`.
+
+App should now open and load successfully on your emulator.
+
+## Environment File Formats
 
 ### `app/mobile/.env`
 
@@ -131,8 +189,23 @@ CONNECT_REFRESH_URL=https://your-domain.com/connect-refresh
 STRIPE_WEBHOOK_SECRET=whsec_...
 
 # Optional geocoding configuration (for `geocode`):
-NOMINATIM_USER_AGENT=short-term-shift-work-marketplace (you@example.com)
-NOMINATIM_EMAIL=you@example.com
+#NOMINATIM_USER_AGENT=short-term-shift-work-marketplace (sebastianbury00@gmail.com)
+#NOMINATIM_EMAIL=sebastianbury00@gmail.com
+
+# Google Calendar credentials for calendar integration:
+GOOGLE_CLIENT_ID=...
+GOOGLE_CLIENT_SECRET=...
+GOOGLE_REDIRECT_URI=https://
+
+# Google Maps API key for geocoding and map features:
+GOOGLE_GEOCODING_API_KEY=...
+
+# Digital identity verification service credentials:
+DIDIT_API_KEY=...
+DIDIT_WEBHOOK_SECRET=...
+DIDIT_WORKFLOW_ID=...
+DIDIT_BASE_URL=https://verification.didit.me
+DIDIT_CALLBACK_URL=https://example.com/verification-complete
 ```
 
 **Note:** You are not required to create a `functions/.env file` as the backend is fully deployed on Firebase.
@@ -151,7 +224,7 @@ Legacy Notes:
 
 - **Onboarding**: Choose role “worker”, optionally add **experience summary** and **skills** (comma-separated). Used when applying for shifts.
 - **Browse shifts**: Open shifts list; **Apply for shift** creates an application (no direct “take”); already-applied shifts show “Applied”.
-- **Calendar**: Shows only *your* accepted shifts per day; card shows title, business, location, start–end time, rate.
+- **Calendar**: Shows only _your_ accepted shifts per day; card shows title, business, location, start–end time, rate.
 - **Receive payouts**: **Set up payment account** opens Stripe Connect onboarding. Status is only “Payment account connected” after Stripe reports `details_submitted`; the setup card is hidden once verified.
 - **Recent earnings**: Home shows payouts (shift title, amount, Paid/Pending) from completed shifts.
 
@@ -280,7 +353,6 @@ interface CreateShiftInput {
 
 ### Main Cloud Functions (Callable, region europe-west2)
 
-
 | Function                      | Purpose                                                                          |
 | ----------------------------- | -------------------------------------------------------------------------------- |
 | `createShift`                 | Business posts a new shift                                                       |
@@ -298,7 +370,6 @@ interface CreateShiftInput {
 | `getPayoutsForWorker`         | Worker gets their payout history                                                 |
 | `acceptShift`                 | (Legacy) Worker directly accepts a shift without application flow                |
 | `geocode`                     | Geocoding helper                                                                 |
-
 
 ## More Docs
 
@@ -430,4 +501,3 @@ Output (Response):
     }
 }
 ```
-
