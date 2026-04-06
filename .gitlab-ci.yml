@@ -1,5 +1,5 @@
 stages:
-  - install
+  - build_shared
   - build
   - lint
 
@@ -11,61 +11,46 @@ cache:
     - functions/node_modules/
     - app/mobile/node_modules/
 
-# ── Stage 1: Install all dependencies ─────────
-install:
-  stage: install
-  image: node:24
-  script:
-    - cd shared && npm install && cd ..
-    - cd functions && npm install && cd ..
-    - cd app/mobile && npm install && cd ..
-  artifacts:
-    paths:
-      - shared/node_modules/
-      - functions/node_modules/
-      - app/mobile/node_modules/
-    expire_in: 1 hour
-
-# ── Stage 2: Build shared types ───────────────────────────
+# ── Stage 1: Build shared types ───────────────────────────
 build_shared:
-  stage: build
-  image: node:24
-  needs: [install]
+  stage: build_shared
+  image: node:20
   script:
-    - npm run shared:build
+    - cd shared && npm install
+    - cd .. && npm run shared:build
   artifacts:
     paths:
-      - shared/
+      - shared/lib/
+      - shared/package.json
     expire_in: 1 hour
 
-# ── Stage 3: Build cloud functions ───────────────────────
+# ── Stage 2a: Build cloud functions ──────────────────────
 build_functions:
   stage: build
-  image: node:24
-  needs: [install, build_shared]
+  image: node:20
+  needs: [build_shared]
   script:
-    - cd functions
-    - npm run build
-  artifacts:
-    paths:
-      - functions/lib/
-    expire_in: 1 hour
+    - cd functions && npm install
+    - cd .. && npm run build
+    - npm run build:functions
 
-# ── Stage 4: Export Expo bundle (verifies frontend compiles)
+# ── Stage 2b: Export Expo bundle (verifies frontend compiles)
 export_mobile:
   stage: build
-  image: node:24
-  needs: [install, build_shared]
+  image: node:20
+  needs: [build_shared]
   before_script:
     - cp app/mobile/.env.example app/mobile/.env
   script:
-    - cd app/mobile
+    - cd shared && npm install
+    - cd ../app/mobile && npm install
     - npx expo export --platform android
 
-# ── Stage 5: Lint cloud functions ─────────────────────────
+# ── Stage 3: Lint cloud functions ─────────────────────────
 lint_functions:
   stage: lint
-  image: node:24
+  image: node:20
   needs: [build_functions]
   script:
-    - cd functions && npx eslint src/
+    - cd functions && npm install
+    - npx eslint src/
