@@ -30,17 +30,17 @@ echo [2/4] Installing dependencies...
 
 echo    Installing shared...
 cd shared
-call npm ci
+call npm ci --silent
 if errorlevel 1 goto :error
 
 echo    Installing functions...
 cd ..\functions
-call npm ci
+call npm ci --silent
 if errorlevel 1 goto :error
 
 echo    Installing mobile...
 cd ..\app\mobile
-call npm ci
+call npm ci --silent
 if errorlevel 1 goto :error
 
 cd ..\..

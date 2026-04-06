@@ -20,7 +20,7 @@
     "@react-navigation/native": "^7.1.8",
     "@shiftmarketplace/shared": "file:../../shared",
     "@stripe/stripe-react-native": "0.50.3",
-    "dotenv": "^17.3.1",
+    "dotenv": "^17.4.1",
     "expo": "~54.0.33",
     "expo-constants": "~18.0.13",
     "expo-dev-client": "~6.0.20",

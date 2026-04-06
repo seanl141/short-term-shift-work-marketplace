@@ -8,17 +8,22 @@ A Mobile Application for Short-Term Shift Work:
 
 ## Demo of Live Mobile App (Video)
 
-[YouTube Video](https://youtu.be/UamyJbFtAfk?si=nfhupIkN9Cn9uMx7) demonstrating the main features of our mobile app.
+- [YouTube Video - Release 1](https://youtu.be/UamyJbFtAfk?si=nfhupIkN9Cn9uMx7) demonstrating the main features of our mobile app.
+- YouTube Video - Release 2 demonstrating the main features of our mobile app.
 
 ## Table of Contents
 
-| Section                     | Link                          |
-| --------------------------- | ----------------------------- |
-| Prerequisites               | [Go](#prerequisites)          |
-| Use of Scrum Framework      | [Go](#use-of-scrum-framework) |
-| Quick Start (Recommended)   | [Go](#quick-start)            |
-| Manual Setup (Step-by-step) | [Go](#manual-setup)           |
-| Environment Variables       | [Go](#environment-variables)  |
+| Section                  | Link                          |
+| ------------------------ | ----------------------------- |
+| Prerequisites            | [Go](#prerequisites)          |
+| Use of Scrum (Agile)     | [Go](#use-of-scrum-framework) |
+| Setup & Installation     | [Go](#setup-and-installation) |
+| Manual Setup (No script) | [Go](#manual-setup)           |
+| Environment Variables    | [Go](#environment-variables)  |
+| App Flows                | [Go](#app-flows)              |
+| Shared Types             | [Go](#shared-types)           |
+| Cloud Functions          | [Go](#cloud-functions)        |
+| More Docs                | [Go](#more-docs)              |
 
 ## Use of Scrum Framework
 
@@ -53,12 +58,12 @@ Make sure you have the following installed, before building the app from source:
 - [Android Emulator](https://docs.expo.dev/get-started/set-up-your-environment/?platform=android&device=simulated&mode=development-build&buildEnv=local) created & running (Pixel 9 recommended)
 - Gradle (comes with Android)
 
-## Setup & Installation
+## Setup and Installation
 
 - Our cloud functions are all deployed to Firebase, so no extra setup has to be completed for the backend to work.
 - The app connects to the live Firebase backend automatically, when launched in an emulator.
 
-## Quick Start
+## Quick Start (Recommended)
 
 ### Option A: Install pre-built APK
 
@@ -82,7 +87,8 @@ App should now open and load successfully.
    **Windows:**
 
    ```
-   setup.bat
+   ./setup.bat # If using Powershell
+   setup.bat # If using Command Prompt
    ```
 
    **MacOS/Linux:**
@@ -237,7 +243,7 @@ Legacy Notes:
 - `STRIPE_WEBHOOK_SECRET` is optional and only needed for legacy webhook flows.
 - For geocoding, set `NOMINATIM_USER_AGENT` or `NOMINATIM_EMAIL`.
 
-## App Flows (Overview)
+## App Flows
 
 ### Worker
 
@@ -263,7 +269,7 @@ Legacy Notes:
 2. **Complete shift**: Business taps “Mark as completed” → `completeShift` captures the PaymentIntent, sets shift to completed, creates a payout record. If `payoutViaDestination` was set, the payout is marked paid (Stripe already moved funds at capture). Otherwise, if `STRIPE_PAYOUTS_ENABLED=true` and worker has `stripeAccountId`, a Stripe Transfer is created from the platform balance. The handler is idempotent: if the shift is already completed, it returns success without re-capturing.
 3. **Cancel / no-show**: Not implemented (would cancel the PaymentIntent to release the hold).
 
-## Shared Type Format Updates
+## Shared Types
 
 Source of truth: `shared/src/types/user.ts`, `shared/src/types/shift.ts`, and `shared/src/types/rating.ts`.
 
@@ -370,7 +376,7 @@ interface CreateShiftInput {
 }
 ```
 
-### Main Cloud Functions (Callable, region europe-west2)
+### Cloud Functions
 
 | Function                      | Purpose                                                                          |
 | ----------------------------- | -------------------------------------------------------------------------------- |
