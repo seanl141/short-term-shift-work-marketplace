@@ -14,10 +14,10 @@ cache:
 # ── Stage 1: Build shared types ───────────────────────────
 build_shared:
   stage: build_shared
-  image: node:20
+  image: node:24
   script:
     - cd shared && npm install
-    - cd .. && npm run shared:build
+    - npm run build
   artifacts:
     paths:
       - shared/lib/
@@ -27,17 +27,16 @@ build_shared:
 # ── Stage 2a: Build cloud functions ──────────────────────
 build_functions:
   stage: build
-  image: node:20
+  image: node:24
   needs: [build_shared]
   script:
     - cd functions && npm install
     - npm run build
-    - npm run build:functions
 
 # ── Stage 2b: Export Expo bundle (verifies frontend compiles)
 export_mobile:
   stage: build
-  image: node:20
+  image: node:24
   needs: [build_shared]
   before_script:
     - cp app/mobile/.env.example app/mobile/.env
@@ -49,7 +48,7 @@ export_mobile:
 # ── Stage 3: Lint cloud functions ─────────────────────────
 lint_functions:
   stage: lint
-  image: node:20
+  image: node:24
   needs: [build_functions]
   script:
     - cd functions && npm install
