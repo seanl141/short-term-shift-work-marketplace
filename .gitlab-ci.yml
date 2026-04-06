@@ -1,0 +1,71 @@
+stages:
+  - install
+  - build
+  - lint
+
+# ── Cache node_modules across pipeline runs ───────────────
+cache:
+  key: ${CI_COMMIT_REF_SLUG}
+  paths:
+    - shared/node_modules/
+    - functions/node_modules/
+    - app/mobile/node_modules/
+
+# ── Stage 1: Install all dependencies ─────────
+install:
+  stage: install
+  image: node:24
+  script:
+    - cd shared && npm install && cd ..
+    - cd functions && npm install && cd ..
+    - cd app/mobile && npm install && cd ..
+  artifacts:
+    paths:
+      - shared/node_modules/
+      - functions/node_modules/
+      - app/mobile/node_modules/
+    expire_in: 1 hour
+
+# ── Stage 2: Build shared types ───────────────────────────
+build_shared:
+  stage: build
+  image: node:24
+  needs: [install]
+  script:
+    - npm run shared:build
+  artifacts:
+    paths:
+      - shared/
+    expire_in: 1 hour
+
+# ── Stage 3: Build cloud functions ───────────────────────
+build_functions:
+  stage: build
+  image: node:24
+  needs: [install, build_shared]
+  script:
+    - cd functions
+    - npm run build
+  artifacts:
+    paths:
+      - functions/lib/
+    expire_in: 1 hour
+
+# ── Stage 4: Export Expo bundle (verifies frontend compiles)
+export_mobile:
+  stage: build
+  image: node:24
+  needs: [install, build_shared]
+  before_script:
+    - cp app/mobile/.env.example app/mobile/.env
+  script:
+    - cd app/mobile
+    - npx expo export --platform android
+
+# ── Stage 5: Lint cloud functions ─────────────────────────
+lint_functions:
+  stage: lint
+  image: node:24
+  needs: [build_functions]
+  script:
+    - cd functions && npx eslint src/

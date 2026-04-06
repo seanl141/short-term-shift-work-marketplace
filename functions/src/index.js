@@ -1,6 +1,6 @@
 require("dotenv").config();
 
-const { getFirestore, FieldValue } = require("firebase-admin/firestore");
+const {getFirestore, FieldValue} = require("firebase-admin/firestore");
 
 if (!process.env.STRIPE_SECRET_KEY) {
   throw new Error("Missing STRIPE_SECRET_KEY in functions/.env");
@@ -21,21 +21,23 @@ const stripe = new Stripe(process.env.STRIPE_SECRET_KEY);
 admin.initializeApp();
 const app = express();
 
-app.post("/webhooks/stripe", express.raw({ type: "application/json" }), async (req, res) => {
+app.post("/webhooks/stripe", express.raw({type: "application/json"}), async (req, res) => {
   console.log("HIT /webhooks/stripe", req.headers["stripe-signature"] ? "has_sig" : "no_sig");
 
   const sig = req.headers["stripe-signature"];
- 
+
   if (!sig) return res.status(400).send("Missing stripe-signature");
-  if (!process.env.STRIPE_WEBHOOK_SECRET) return res.status(500).send("Missing webhook secret");
+  if (!process.env.STRIPE_WEBHOOK_SECRET) {
+    return res.status(500).send("Missing webhook");
+  }
 
   let event;
   try {
-    const rawBody = req.rawBody ?? req.body; 
+    const rawBody = req.rawBody || req.body;
     event = stripe.webhooks.constructEvent(
-      rawBody,
-      sig,
-      process.env.STRIPE_WEBHOOK_SECRET
+        rawBody,
+        sig,
+        process.env.STRIPE_WEBHOOK_SECRET,
     );
     console.log("Stripe event type:", event.type);
   } catch (err) {
@@ -48,16 +50,16 @@ app.post("/webhooks/stripe", express.raw({ type: "application/json" }), async (r
       const pi = event.data.object;
 
       await getFirestore().collection("payments").doc(pi.id).set(
-        {
-          status: pi.status,
-          updatedAt: FieldValue.serverTimestamp(),
-          metadata: pi.metadata || {},
-        },
-        { merge: true }
+          {
+            status: pi.status,
+            updatedAt: FieldValue.serverTimestamp(),
+            metadata: pi.metadata || {},
+          },
+          {merge: true},
       );
     }
 
-    return res.json({ received: true });
+    return res.json({received: true});
   } catch (e) {
     console.error("Webhook handler error:", e);
     return res.status(500).send("Webhook handler failed");
@@ -77,17 +79,17 @@ app.get("/health", (req, res) => {
 
 app.post("/payments/create-intent", async (req, res) => {
   try {
-    const { amountCents, shiftId } = req.body;
+    const {amountCents, shiftId} = req.body;
 
     if (!Number.isInteger(amountCents) || amountCents <= 0) {
-      return res.status(400).json({ error: "amountCents must be a positive integer" });
+      return res.status(400).json({error: "amountCents must be positive"});
     }
 
     const pi = await stripe.paymentIntents.create({
       amount: amountCents,
       currency: "eur",
-      automatic_payment_methods: { enabled: true },
-      metadata: { shiftId: shiftId || "" },
+      automatic_payment_methods: {enabled: true},
+      metadata: {shiftId: shiftId || ""},
     });
 
     await getFirestore().collection("payments").doc(pi.id).set({
@@ -98,10 +100,10 @@ app.post("/payments/create-intent", async (req, res) => {
       updatedAt: FieldValue.serverTimestamp(),
     });
 
-    return res.json({ clientSecret: pi.client_secret, paymentIntentId: pi.id });
+    return res.json({clientSecret: pi.client_secret, paymentIntentId: pi.id});
   } catch (e) {
     console.error("create-intent error:", e);
-    return res.status(500).json({ error: "internal_error" });
+    return res.status(500).json({error: "internal_error"});
   }
 });
 
