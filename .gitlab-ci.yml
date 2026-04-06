@@ -31,7 +31,7 @@ build_functions:
   needs: [build_shared]
   script:
     - cd functions && npm install
-    - cd .. && npm run build
+    - npm run build
     - npm run build:functions
 
 # ── Stage 2b: Export Expo bundle (verifies frontend compiles)
