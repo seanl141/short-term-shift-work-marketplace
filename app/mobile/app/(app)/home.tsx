@@ -1915,6 +1915,18 @@ export default function HomeScreen() {
                 <Text style={styles.secondaryButtonText}>Your Shifts</Text>
               </Pressable>
 
+              <Pressable
+                style={({ pressed }) => [
+                  styles.secondaryButton,
+                  styles.businessProfileButton,
+                  pressed && { opacity: 0.95 },
+                ]}
+                onPress={() => router.push("/(app)/business-profile")}
+              >
+                <Ionicons name="business-outline" size={20} color="#0F172A" />
+                <Text style={styles.secondaryButtonText}>Business Profile</Text>
+              </Pressable>
+
               {visibleWorkerCancelNotices.length > 0 ? (
                 <View style={styles.workerCancelBanner}>
                   <Pressable
@@ -2462,6 +2474,10 @@ const styles = StyleSheet.create({
   },
   profileButton: {
     marginBottom: 10,
+  },
+  businessProfileButton: {
+    marginTop: 10,
+    marginBottom: 4,
   },
   secondaryButtonText: { color: "#0F172A", fontWeight: "900", fontSize: 16 },
 

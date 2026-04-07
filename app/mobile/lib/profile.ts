@@ -43,6 +43,14 @@ export interface UpdateWorkerProfileInput {
   skills: string[];
 }
 
+export interface UpdateBusinessProfileInput {
+  fullName: string;
+  phone: string;
+  businessName: string;
+  businessAddress: string;
+  businessDescription?: string;
+}
+
 const isPhoneTakenByAnotherUser = async (
   uid: string,
   phone: string,
@@ -84,6 +92,54 @@ export const updateWorkerProfile = async (
       phone,
       experienceSummary: experienceSummary || null,
       skills,
+    } satisfies Partial<UserProfile>,
+    { merge: true },
+  );
+
+  if (auth.currentUser?.uid === uid) {
+    await updateAuthProfile(auth.currentUser, { displayName: fullName });
+  }
+};
+
+export const updateBusinessProfile = async (
+  uid: string,
+  input: UpdateBusinessProfileInput,
+): Promise<void> => {
+  if (!uid) {
+    throw new Error("Missing user id.");
+  }
+
+  const fullName = input.fullName.trim();
+  const phone = input.phone.trim();
+  const businessName = input.businessName.trim();
+  const businessAddress = input.businessAddress.trim();
+  const businessDescription = (input.businessDescription ?? "").trim();
+
+  if (!fullName || !phone) {
+    throw new Error("Please complete your full name and phone number.");
+  }
+
+  if (!businessName || !businessAddress) {
+    throw new Error("Please add your business name and address.");
+  }
+
+  // Only enforce uniqueness when the phone number actually changes.
+  const existingProfile = await getUserProfile(uid);
+  const existingPhone = (existingProfile?.phone ?? "").trim();
+  if (existingPhone !== phone) {
+    if (await isPhoneTakenByAnotherUser(uid, phone)) {
+      throw new Error("That phone number is already in use.");
+    }
+  }
+
+  await setDoc(
+    doc(db, "users", uid),
+    {
+      fullName,
+      phone,
+      businessName,
+      businessAddress,
+      businessDescription: businessDescription || null,
     } satisfies Partial<UserProfile>,
     { merge: true },
   );
