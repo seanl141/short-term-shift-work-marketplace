@@ -243,7 +243,10 @@ export const processWorkerCv = onCall(
       }
 
       const [fileBuffer] = await storageFile.download();
-      const extracted = await extractWorkerCvText(fileBuffer, actualContentType);
+      const extracted = await extractWorkerCvText(
+        fileBuffer,
+        actualContentType,
+      );
       const parsedSkills = extractLikelySkillsFromText(extracted.text);
       const cvProcessedAt = new Date().toISOString();
       const cvParsingStatus = extracted.status;

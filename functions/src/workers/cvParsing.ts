@@ -8,7 +8,13 @@ type PdfParseResult = {
   text?: string;
 };
 
-const pdfParse = require("pdf-parse") as (
+// const pdfParse = require("pdf-parse") as (
+//   dataBuffer: Buffer,
+// ) => Promise<PdfParseResult>;
+
+// This handles the way pdf-parse exports itself in most Node environments
+const pdfParseImport = require("pdf-parse");
+const pdfParse = (pdfParseImport.default || pdfParseImport) as (
   dataBuffer: Buffer,
 ) => Promise<PdfParseResult>;
 
@@ -23,16 +29,16 @@ const ALLOWED_WORKER_CV_CONTENT_TYPES = new Set([
   "image/heif",
 ]);
 
-export const buildWorkerCvStoragePath = (
-  uid: string,
-  extension = "pdf",
-) => `worker-cvs/${uid}/latest-cv.${extension}`;
+export const buildWorkerCvStoragePath = (uid: string, extension = "pdf") =>
+  `worker-cvs/${uid}/latest-cv.${extension}`;
 
 export const normalizeWorkerCvContentType = (contentType?: string | null) =>
   contentType?.trim().toLowerCase() ?? "";
 
 export const isAllowedWorkerCvContentType = (contentType?: string | null) =>
-  ALLOWED_WORKER_CV_CONTENT_TYPES.has(normalizeWorkerCvContentType(contentType));
+  ALLOWED_WORKER_CV_CONTENT_TYPES.has(
+    normalizeWorkerCvContentType(contentType),
+  );
 
 const escapeRegExp = (value: string) =>
   value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -123,5 +129,7 @@ export const extractWorkerCvText = async (
     };
   }
 
-  throw new Error("Unsupported CV file type. Please upload a PDF or common image format.");
+  throw new Error(
+    "Unsupported CV file type. Please upload a PDF or common image format.",
+  );
 };
