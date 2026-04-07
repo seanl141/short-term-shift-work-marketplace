@@ -16,6 +16,7 @@ import { useFocusEffect } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Calendar } from "react-native-calendars";
 import type { Shift } from "@shiftmarketplace/shared";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
   getCalendarShifts,
   workerCancelAcceptedShift,
@@ -50,6 +51,9 @@ const isCancelledStatus = (status?: string) => {
   const s = (status ?? "").trim().toLowerCase();
   return s === "cancelled" || s.startsWith("cancelled_");
 };
+
+const emergencyRejectedDismissedStorageKey = (workerUid: string) =>
+  `worker:calendarEmergencyRejectedDismissed:${workerUid}`;
 
 const formatDate = (iso: string) => {
   if (!iso) return "—";
@@ -107,6 +111,10 @@ export default function CalendarScreen() {
   const [emergencyDecidedByShiftId, setEmergencyDecidedByShiftId] = useState<
     Record<string, "accepted" | "rejected">
   >({});
+  const [
+    dismissedEmergencyRejectedShiftIds,
+    setDismissedEmergencyRejectedShiftIds,
+  ] = useState<string[]>([]);
   const [markedDates, setMarkedDates] = useState<
     Record<string, { marked: boolean; dotColor: string }>
   >({});
@@ -134,6 +142,18 @@ export default function CalendarScreen() {
       else setRefreshing(true);
 
       try {
+        try {
+          const raw = await AsyncStorage.getItem(
+            emergencyRejectedDismissedStorageKey(uid),
+          );
+          const ids = raw ? (JSON.parse(raw) as unknown) : [];
+          setDismissedEmergencyRejectedShiftIds(
+            Array.isArray(ids) ? ids.filter((v) => typeof v === "string") : [],
+          );
+        } catch {
+          setDismissedEmergencyRejectedShiftIds([]);
+        }
+
         const all = await getCalendarShifts();
         const myShifts = (all ?? [])
           .filter((s) => s && s.assignedWorkerId === uid)
@@ -210,6 +230,23 @@ export default function CalendarScreen() {
         setLoading(false);
         setRefreshing(false);
       }
+    },
+    [uid],
+  );
+
+  const dismissEmergencyRejected = useCallback(
+    async (shiftId: string) => {
+      const sid = (shiftId ?? "").trim();
+      if (!sid || !uid) return;
+      setDismissedEmergencyRejectedShiftIds((prev) => {
+        if (prev.includes(sid)) return prev;
+        const next = [...prev, sid];
+        void AsyncStorage.setItem(
+          emergencyRejectedDismissedStorageKey(uid),
+          JSON.stringify(next),
+        ).catch(() => {});
+        return next;
+      });
     },
     [uid],
   );
@@ -631,6 +668,9 @@ export default function CalendarScreen() {
                         decided === "accepted";
                       if (!showEmergencyRow) return null;
                       if (decided === "rejected") {
+                        if (dismissedEmergencyRejectedShiftIds.includes(shiftKey)) {
+                          return null;
+                        }
                         return (
                           <View
                             style={styles.emergencyRejectedBar}
@@ -654,6 +694,20 @@ export default function CalendarScreen() {
                                 be marked as a no-show.
                               </Text>
                             </View>
+                            <Pressable
+                              style={({ pressed }) => [
+                                styles.emergencyRejectedDismissBtn,
+                                pressed && { opacity: 0.88 },
+                              ]}
+                              onPress={() => void dismissEmergencyRejected(shift.id)}
+                              hitSlop={{ top: 10, bottom: 10, left: 6, right: 6 }}
+                              accessibilityRole="button"
+                              accessibilityLabel="Dismiss emergency rejection notice"
+                            >
+                              <Text style={styles.emergencyRejectedDismissText}>
+                                Dismiss
+                              </Text>
+                            </Pressable>
                           </View>
                         );
                       }
@@ -1175,7 +1229,7 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     alignItems: "flex-start",
     gap: 10,
-    marginBottom: 10,
+    marginBottom: 2,
   },
   cardTitle: {
     flex: 1,
@@ -1350,15 +1404,29 @@ const styles = StyleSheet.create({
   emergencyRejectedBarText: {
     color: "#991B1B",
     fontWeight: "800",
-    fontSize: 14,
-    lineHeight: 19,
+    fontSize: 13,
+    lineHeight: 18,
   },
   emergencyRejectedBarSub: {
-    fontSize: 12,
+    fontSize: 11,
     fontWeight: "600",
     color: "#B91C1C",
-    lineHeight: 16,
+    lineHeight: 15,
     opacity: 0.92,
+  },
+  emergencyRejectedDismissBtn: {
+    alignSelf: "center",
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#FECACA",
+  },
+  emergencyRejectedDismissText: {
+    color: "#B91C1C",
+    fontWeight: "900",
+    fontSize: 12,
   },
   emergencyAcceptedNoticeBar: {
     marginTop: 4,
