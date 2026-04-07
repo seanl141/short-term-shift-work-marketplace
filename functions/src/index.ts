@@ -45,13 +45,10 @@ export { getMyNoShowCount30d } from "./shifts/getMyNoShowCount30d";
 export { getShiftsByIds } from "./shifts/getShiftsByIds";
 export { rateBusinessForShift } from "./ratings/rateBusinessForShift";
 export { getBusinessRatingsForShifts } from "./ratings/getBusinessRatingsForShifts";
-<<<<<<< HEAD
 export { getBusinessRatingsForBusiness } from "./ratings/getBusinessRatingsForBusiness";
 export { getWorkerRatingsForWorker } from "./ratings/getWorkerRatingsForWorker";
 export { getShiftDetails } from "./shifts/getShiftDetails";
 export { getShiftPaymentClientSecret } from "./shifts/getShiftPaymentClientSecret";
 export { expirePostedShifts } from "./shifts/expirePostedShifts";
 export { autoCompleteStaleAssignedShifts } from "./shifts/autoCompleteStaleAssignedShifts";
-=======
 export { processWorkerCv } from "./workers/processWorkerCv";
->>>>>>> feature/read-cv
