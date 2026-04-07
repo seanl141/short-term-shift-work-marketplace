@@ -20,12 +20,8 @@ import type {
   ShiftApplicationStatus,
   BusinessRating,
   UserProfile,
-<<<<<<< HEAD
 } from "@shiftmarketplace/shared";
 import { applicationStatusByShiftIdFromApplications } from "@shiftmarketplace/shared";
-=======
-} from "@/lib/shared";
->>>>>>> feature/read-cv
 import {
   createApplication,
   getMyApplications,
@@ -304,9 +300,7 @@ export default function ShiftsScreen() {
 
         if (userProfile?.role === "business") {
           const allShifts = await getShifts({ mine: true, limit: 100 });
-          setShifts(
-            allShifts.filter((shift) => shift.businessId === userId),
-          );
+          setShifts(allShifts.filter((shift) => shift.businessId === userId));
         } else {
           const [openShifts, myApps] = await Promise.all([
             getShifts({ status: "posted", limit: 50 }),
@@ -841,11 +835,9 @@ export default function ShiftsScreen() {
               appStatus === "cancelled_by_worker_excused";
             const isPending = appStatus === "pending";
             const isRejected = appStatus === "rejected";
-            const isBusinessCancelled =
-              appStatus === "cancelled_by_business";
+            const isBusinessCancelled = appStatus === "cancelled_by_business";
             const isWorkerCancelled = appStatus === "cancelled_by_worker";
-            const isWorkerExcused =
-              appStatus === "cancelled_by_worker_excused";
+            const isWorkerExcused = appStatus === "cancelled_by_worker_excused";
             const buttonDisabled = applyingShiftId === item.id || blocksApply;
             const label =
               applyingShiftId === item.id
@@ -854,15 +846,15 @@ export default function ShiftsScreen() {
                   ? "Cancelled by employer"
                   : isWorkerExcused
                     ? "Excused · no pay"
-                  : isWorkerCancelled
-                    ? "Cancelled by you"
-                  : isRejected
-                    ? "Rejected"
-                    : appStatus === "pending"
-                      ? "Applied"
-                      : appStatus === "accepted"
-                        ? "Accepted"
-                        : "Apply for shift";
+                    : isWorkerCancelled
+                      ? "Cancelled by you"
+                      : isRejected
+                        ? "Rejected"
+                        : appStatus === "pending"
+                          ? "Applied"
+                          : appStatus === "accepted"
+                            ? "Accepted"
+                            : "Apply for shift";
             return (
               <View style={styles.workerActions}>
                 <View style={styles.applySlot}>
@@ -903,7 +895,10 @@ export default function ShiftsScreen() {
                       accessibilityLabel="Withdraw application"
                     >
                       {withdrawingShiftId === item.id ? (
-                        <ActivityIndicator size="small" color={WITHDRAW_BTN_ICON} />
+                        <ActivityIndicator
+                          size="small"
+                          color={WITHDRAW_BTN_ICON}
+                        />
                       ) : (
                         <Ionicons
                           name="arrow-undo-outline"
@@ -1924,7 +1919,6 @@ const styles = StyleSheet.create({
   },
   emptyTitle: { fontSize: 16, fontWeight: "900", color: "#0F172A" },
   emptySub: { marginTop: 6, color: "#64748B", textAlign: "center" },
-<<<<<<< HEAD
   moreDetailsButton: {
     width: 44,
     height: 44,
@@ -2016,6 +2010,4 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
     fontWeight: "900",
   },
-=======
->>>>>>> feature/read-cv
 });

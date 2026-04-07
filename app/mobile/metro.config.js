@@ -2,7 +2,6 @@ const path = require("path");
 const { getDefaultConfig } = require("expo/metro-config");
 
 const projectRoot = __dirname;
-<<<<<<< HEAD
 /** Repo root: app/mobile → ../.. */
 const workspaceRoot = path.resolve(projectRoot, "../..");
 
@@ -14,14 +13,12 @@ config.watchFolders = [workspaceRoot];
 // Built entry only — avoids Metro mis-resolving the package to package.json as JS
 // (which caused: Unexpected token … "{"name"…" is not valid JSON).
 const sharedMain = path.resolve(workspaceRoot, "shared", "dist", "index.js");
-=======
-const sharedDist = path.resolve(projectRoot, "../../shared/dist");
+//const sharedDist = path.resolve(projectRoot, "../../shared/dist");
 
-const config = getDefaultConfig(projectRoot);
+// const config = getDefaultConfig(projectRoot);
 
 // Watch only built shared output
-config.watchFolders = [sharedDist];
->>>>>>> feature/read-cv
+//config.watchFolders = [sharedDist];
 
 // Prefer CommonJS for Firebase to avoid duplicated module instances.
 config.resolver.mainFields = ["react-native", "main"];
