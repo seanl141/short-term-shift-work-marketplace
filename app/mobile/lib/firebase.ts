@@ -3,12 +3,13 @@ import { getApps, initializeApp, getApp } from "firebase/app";
 import {
   connectAuthEmulator,
   getAuth,
-  getReactNativePersistence,
   initializeAuth,
   type Auth,
 } from "firebase/auth";
+import * as FirebaseAuth from "firebase/auth";
 import { connectFirestoreEmulator, getFirestore } from "firebase/firestore";
 import { connectFunctionsEmulator, getFunctions } from "firebase/functions";
+import { connectStorageEmulator, getStorage } from "firebase/storage";
 
 const firebaseConfig = {
   apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY ?? "",
@@ -33,6 +34,14 @@ if (missingConfigKeys.length > 0) {
 const app = getApps().length > 0 ? getApp() : initializeApp(firebaseConfig);
 
 let auth: Auth;
+const getReactNativePersistence =
+  (
+    FirebaseAuth as typeof FirebaseAuth & {
+      getReactNativePersistence?: (
+        storage: unknown,
+      ) => FirebaseAuth.Persistence;
+    }
+  ).getReactNativePersistence ?? null;
 const asyncStorage = (() => {
   try {
     return require("@react-native-async-storage/async-storage").default;
@@ -41,7 +50,7 @@ const asyncStorage = (() => {
   }
 })();
 
-if (asyncStorage) {
+if (asyncStorage && getReactNativePersistence) {
   try {
     auth = initializeAuth(app, {
       persistence: getReactNativePersistence(asyncStorage),
@@ -55,6 +64,7 @@ if (asyncStorage) {
 
 const db = getFirestore(app);
 const functions = getFunctions(app, "europe-west2");
+const storage = getStorage(app);
 
 const useEmulators = process.env.EXPO_PUBLIC_USE_EMULATORS === "true";
 const emulatorHost =
@@ -77,9 +87,10 @@ if (useEmulators) {
     });
     connectFirestoreEmulator(db, emulatorHost, 8080);
     connectFunctionsEmulator(functions, emulatorHost, 5001);
+    connectStorageEmulator(storage, emulatorHost, 9199);
 
     globalWithEmulators.__emulatorsConnected = true;
   }
 }
 
-export { app, auth, db, functions };
+export { app, auth, db, functions, storage };

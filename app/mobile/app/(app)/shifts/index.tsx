@@ -20,8 +20,12 @@ import type {
   ShiftApplicationStatus,
   BusinessRating,
   UserProfile,
+<<<<<<< HEAD
 } from "@shiftmarketplace/shared";
 import { applicationStatusByShiftIdFromApplications } from "@shiftmarketplace/shared";
+=======
+} from "@/lib/shared";
+>>>>>>> feature/read-cv
 import {
   createApplication,
   getMyApplications,
@@ -1920,6 +1924,7 @@ const styles = StyleSheet.create({
   },
   emptyTitle: { fontSize: 16, fontWeight: "900", color: "#0F172A" },
   emptySub: { marginTop: 6, color: "#64748B", textAlign: "center" },
+<<<<<<< HEAD
   moreDetailsButton: {
     width: 44,
     height: 44,
@@ -2011,4 +2016,6 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
     fontWeight: "900",
   },
+=======
+>>>>>>> feature/read-cv
 });

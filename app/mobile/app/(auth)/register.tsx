@@ -13,8 +13,13 @@ import {
 import { Link, useRouter , useLocalSearchParams } from "expo-router";
 import { createUserWithEmailAndPassword, updateProfile } from "firebase/auth";
 import { doc, setDoc } from "firebase/firestore";
+<<<<<<< HEAD
 
 import type { RegisterInput, UserProfile, UserRole } from "@shiftmarketplace/shared";
+=======
+import { useLocalSearchParams } from "expo-router";
+import type { RegisterInput, UserProfile, UserRole } from "@/lib/shared";
+>>>>>>> feature/read-cv
 import { auth, db } from "../../lib/firebase";
 import { getOnboardingIntentRole } from "../../lib/onboardingIntent";
 import {
@@ -422,6 +427,7 @@ const styles = StyleSheet.create({
     color: BLUE,
     fontWeight: "800",
   },
+<<<<<<< HEAD
   modalBackdrop: {
     flex: 1,
     backgroundColor: "rgba(15, 23, 42, 0.35)",
@@ -464,4 +470,6 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.92,
   },
+=======
+>>>>>>> feature/read-cv
 });

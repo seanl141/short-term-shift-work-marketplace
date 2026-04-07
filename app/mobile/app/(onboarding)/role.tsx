@@ -1,5 +1,10 @@
 import { Fragment, useEffect, useState } from "react";
 import {
+<<<<<<< HEAD
+=======
+  ActivityIndicator,
+  Alert,
+>>>>>>> feature/read-cv
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -12,13 +17,32 @@ import {
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { doc, setDoc } from "firebase/firestore";
 import * as Location from "expo-location";
-import type { UserProfile, UserRole } from "@shiftmarketplace/shared";
+import {
+  dedupeWorkerSkills,
+  type UserProfile,
+  type UserRole,
+} from "@/lib/shared";
+import WorkerProfileFields from "../../components/worker/WorkerProfileFields";
 import { auth, db } from "../../lib/firebase";
+import {
+  buildWorkerProfileDetailsPatch,
+  getUserProfile,
+} from "../../lib/profile";
 import {
   clearOnboardingIntentRole,
   getOnboardingIntentRole,
 } from "../../lib/onboardingIntent";
+<<<<<<< HEAD
 import { AppTextNoticeModal } from "../../components/AppTextNoticeModal";
+=======
+import {
+  emptyWorkerCvState,
+  errorMessageFor,
+  type WorkerCvFormState,
+  workerCvStateFromProfile,
+} from "../../lib/workerProfileForm";
+import { uploadAndProcessWorkerCv } from "../../lib/workerCvFlow";
+>>>>>>> feature/read-cv
 
 const BLUE = "#1D4ED8";
 
@@ -51,17 +75,22 @@ const buildErrorMessage = (
   return null;
 };
 
-export default function RoleSelectionScreen() {
+function RoleSelectionScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ intent?: string }>();
   const roleFromParams: UserRole | null =
     params.intent === "worker" ? "worker" : params.intent === "business" ? "business" : null;
+
+  const [initializing, setInitializing] = useState(true);
   const [fixedRole, setFixedRole] = useState<UserRole | null>(roleFromParams);
   const [businessName, setBusinessName] = useState("");
   const [businessDescription, setBusinessDescription] = useState("");
   const [businessAddress, setBusinessAddress] = useState("");
-  const [skills, setSkills] = useState("");
   const [experienceSummary, setExperienceSummary] = useState("");
+  const [selectedSkills, setSelectedSkills] = useState<string[]>([]);
+  const [parsedSkills, setParsedSkills] = useState<string[]>([]);
+  const [cvState, setCvState] = useState<WorkerCvFormState>(emptyWorkerCvState);
+  const [cvBusy, setCvBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [locationNoticeOpen, setLocationNoticeOpen] = useState(false);
@@ -74,7 +103,10 @@ export default function RoleSelectionScreen() {
     }
 
     void getOnboardingIntentRole().then((stored) => {
-      if (!active) return;
+      if (!active) {
+        return;
+      }
+
       if (stored) {
         setFixedRole(stored);
       } else {
@@ -86,6 +118,45 @@ export default function RoleSelectionScreen() {
       active = false;
     };
   }, [roleFromParams, router]);
+
+  useEffect(() => {
+    let active = true;
+    const user = auth.currentUser;
+
+    if (!user) {
+      router.replace("/(auth)/login");
+      return;
+    }
+
+    void getUserProfile(user.uid)
+      .then((profile) => {
+        if (!active || !profile) {
+          return;
+        }
+
+        setBusinessName(profile.businessName ?? "");
+        setBusinessDescription(profile.businessDescription ?? "");
+        setBusinessAddress(profile.businessAddress ?? "");
+        setExperienceSummary(profile.experienceSummary ?? "");
+        setSelectedSkills(dedupeWorkerSkills(profile.skills ?? []));
+        setParsedSkills(dedupeWorkerSkills(profile.parsedSkills ?? []));
+        setCvState(workerCvStateFromProfile(profile));
+      })
+      .catch(() => {
+        if (active) {
+          setError("Unable to load your saved onboarding details right now.");
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setInitializing(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [router]);
 
   const requestLocation = async () => {
     try {
@@ -105,6 +176,53 @@ export default function RoleSelectionScreen() {
       };
     } catch {
       return null;
+    }
+  };
+
+  const handleSelectCv = async () => {
+    const uid = auth.currentUser?.uid ?? "";
+    if (!uid) {
+      router.replace("/(auth)/login");
+      return;
+    }
+
+    setError(null);
+    setCvBusy(true);
+
+    try {
+      const processedCv = await uploadAndProcessWorkerCv(uid, (partialState) => {
+        setCvState((prev) => ({
+          ...prev,
+          ...partialState,
+        }));
+      });
+
+      if (!processedCv) {
+        return;
+      }
+
+      setParsedSkills(processedCv.parsedSkills);
+      setSelectedSkills((prev) =>
+        dedupeWorkerSkills([...prev, ...processedCv.parsedSkills]),
+      );
+      setCvState(processedCv.cvState);
+    } catch (cvError) {
+      const message = errorMessageFor(
+        cvError,
+        "Unable to upload your CV right now. Please try again.",
+      );
+      setCvState((prev) => ({
+        ...prev,
+        cvParsingStatus:
+          prev.cvParsingStatus === "processing" || prev.cvParsingStatus === "uploaded"
+            ? "failed"
+            : prev.cvParsingStatus,
+        cvParsingError: message,
+        cvStatusMessage: message,
+      }));
+      setError(message);
+    } finally {
+      setCvBusy(false);
     }
   };
 
@@ -146,18 +264,32 @@ export default function RoleSelectionScreen() {
 
       if (fixedRole === "worker") {
         payload.location = await requestLocation();
-        payload.skills = skills
-          .split(",")
-          .map((s) => s.trim())
-          .filter(Boolean);
-        payload.experienceSummary = experienceSummary.trim() || null;
+        Object.assign(
+          payload,
+          buildWorkerProfileDetailsPatch({
+            experienceSummary,
+            skills: selectedSkills,
+            parsedSkills,
+            cvFileName: cvState.cvFileName,
+            cvContentType: cvState.cvContentType,
+            cvSizeBytes: cvState.cvSizeBytes,
+            cvPath: cvState.cvPath,
+            cvUrl: cvState.cvUrl,
+            cvUploadedAt: cvState.cvUploadedAt,
+            cvProcessedAt: cvState.cvProcessedAt,
+            cvParsingStatus: cvState.cvParsingStatus,
+            cvParsingError: cvState.cvParsingError,
+          }),
+        );
       }
 
       await setDoc(doc(db, "users", user.uid), payload, { merge: true });
       await clearOnboardingIntentRole();
       router.replace("/(app)/home");
-    } catch {
-      setError("Unable to save your profile. Please try again.");
+    } catch (saveError) {
+      setError(
+        errorMessageFor(saveError, "Unable to save your profile. Please try again."),
+      );
     } finally {
       setSaving(false);
     }
@@ -179,32 +311,41 @@ export default function RoleSelectionScreen() {
             Tell us a little more so we can set up your profile.
           </Text>
 
-          {fixedRole === "worker" ? (
-            <View style={styles.section}>
-              <TextInput
-                style={[styles.input, styles.textArea]}
-                placeholder="Experience summary (e.g. 2 years hospitality, barista)"
-                placeholderTextColor="#94A3B8"
-                value={experienceSummary}
-                onChangeText={setExperienceSummary}
-                multiline
-                numberOfLines={3}
-                cursorColor={BLUE}
-                selectionColor={BLUE}   
-              />
-              <TextInput
-                style={styles.input}
-                placeholder="Skills (comma-separated, e.g. Barista, Customer service)"
-                placeholderTextColor="#94A3B8"
-                value={skills}
-                onChangeText={setSkills}
-                cursorColor={BLUE}
-                selectionColor={BLUE}                  
-              />
+          {initializing ? (
+            <View style={styles.loadingState}>
+              <ActivityIndicator size="large" color={BLUE} />
             </View>
           ) : null}
 
-          {fixedRole === "business" ? (
+          {!initializing && fixedRole === "worker" ? (
+            <View style={styles.section}>
+              <WorkerProfileFields
+                experienceSummary={experienceSummary}
+                onExperienceSummaryChange={setExperienceSummary}
+                selectedSkills={selectedSkills}
+                onSelectedSkillsChange={setSelectedSkills}
+                parsedSkills={parsedSkills}
+                cvFileName={cvState.cvFileName}
+                cvContentType={cvState.cvContentType}
+                cvSizeBytes={cvState.cvSizeBytes}
+                cvParsingStatus={cvState.cvParsingStatus}
+                cvParsingError={cvState.cvParsingError}
+                cvStatusMessage={cvState.cvStatusMessage}
+                cvBusy={cvBusy}
+                isOnboarding
+                onSelectCv={handleSelectCv}
+              />
+              {!cvState.cvPath ? (
+                <Text style={styles.cvPrompt}>
+                  You can continue without a CV, but uploading one now helps us
+                  prefill your skills and gives employers more context when they
+                  review your profile.
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
+
+          {!initializing && fixedRole === "business" ? (
             <View style={styles.section}>
               <TextInput
                 style={styles.input}
@@ -213,7 +354,7 @@ export default function RoleSelectionScreen() {
                 value={businessName}
                 onChangeText={setBusinessName}
                 cursorColor={BLUE}
-                selectionColor={BLUE}                  
+                selectionColor={BLUE}
               />
               <TextInput
                 style={[styles.input, styles.textArea]}
@@ -224,7 +365,7 @@ export default function RoleSelectionScreen() {
                 multiline
                 numberOfLines={3}
                 cursorColor={BLUE}
-                selectionColor={BLUE}                  
+                selectionColor={BLUE}
               />
               <TextInput
                 style={styles.input}
@@ -233,7 +374,7 @@ export default function RoleSelectionScreen() {
                 value={businessAddress}
                 onChangeText={setBusinessAddress}
                 cursorColor={BLUE}
-                selectionColor={BLUE}                  
+                selectionColor={BLUE}
               />
             </View>
           ) : null}
@@ -244,10 +385,10 @@ export default function RoleSelectionScreen() {
             style={({ pressed }) => [
               styles.button,
               pressed && { opacity: 0.95 },
-              saving && { opacity: 0.6 },
+              (saving || initializing) && { opacity: 0.6 },
             ]}
             onPress={handleContinue}
-            disabled={saving}
+            disabled={saving || initializing}
           >
             <Text style={styles.buttonText}>
               {saving ? "Saving..." : "Continue"}
@@ -286,6 +427,7 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.08,
     shadowRadius: 18,
     elevation: 4,
+    gap: 14,
   },
   title: {
     fontSize: 28,
@@ -293,36 +435,19 @@ const styles = StyleSheet.create({
     color: "#0F172A",
   },
   subtitle: {
-    marginTop: 6,
-    marginBottom: 18,
+    marginTop: -8,
     color: "#475569",
     fontSize: 14,
-  },
-  optionCard: {
-    borderWidth: 1,
-    borderColor: "#E2E8F0",
-    backgroundColor: "#F8FAFC",
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 12,
-  },
-  optionCardSelected: {
-    borderColor: BLUE,
-    backgroundColor: "#EEF2FF",
-  },
-  optionTitle: {
-    fontSize: 16,
-    fontWeight: "800",
-    color: "#0F172A",
-    marginBottom: 6,
-  },
-  optionText: {
-    color: "#475569",
     lineHeight: 20,
   },
+  loadingState: {
+    paddingVertical: 28,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   section: {
-    marginTop: 8,
-    marginBottom: 4,
+    marginTop: 2,
+    gap: 12,
   },
   input: {
     borderWidth: 1,
@@ -330,7 +455,6 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     paddingHorizontal: 14,
     paddingVertical: 12,
-    marginBottom: 12,
     backgroundColor: "#F8FAFC",
     color: "#0F172A",
   },
@@ -338,10 +462,13 @@ const styles = StyleSheet.create({
     minHeight: 92,
     textAlignVertical: "top",
   },
+  cvPrompt: {
+    color: "#475569",
+    fontSize: 13,
+    lineHeight: 18,
+  },
   error: {
     color: "#DC2626",
-    marginTop: 4,
-    marginBottom: 10,
     fontWeight: "700",
   },
   button: {
@@ -357,3 +484,5 @@ const styles = StyleSheet.create({
     fontSize: 16,
   },
 });
+
+export default RoleSelectionScreen;

@@ -15,6 +15,7 @@ import {
 import { useFocusEffect } from "@react-navigation/native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Calendar } from "react-native-calendars";
+<<<<<<< HEAD
 import type { Shift } from "@shiftmarketplace/shared";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import {
@@ -25,6 +26,10 @@ import {
   getEmergencyExceptionOutcomesForWorker,
 } from "@/api/shifts";
 import { chatIdForShift } from "@/lib/chat";
+=======
+import type { Shift } from "@/lib/shared";
+import { getShifts } from "@/api/shifts";
+>>>>>>> feature/read-cv
 import { auth } from "@/lib/firebase";
 import { useChatUnread } from "@/lib/useChatUnread";
 import { Ionicons } from "@expo/vector-icons";
@@ -1317,6 +1322,7 @@ const styles = StyleSheet.create({
     borderColor: "#CBD5E1",
     borderRadius: 14,
   },
+<<<<<<< HEAD
   messageBtnIconWrap: {
     position: "relative",
   },
@@ -1803,4 +1809,6 @@ const styles = StyleSheet.create({
     fontWeight: "900",
     color: "#FFFFFF",
   },
+=======
+>>>>>>> feature/read-cv
 });

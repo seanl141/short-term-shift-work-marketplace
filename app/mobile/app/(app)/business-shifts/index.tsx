@@ -19,7 +19,7 @@ import type {
   ShiftApplication,
   ShiftRating,
   UserProfile,
-} from "@shiftmarketplace/shared";
+} from "@/lib/shared";
 import {
   acceptApplication,
   confirmApplicationAcceptance,

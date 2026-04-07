@@ -1,10 +1,14 @@
 import { httpsCallable } from "firebase/functions";
 import { functions } from "../lib/firebase";
+<<<<<<< HEAD
 import {
   CreateShiftInput,
   Shift,
   UpdatePostedShiftInput,
 } from "@shiftmarketplace/shared";
+=======
+import { CreateShiftInput, Shift } from "@/lib/shared";
+>>>>>>> feature/read-cv
 
 type GetShiftsArgs = {
   status?: string;

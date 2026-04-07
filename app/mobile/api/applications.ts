@@ -1,6 +1,6 @@
 import { httpsCallable } from "firebase/functions";
 import { functions } from "../lib/firebase";
-import type { ShiftApplication } from "@shiftmarketplace/shared";
+import type { ShiftApplication } from "@/lib/shared";
 
 export async function createApplication(payload: { shiftId: string }) {
   const fn = httpsCallable<{ shiftId: string }, { success: boolean; applicationId: string; message: string }>(

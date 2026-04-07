@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
+<<<<<<< HEAD
 import { router, useLocalSearchParams } from "expo-router";
 import type { CreateShiftInput } from "@shiftmarketplace/shared";
 import {
@@ -33,6 +34,11 @@ import {
   AppNoticeModal,
   appNoticeModalStyles,
 } from "../../../components/AppNoticeModal";
+=======
+import { router } from "expo-router";
+import type { CreateShiftInput } from "@/lib/shared";
+import { createShift } from "../../../api/shifts";
+>>>>>>> feature/read-cv
 
 const BLUE = APP_NOTICE_BLUE;
 

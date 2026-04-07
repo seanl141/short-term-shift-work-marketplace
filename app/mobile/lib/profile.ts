@@ -9,7 +9,12 @@ import {
   updateDoc,
   where,
 } from "firebase/firestore";
-import type { UserProfile, UserRole } from "@shiftmarketplace/shared";
+import {
+  dedupeWorkerSkills,
+  type UserProfile,
+  type UserRole,
+  type WorkerCvParsingStatus,
+} from "@/lib/shared";
 import { auth, db } from "./firebase";
 
 export const getUserProfile = async (uid: string): Promise<UserProfile | null> => {
@@ -36,13 +41,39 @@ export const dismissConnectOnboardingBanner = async (
   });
 };
 
+export interface WorkerProfileDetailsInput {
+  experienceSummary: string;
+  skills: string[];
+  parsedSkills?: string[];
+  cvFileName?: string | null;
+  cvContentType?: string | null;
+  cvSizeBytes?: number | null;
+  cvPath?: string | null;
+  cvUrl?: string | null;
+  cvUploadedAt?: string | null;
+  cvProcessedAt?: string | null;
+  cvParsingStatus?: WorkerCvParsingStatus | null;
+  cvParsingError?: string | null;
+}
+
 export interface UpdateWorkerProfileInput {
   fullName: string;
   phone: string;
-  experienceSummary: string;
-  skills: string[];
+  experienceSummary: WorkerProfileDetailsInput["experienceSummary"];
+  skills: WorkerProfileDetailsInput["skills"];
+  parsedSkills?: WorkerProfileDetailsInput["parsedSkills"];
+  cvFileName?: WorkerProfileDetailsInput["cvFileName"];
+  cvContentType?: WorkerProfileDetailsInput["cvContentType"];
+  cvSizeBytes?: WorkerProfileDetailsInput["cvSizeBytes"];
+  cvPath?: WorkerProfileDetailsInput["cvPath"];
+  cvUrl?: WorkerProfileDetailsInput["cvUrl"];
+  cvUploadedAt?: WorkerProfileDetailsInput["cvUploadedAt"];
+  cvProcessedAt?: WorkerProfileDetailsInput["cvProcessedAt"];
+  cvParsingStatus?: WorkerProfileDetailsInput["cvParsingStatus"];
+  cvParsingError?: WorkerProfileDetailsInput["cvParsingError"];
 }
 
+<<<<<<< HEAD
 export interface UpdateBusinessProfileInput {
   fullName: string;
   phone: string;
@@ -50,6 +81,33 @@ export interface UpdateBusinessProfileInput {
   businessAddress: string;
   businessDescription?: string;
 }
+=======
+export const buildWorkerProfileDetailsPatch = (
+  input: WorkerProfileDetailsInput,
+): Partial<UserProfile> => {
+  const experienceSummary = input.experienceSummary.trim();
+  const skills = dedupeWorkerSkills(input.skills);
+  const parsedSkills = dedupeWorkerSkills(input.parsedSkills ?? []);
+  const cvPath = input.cvPath?.trim() ?? "";
+  const hasCv = Boolean(cvPath);
+
+  return {
+    experienceSummary: experienceSummary || null,
+    skills,
+    parsedSkills: hasCv ? parsedSkills : null,
+    cvFileName: hasCv ? input.cvFileName?.trim() ?? null : null,
+    cvContentType: hasCv ? input.cvContentType?.trim() ?? null : null,
+    cvSizeBytes:
+      hasCv && typeof input.cvSizeBytes === "number" ? input.cvSizeBytes : null,
+    cvPath: hasCv ? cvPath : null,
+    cvUrl: hasCv ? input.cvUrl?.trim() ?? null : null,
+    cvUploadedAt: hasCv ? input.cvUploadedAt?.trim() ?? null : null,
+    cvProcessedAt: hasCv ? input.cvProcessedAt?.trim() ?? null : null,
+    cvParsingStatus: hasCv ? input.cvParsingStatus ?? "uploaded" : null,
+    cvParsingError: hasCv ? input.cvParsingError?.trim() ?? null : null,
+  };
+};
+>>>>>>> feature/read-cv
 
 const isPhoneTakenByAnotherUser = async (
   uid: string,
@@ -72,10 +130,6 @@ export const updateWorkerProfile = async (
 
   const fullName = input.fullName.trim();
   const phone = input.phone.trim();
-  const experienceSummary = input.experienceSummary.trim();
-  const skills = input.skills
-    .map((skill) => skill.trim())
-    .filter(Boolean);
 
   if (!fullName || !phone) {
     throw new Error("Please complete your full name and phone number.");
@@ -90,8 +144,7 @@ export const updateWorkerProfile = async (
     {
       fullName,
       phone,
-      experienceSummary: experienceSummary || null,
-      skills,
+      ...buildWorkerProfileDetailsPatch(input),
     } satisfies Partial<UserProfile>,
     { merge: true },
   );

@@ -19,6 +19,7 @@ import type {
   ShiftApplication,
   ShiftApplicationStatus,
   UserProfile,
+<<<<<<< HEAD
 } from "@shiftmarketplace/shared";
 import { applicationStatusByShiftIdFromApplications } from "@shiftmarketplace/shared";
 import {
@@ -28,6 +29,10 @@ import {
   withdrawApplication,
 } from "../../api/applications";
 import { clearOnboardingIntentRole } from "../../lib/onboardingIntent";
+=======
+} from "@/lib/shared";
+import { createApplication, getMyApplications } from "../../api/applications";
+>>>>>>> feature/read-cv
 import {
   createConnectOnboardingLink,
   getConnectAccountStatus,
@@ -397,7 +402,11 @@ export default function HomeScreen() {
     try {
       const { url } = await createConnectOnboardingLink();
       await WebBrowser.openBrowserAsync(url, {
+<<<<<<< HEAD
         presentationStyle: WebBrowser.WebBrowserPresentationStyle.FORM_SHEET,
+=======
+        presentationStyle: WebBrowser.WebBrowserPresentationStyle.FULL_SCREEN,
+>>>>>>> feature/read-cv
       });
       await loadDashboard(true);
     } catch (err: unknown) {
@@ -549,7 +558,11 @@ export default function HomeScreen() {
       )}`;
 
       await WebBrowser.openBrowserAsync(url, {
+<<<<<<< HEAD
         presentationStyle: WebBrowser.WebBrowserPresentationStyle.FORM_SHEET,
+=======
+        presentationStyle: WebBrowser.WebBrowserPresentationStyle.FULL_SCREEN,
+>>>>>>> feature/read-cv
       });
       await loadDashboard(true);
     } catch {
