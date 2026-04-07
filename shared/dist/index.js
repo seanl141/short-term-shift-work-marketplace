@@ -17,10 +17,7 @@ Object.defineProperty(exports, "__esModule", { value: true });
 __exportStar(require("./types/user"), exports);
 __exportStar(require("./types/shift"), exports);
 __exportStar(require("./types/rating"), exports);
-<<<<<<< HEAD
 __exportStar(require("./shiftStartWindow"), exports);
 __exportStar(require("./shiftApplicationStatusResolve"), exports);
-=======
 __exportStar(require("./workerSkills"), exports);
->>>>>>> feature/read-cv
 //# sourceMappingURL=index.js.map
