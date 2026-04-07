@@ -527,7 +527,28 @@ export default function CalendarScreen() {
                     </Text>
                   </View>
 
-                  <View style={styles.cardMessageCol}>
+                  <View style={styles.cardActionsRow}>
+                    <Pressable
+                      style={({ pressed }) => [
+                        styles.infoBtn,
+                        pressed && { opacity: 0.92 },
+                      ]}
+                      onPress={() =>
+                        router.push({
+                          pathname: "/shifts/[id]",
+                          params: { id: shift.id },
+                        })
+                      }
+                      accessibilityRole="button"
+                      accessibilityLabel="View shift details"
+                    >
+                      <Ionicons
+                        name="information-circle-outline"
+                        size={18}
+                        color="#0F172A"
+                      />
+                    </Pressable>
+
                     <Pressable
                       style={({ pressed }) => [
                         styles.messageBtn,
@@ -1150,8 +1171,21 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
-  cardMessageCol: {
+  cardActionsRow: {
     flexShrink: 0,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  infoBtn: {
+    width: 44,
+    height: 44,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#CBD5E1",
+    borderRadius: 14,
   },
   cardLabel: {
     fontSize: 12,
