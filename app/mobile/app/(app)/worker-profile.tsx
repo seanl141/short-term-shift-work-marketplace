@@ -14,17 +14,21 @@ import {
 import { useFocusEffect } from "@react-navigation/native";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import {
-  dedupeWorkerSkills,
-  type UserProfile,
-} from "@/lib/shared";
+import { dedupeWorkerSkills, type UserProfile } from "@/lib/shared";
 import { SafeAreaView } from "react-native-safe-area-context";
 import WorkerProfileFields from "../../components/worker/WorkerProfileFields";
 import { auth } from "../../lib/firebase";
-<<<<<<< HEAD
 import { getUserProfile, updateWorkerProfile } from "../../lib/profile";
 import { getMyNoShowCount30d } from "../../api/shifts";
 import { AppTextNoticeModal } from "../../components/AppTextNoticeModal";
+
+import {
+  emptyWorkerCvState,
+  errorMessageFor,
+  type WorkerCvFormState,
+  workerCvStateFromProfile,
+} from "../../lib/workerProfileForm";
+import { uploadAndProcessWorkerCv } from "../../lib/workerCvFlow";
 
 const BLUE = "#1D4ED8";
 
@@ -57,23 +61,6 @@ const errorMessageFor = (error: unknown) => {
 };
 
 export default function WorkerProfileScreen() {
-=======
-import {
-  getUserProfile,
-  updateWorkerProfile,
-} from "../../lib/profile";
-import {
-  emptyWorkerCvState,
-  errorMessageFor,
-  type WorkerCvFormState,
-  workerCvStateFromProfile,
-} from "../../lib/workerProfileForm";
-import { uploadAndProcessWorkerCv } from "../../lib/workerCvFlow";
-
-const BLUE = "#1D4ED8";
-
-function WorkerProfileScreen() {
->>>>>>> feature/read-cv
   const router = useRouter();
   const uid = auth.currentUser?.uid ?? "";
 
@@ -85,16 +72,13 @@ function WorkerProfileScreen() {
   const [fullName, setFullName] = useState("");
   const [phone, setPhone] = useState("");
   const [experienceSummary, setExperienceSummary] = useState("");
-<<<<<<< HEAD
   const [skills, setSkills] = useState("");
   const [noShowCount30d, setNoShowCount30d] = useState(0);
   const [noShowHelpVisible, setNoShowHelpVisible] = useState(false);
   const [saveSuccessOpen, setSaveSuccessOpen] = useState(false);
-=======
   const [selectedSkills, setSelectedSkills] = useState<string[]>([]);
   const [parsedSkills, setParsedSkills] = useState<string[]>([]);
   const [cvState, setCvState] = useState<WorkerCvFormState>(emptyWorkerCvState);
->>>>>>> feature/read-cv
 
   const loadProfile = useCallback(async () => {
     if (!uid) {
@@ -147,12 +131,15 @@ function WorkerProfileScreen() {
     setCvBusy(true);
 
     try {
-      const processedCv = await uploadAndProcessWorkerCv(uid, (partialState) => {
-        setCvState((prev) => ({
-          ...prev,
-          ...partialState,
-        }));
-      });
+      const processedCv = await uploadAndProcessWorkerCv(
+        uid,
+        (partialState) => {
+          setCvState((prev) => ({
+            ...prev,
+            ...partialState,
+          }));
+        },
+      );
 
       if (!processedCv) {
         return;
@@ -171,7 +158,8 @@ function WorkerProfileScreen() {
       setCvState((prev) => ({
         ...prev,
         cvParsingStatus:
-          prev.cvParsingStatus === "processing" || prev.cvParsingStatus === "uploaded"
+          prev.cvParsingStatus === "processing" ||
+          prev.cvParsingStatus === "uploaded"
             ? "failed"
             : prev.cvParsingStatus,
         cvParsingError: message,
@@ -405,11 +393,7 @@ function WorkerProfileScreen() {
           >
             <View style={styles.helpModalTopRow}>
               <View style={styles.helpModalIconBadge}>
-                <Ionicons
-                  name="help-circle-outline"
-                  size={26}
-                  color={BLUE}
-                />
+                <Ionicons name="help-circle-outline" size={26} color={BLUE} />
               </View>
               <Pressable
                 style={({ pressed }) => [
@@ -519,12 +503,9 @@ const styles = StyleSheet.create({
     color: "#0F172A",
   },
   subtitle: {
-<<<<<<< HEAD
     marginTop: 6,
     marginBottom: 14,
-=======
-    marginTop: -8,
->>>>>>> feature/read-cv
+    // marginTop: -8,
     color: "#475569",
     fontSize: 14,
     lineHeight: 20,
@@ -690,5 +671,3 @@ const styles = StyleSheet.create({
     fontSize: 16,
   },
 });
-
-export default WorkerProfileScreen;

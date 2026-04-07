@@ -19,7 +19,6 @@ import type {
   ShiftApplication,
   ShiftApplicationStatus,
   UserProfile,
-<<<<<<< HEAD
 } from "@shiftmarketplace/shared";
 import { applicationStatusByShiftIdFromApplications } from "@shiftmarketplace/shared";
 import {
@@ -29,10 +28,7 @@ import {
   withdrawApplication,
 } from "../../api/applications";
 import { clearOnboardingIntentRole } from "../../lib/onboardingIntent";
-=======
-} from "@/lib/shared";
-import { createApplication, getMyApplications } from "../../api/applications";
->>>>>>> feature/read-cv
+// import { createApplication, getMyApplications } from "../../api/applications";
 import {
   createConnectOnboardingLink,
   getConnectAccountStatus,
@@ -307,7 +303,8 @@ export default function HomeScreen() {
         ]);
 
         try {
-          const emergencyRows = await getEmergencyExceptionRequestsForBusiness();
+          const emergencyRows =
+            await getEmergencyExceptionRequestsForBusiness();
           setBusinessEmergencyRequests(emergencyRows);
         } catch {
           setBusinessEmergencyRequests([]);
@@ -368,7 +365,8 @@ export default function HomeScreen() {
           );
           if (rawEmergency) {
             dismissedEmergencyIds = JSON.parse(rawEmergency) as string[];
-            if (!Array.isArray(dismissedEmergencyIds)) dismissedEmergencyIds = [];
+            if (!Array.isArray(dismissedEmergencyIds))
+              dismissedEmergencyIds = [];
           }
         } catch {
           dismissedEmergencyIds = [];
@@ -402,11 +400,7 @@ export default function HomeScreen() {
     try {
       const { url } = await createConnectOnboardingLink();
       await WebBrowser.openBrowserAsync(url, {
-<<<<<<< HEAD
         presentationStyle: WebBrowser.WebBrowserPresentationStyle.FORM_SHEET,
-=======
-        presentationStyle: WebBrowser.WebBrowserPresentationStyle.FULL_SCREEN,
->>>>>>> feature/read-cv
       });
       await loadDashboard(true);
     } catch (err: unknown) {
@@ -510,19 +504,13 @@ export default function HomeScreen() {
   const visiblePendingEmergencyRequests = useMemo(() => {
     if (!isBusiness) return [];
     return businessEmergencyRequests
-      .filter(
-        (r) => String(r.status ?? "pending").toLowerCase() === "pending",
-      )
+      .filter((r) => String(r.status ?? "pending").toLowerCase() === "pending")
       .filter((r) => !dismissedEmergencyRequestIds.includes(r.id))
       .sort(
         (a, b) =>
           new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
       );
-  }, [
-    isBusiness,
-    businessEmergencyRequests,
-    dismissedEmergencyRequestIds,
-  ]);
+  }, [isBusiness, businessEmergencyRequests, dismissedEmergencyRequestIds]);
 
   const handleDismissEmergencyExceptionNotices = useCallback(async () => {
     if (!uid) return;
@@ -543,11 +531,7 @@ export default function HomeScreen() {
     } catch {
       // ignore
     }
-  }, [
-    uid,
-    visiblePendingEmergencyRequests,
-    dismissedEmergencyRequestIds,
-  ]);
+  }, [uid, visiblePendingEmergencyRequests, dismissedEmergencyRequestIds]);
 
   const handleConnectGoogleCalendar = useCallback(async () => {
     if (!uid) return;
@@ -558,11 +542,7 @@ export default function HomeScreen() {
       )}`;
 
       await WebBrowser.openBrowserAsync(url, {
-<<<<<<< HEAD
         presentationStyle: WebBrowser.WebBrowserPresentationStyle.FORM_SHEET,
-=======
-        presentationStyle: WebBrowser.WebBrowserPresentationStyle.FULL_SCREEN,
->>>>>>> feature/read-cv
       });
       await loadDashboard(true);
     } catch {
@@ -797,25 +777,21 @@ export default function HomeScreen() {
     return startMs - Date.now() >= 2 * 60 * 60 * 1000;
   };
 
-  const confirmWorkerCancelAcceptedShift = useCallback(
-    (shift: Shift) => {
-      if (!canWorkerCancelAcceptedShift(shift)) {
-        setTextNotice({
-          title: "Too late to cancel",
-          message:
-            "You can only cancel more than 2 hours before the scheduled start.",
-          tone: "warning",
-        });
-        return;
-      }
-      setCancelAcceptedModalShift(shift);
-    },
-    [],
-  );
+  const confirmWorkerCancelAcceptedShift = useCallback((shift: Shift) => {
+    if (!canWorkerCancelAcceptedShift(shift)) {
+      setTextNotice({
+        title: "Too late to cancel",
+        message:
+          "You can only cancel more than 2 hours before the scheduled start.",
+        tone: "warning",
+      });
+      return;
+    }
+    setCancelAcceptedModalShift(shift);
+  }, []);
 
-  const [cancelAcceptedModalShift, setCancelAcceptedModalShift] = useState<
-    Shift | null
-  >(null);
+  const [cancelAcceptedModalShift, setCancelAcceptedModalShift] =
+    useState<Shift | null>(null);
   const [cancelSuccessShift, setCancelSuccessShift] = useState<Shift | null>(
     null,
   );
@@ -1068,11 +1044,7 @@ export default function HomeScreen() {
                     }
                   >
                     <View style={styles.employerCancelBannerIcon}>
-                      <Ionicons
-                        name="warning"
-                        size={22}
-                        color="#C2410C"
-                      />
+                      <Ionicons name="warning" size={22} color="#C2410C" />
                     </View>
                     <View style={styles.employerCancelBannerContent}>
                       <Text style={styles.employerCancelBannerTitle}>
@@ -1143,7 +1115,8 @@ export default function HomeScreen() {
                         style={styles.workerEmergencyAcceptedBannerSub}
                         numberOfLines={1}
                       >
-                        {visibleWorkerEmergencyAcceptedOutcomes[0]!.shiftTitle} ·{" "}
+                        {visibleWorkerEmergencyAcceptedOutcomes[0]!.shiftTitle}{" "}
+                        ·{" "}
                         {formatDateTime(
                           visibleWorkerEmergencyAcceptedOutcomes[0]!.reviewedAt,
                         )}
@@ -1163,7 +1136,9 @@ export default function HomeScreen() {
                     accessibilityRole="button"
                     accessibilityLabel="Dismiss exception accepted notice"
                   >
-                    <Text style={styles.workerEmergencyAcceptedBannerDismissText}>
+                    <Text
+                      style={styles.workerEmergencyAcceptedBannerDismissText}
+                    >
                       Dismiss
                     </Text>
                   </Pressable>
@@ -1202,7 +1177,8 @@ export default function HomeScreen() {
                         style={styles.workerEmergencyRejectedBannerSub}
                         numberOfLines={1}
                       >
-                        {visibleWorkerEmergencyRejectedOutcomes[0]!.shiftTitle} ·{" "}
+                        {visibleWorkerEmergencyRejectedOutcomes[0]!.shiftTitle}{" "}
+                        ·{" "}
                         {formatDateTime(
                           visibleWorkerEmergencyRejectedOutcomes[0]!.reviewedAt,
                         )}
@@ -1222,7 +1198,9 @@ export default function HomeScreen() {
                     accessibilityRole="button"
                     accessibilityLabel="Dismiss exception declined notice"
                   >
-                    <Text style={styles.workerEmergencyRejectedBannerDismissText}>
+                    <Text
+                      style={styles.workerEmergencyRejectedBannerDismissText}
+                    >
                       Dismiss
                     </Text>
                   </Pressable>
@@ -1435,7 +1413,9 @@ export default function HomeScreen() {
                               opacity: 0.6,
                             },
                           ]}
-                          onPress={() => confirmWorkerCancelAcceptedShift(shift)}
+                          onPress={() =>
+                            confirmWorkerCancelAcceptedShift(shift)
+                          }
                           disabled={cancellingAcceptedShiftId === shift.id}
                           accessibilityRole="button"
                           accessibilityLabel="Cancel shift"
@@ -1564,8 +1544,8 @@ export default function HomeScreen() {
                                 ? "Cancelled by employer"
                                 : isWorkerExcused
                                   ? "Excused · no pay"
-                                : isWorkerCancelled
-                                  ? "Cancelled by you"
+                                  : isWorkerCancelled
+                                    ? "Cancelled by you"
                                     : isRejected
                                       ? "Rejected"
                                       : appStatus === "pending"
@@ -1649,9 +1629,7 @@ export default function HomeScreen() {
                                           title: shift.title,
                                         })
                                       }
-                                      disabled={
-                                        withdrawingShiftId === shift.id
-                                      }
+                                      disabled={withdrawingShiftId === shift.id}
                                       hitSlop={{
                                         top: 6,
                                         bottom: 6,
@@ -1713,7 +1691,6 @@ export default function HomeScreen() {
                         const active = idx === workerJobsCarouselIndex;
                         return (
                           <View
-                             
                             key={idx}
                             style={[
                               styles.carouselDot,
@@ -1869,7 +1846,6 @@ export default function HomeScreen() {
                         const active = idx === workerEarningsCarouselIndex;
                         return (
                           <View
-                             
                             key={idx}
                             style={[
                               styles.carouselDot,
@@ -1968,13 +1944,18 @@ export default function HomeScreen() {
                         style={styles.workerCancelBannerSub}
                         numberOfLines={1}
                       >
-                        {visibleWorkerCancelNotices[0]!.workerName || "Worker"} ·{" "}
-                        {businessShiftById[visibleWorkerCancelNotices[0]!.shiftId]!
-                          .title}{" "}
+                        {visibleWorkerCancelNotices[0]!.workerName || "Worker"}{" "}
+                        ·{" "}
+                        {
+                          businessShiftById[
+                            visibleWorkerCancelNotices[0]!.shiftId
+                          ]!.title
+                        }{" "}
                         ·{" "}
                         {formatDateTime(
-                          businessShiftById[visibleWorkerCancelNotices[0]!.shiftId]!
-                            .startTime,
+                          businessShiftById[
+                            visibleWorkerCancelNotices[0]!.shiftId
+                          ]!.startTime,
                         )}
                         {visibleWorkerCancelNotices.length > 1
                           ? ` · +${visibleWorkerCancelNotices.length - 1} more`
@@ -2216,7 +2197,6 @@ export default function HomeScreen() {
                         const active = idx === businessCarouselIndex;
                         return (
                           <View
-                             
                             key={idx}
                             style={[
                               styles.carouselDot,
@@ -2292,9 +2272,9 @@ export default function HomeScreen() {
 
             <View style={styles.cancelModalNote}>
               <Text style={styles.cancelModalNoteText}>
-                You can only cancel more than 2 hours before the scheduled start.
-                If you cancel, you will not be paid for this shift, and you
-                won{"'"}t be able to apply for it again.
+                You can only cancel more than 2 hours before the scheduled
+                start. If you cancel, you will not be paid for this shift, and
+                you won{"'"}t be able to apply for it again.
               </Text>
             </View>
 
@@ -2310,7 +2290,8 @@ export default function HomeScreen() {
               <Pressable
                 style={[
                   styles.cancelModalPrimaryBtn,
-                  cancellingAcceptedShiftId === cancelAcceptedModalShift?.id && {
+                  cancellingAcceptedShiftId ===
+                    cancelAcceptedModalShift?.id && {
                     opacity: 0.6,
                   },
                 ]}

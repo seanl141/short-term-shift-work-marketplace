@@ -1,10 +1,7 @@
 import { Fragment, useEffect, useState } from "react";
 import {
-<<<<<<< HEAD
-=======
   ActivityIndicator,
   Alert,
->>>>>>> feature/read-cv
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -32,9 +29,7 @@ import {
   clearOnboardingIntentRole,
   getOnboardingIntentRole,
 } from "../../lib/onboardingIntent";
-<<<<<<< HEAD
 import { AppTextNoticeModal } from "../../components/AppTextNoticeModal";
-=======
 import {
   emptyWorkerCvState,
   errorMessageFor,
@@ -42,7 +37,6 @@ import {
   workerCvStateFromProfile,
 } from "../../lib/workerProfileForm";
 import { uploadAndProcessWorkerCv } from "../../lib/workerCvFlow";
->>>>>>> feature/read-cv
 
 const BLUE = "#1D4ED8";
 
@@ -79,7 +73,11 @@ function RoleSelectionScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ intent?: string }>();
   const roleFromParams: UserRole | null =
-    params.intent === "worker" ? "worker" : params.intent === "business" ? "business" : null;
+    params.intent === "worker"
+      ? "worker"
+      : params.intent === "business"
+        ? "business"
+        : null;
 
   const [initializing, setInitializing] = useState(true);
   const [fixedRole, setFixedRole] = useState<UserRole | null>(roleFromParams);
@@ -190,12 +188,15 @@ function RoleSelectionScreen() {
     setCvBusy(true);
 
     try {
-      const processedCv = await uploadAndProcessWorkerCv(uid, (partialState) => {
-        setCvState((prev) => ({
-          ...prev,
-          ...partialState,
-        }));
-      });
+      const processedCv = await uploadAndProcessWorkerCv(
+        uid,
+        (partialState) => {
+          setCvState((prev) => ({
+            ...prev,
+            ...partialState,
+          }));
+        },
+      );
 
       if (!processedCv) {
         return;
@@ -214,7 +215,8 @@ function RoleSelectionScreen() {
       setCvState((prev) => ({
         ...prev,
         cvParsingStatus:
-          prev.cvParsingStatus === "processing" || prev.cvParsingStatus === "uploaded"
+          prev.cvParsingStatus === "processing" ||
+          prev.cvParsingStatus === "uploaded"
             ? "failed"
             : prev.cvParsingStatus,
         cvParsingError: message,
@@ -288,7 +290,10 @@ function RoleSelectionScreen() {
       router.replace("/(app)/home");
     } catch (saveError) {
       setError(
-        errorMessageFor(saveError, "Unable to save your profile. Please try again."),
+        errorMessageFor(
+          saveError,
+          "Unable to save your profile. Please try again.",
+        ),
       );
     } finally {
       setSaving(false);
@@ -297,114 +302,114 @@ function RoleSelectionScreen() {
 
   return (
     <Fragment>
-    <KeyboardAvoidingView
-      style={styles.container}
-      behavior={Platform.OS === "ios" ? "padding" : undefined}
-    >
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        keyboardShouldPersistTaps="handled"
+      <KeyboardAvoidingView
+        style={styles.container}
+        behavior={Platform.OS === "ios" ? "padding" : undefined}
       >
-        <View style={styles.card}>
-          <Text style={styles.title}>Tell us about you</Text>
-          <Text style={styles.subtitle}>
-            Tell us a little more so we can set up your profile.
-          </Text>
-
-          {initializing ? (
-            <View style={styles.loadingState}>
-              <ActivityIndicator size="large" color={BLUE} />
-            </View>
-          ) : null}
-
-          {!initializing && fixedRole === "worker" ? (
-            <View style={styles.section}>
-              <WorkerProfileFields
-                experienceSummary={experienceSummary}
-                onExperienceSummaryChange={setExperienceSummary}
-                selectedSkills={selectedSkills}
-                onSelectedSkillsChange={setSelectedSkills}
-                parsedSkills={parsedSkills}
-                cvFileName={cvState.cvFileName}
-                cvContentType={cvState.cvContentType}
-                cvSizeBytes={cvState.cvSizeBytes}
-                cvParsingStatus={cvState.cvParsingStatus}
-                cvParsingError={cvState.cvParsingError}
-                cvStatusMessage={cvState.cvStatusMessage}
-                cvBusy={cvBusy}
-                isOnboarding
-                onSelectCv={handleSelectCv}
-              />
-              {!cvState.cvPath ? (
-                <Text style={styles.cvPrompt}>
-                  You can continue without a CV, but uploading one now helps us
-                  prefill your skills and gives employers more context when they
-                  review your profile.
-                </Text>
-              ) : null}
-            </View>
-          ) : null}
-
-          {!initializing && fixedRole === "business" ? (
-            <View style={styles.section}>
-              <TextInput
-                style={styles.input}
-                placeholder="Business name"
-                placeholderTextColor="#94A3B8"
-                value={businessName}
-                onChangeText={setBusinessName}
-                cursorColor={BLUE}
-                selectionColor={BLUE}
-              />
-              <TextInput
-                style={[styles.input, styles.textArea]}
-                placeholder="Business description"
-                placeholderTextColor="#94A3B8"
-                value={businessDescription}
-                onChangeText={setBusinessDescription}
-                multiline
-                numberOfLines={3}
-                cursorColor={BLUE}
-                selectionColor={BLUE}
-              />
-              <TextInput
-                style={styles.input}
-                placeholder="Address or postcode"
-                placeholderTextColor="#94A3B8"
-                value={businessAddress}
-                onChangeText={setBusinessAddress}
-                cursorColor={BLUE}
-                selectionColor={BLUE}
-              />
-            </View>
-          ) : null}
-
-          {error ? <Text style={styles.error}>{error}</Text> : null}
-
-          <Pressable
-            style={({ pressed }) => [
-              styles.button,
-              pressed && { opacity: 0.95 },
-              (saving || initializing) && { opacity: 0.6 },
-            ]}
-            onPress={handleContinue}
-            disabled={saving || initializing}
-          >
-            <Text style={styles.buttonText}>
-              {saving ? "Saving..." : "Continue"}
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          keyboardShouldPersistTaps="handled"
+        >
+          <View style={styles.card}>
+            <Text style={styles.title}>Tell us about you</Text>
+            <Text style={styles.subtitle}>
+              Tell us a little more so we can set up your profile.
             </Text>
-          </Pressable>
-        </View>
-      </ScrollView>
-    </KeyboardAvoidingView>
 
-    <AppTextNoticeModal
-      visible={locationNoticeOpen}
-      title="Location permission"
-      message="We could not access your location. You can continue without it."
-      tone="info"
-      onDismiss={() => setLocationNoticeOpen(false)}
-    />
+            {initializing ? (
+              <View style={styles.loadingState}>
+                <ActivityIndicator size="large" color={BLUE} />
+              </View>
+            ) : null}
+
+            {!initializing && fixedRole === "worker" ? (
+              <View style={styles.section}>
+                <WorkerProfileFields
+                  experienceSummary={experienceSummary}
+                  onExperienceSummaryChange={setExperienceSummary}
+                  selectedSkills={selectedSkills}
+                  onSelectedSkillsChange={setSelectedSkills}
+                  parsedSkills={parsedSkills}
+                  cvFileName={cvState.cvFileName}
+                  cvContentType={cvState.cvContentType}
+                  cvSizeBytes={cvState.cvSizeBytes}
+                  cvParsingStatus={cvState.cvParsingStatus}
+                  cvParsingError={cvState.cvParsingError}
+                  cvStatusMessage={cvState.cvStatusMessage}
+                  cvBusy={cvBusy}
+                  isOnboarding
+                  onSelectCv={handleSelectCv}
+                />
+                {!cvState.cvPath ? (
+                  <Text style={styles.cvPrompt}>
+                    You can continue without a CV, but uploading one now helps
+                    us prefill your skills and gives employers more context when
+                    they review your profile.
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
+
+            {!initializing && fixedRole === "business" ? (
+              <View style={styles.section}>
+                <TextInput
+                  style={styles.input}
+                  placeholder="Business name"
+                  placeholderTextColor="#94A3B8"
+                  value={businessName}
+                  onChangeText={setBusinessName}
+                  cursorColor={BLUE}
+                  selectionColor={BLUE}
+                />
+                <TextInput
+                  style={[styles.input, styles.textArea]}
+                  placeholder="Business description"
+                  placeholderTextColor="#94A3B8"
+                  value={businessDescription}
+                  onChangeText={setBusinessDescription}
+                  multiline
+                  numberOfLines={3}
+                  cursorColor={BLUE}
+                  selectionColor={BLUE}
+                />
+                <TextInput
+                  style={styles.input}
+                  placeholder="Address or postcode"
+                  placeholderTextColor="#94A3B8"
+                  value={businessAddress}
+                  onChangeText={setBusinessAddress}
+                  cursorColor={BLUE}
+                  selectionColor={BLUE}
+                />
+              </View>
+            ) : null}
+
+            {error ? <Text style={styles.error}>{error}</Text> : null}
+
+            <Pressable
+              style={({ pressed }) => [
+                styles.button,
+                pressed && { opacity: 0.95 },
+                (saving || initializing) && { opacity: 0.6 },
+              ]}
+              onPress={handleContinue}
+              disabled={saving || initializing}
+            >
+              <Text style={styles.buttonText}>
+                {saving ? "Saving..." : "Continue"}
+              </Text>
+            </Pressable>
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+
+      <AppTextNoticeModal
+        visible={locationNoticeOpen}
+        title="Location permission"
+        message="We could not access your location. You can continue without it."
+        tone="info"
+        onDismiss={() => setLocationNoticeOpen(false)}
+      />
     </Fragment>
   );
 }
