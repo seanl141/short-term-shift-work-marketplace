@@ -4,7 +4,7 @@ import { getFirestore } from "firebase-admin/firestore";
 import "dotenv/config";
 
 const stripe = new Stripe(process.env.STRIPE_SECRET_KEY!, {
-  apiVersion: "2026-01-28.clover",
+  apiVersion: "2026-02-25.clover",
 });
 
 const db = getFirestore();

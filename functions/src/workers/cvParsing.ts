@@ -8,13 +8,7 @@ type PdfParseResult = {
   text?: string;
 };
 
-// const pdfParse = require("pdf-parse") as (
-//   dataBuffer: Buffer,
-// ) => Promise<PdfParseResult>;
-
-// This handles the way pdf-parse exports itself in most Node environments
-const pdfParseImport = require("pdf-parse");
-const pdfParse = (pdfParseImport.default || pdfParseImport) as (
+const pdfParse = require("pdf-parse") as (
   dataBuffer: Buffer,
 ) => Promise<PdfParseResult>;
 
@@ -112,6 +106,9 @@ export const extractWorkerCvText = async (
   const normalizedContentType = normalizeWorkerCvContentType(contentType);
 
   if (normalizedContentType === "application/pdf") {
+    console.log("[cvParsing] typeof pdfParse:", typeof pdfParse);
+    console.log("[cvParsing] isBuffer:", Buffer.isBuffer(fileBuffer));
+
     const parsed = await pdfParse(fileBuffer);
     return {
       status: "completed" as const,
