@@ -10,16 +10,16 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { Link, useRouter , useLocalSearchParams } from "expo-router";
+import { Link, useRouter, useLocalSearchParams } from "expo-router";
 import { createUserWithEmailAndPassword, updateProfile } from "firebase/auth";
 import { doc, setDoc } from "firebase/firestore";
-<<<<<<< HEAD
 
-import type { RegisterInput, UserProfile, UserRole } from "@shiftmarketplace/shared";
-=======
-import { useLocalSearchParams } from "expo-router";
-import type { RegisterInput, UserProfile, UserRole } from "@/lib/shared";
->>>>>>> feature/read-cv
+import type {
+  RegisterInput,
+  UserProfile,
+  UserRole,
+} from "@shiftmarketplace/shared";
+// import type { RegisterInput, UserProfile, UserRole } from "@/lib/shared";
 import { auth, db } from "../../lib/firebase";
 import { getOnboardingIntentRole } from "../../lib/onboardingIntent";
 import {
@@ -77,16 +77,24 @@ export default function RegisterScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ intent?: string }>();
   const roleFromParams: UserRole | null =
-    params.intent === "worker" ? "worker" : params.intent === "business" ? "business" : null;
+    params.intent === "worker"
+      ? "worker"
+      : params.intent === "business"
+        ? "business"
+        : null;
   const [intentRole, setIntentRole] = useState<UserRole | null>(roleFromParams);
-  const [form, setForm] = useState<RegisterInput & { confirmPassword: string }>({
-    fullName: "",
-    email: "",
-    phone: "",
-    password: "",
-    confirmPassword: "",
-  });
-  const [phoneCountry, setPhoneCountry] = useState<PhoneCountryOption>(DEFAULT_PHONE_COUNTRY);
+  const [form, setForm] = useState<RegisterInput & { confirmPassword: string }>(
+    {
+      fullName: "",
+      email: "",
+      phone: "",
+      password: "",
+      confirmPassword: "",
+    },
+  );
+  const [phoneCountry, setPhoneCountry] = useState<PhoneCountryOption>(
+    DEFAULT_PHONE_COUNTRY,
+  );
   const [phonePickerVisible, setPhonePickerVisible] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -427,7 +435,6 @@ const styles = StyleSheet.create({
     color: BLUE,
     fontWeight: "800",
   },
-<<<<<<< HEAD
   modalBackdrop: {
     flex: 1,
     backgroundColor: "rgba(15, 23, 42, 0.35)",
@@ -470,6 +477,4 @@ const styles = StyleSheet.create({
   pressed: {
     opacity: 0.92,
   },
-=======
->>>>>>> feature/read-cv
 });
