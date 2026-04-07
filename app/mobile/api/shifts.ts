@@ -22,6 +22,12 @@ export async function getShifts(args: GetShiftsArgs = {}) {
   return res.data.shifts;
 }
 
+export async function getCalendarShifts() {
+  const fn = httpsCallable<void, { shifts: Shift[] }>(functions, "getCalendarShifts");
+  const res = await fn();
+  return res.data.shifts;
+}
+
 export async function createShift(payload: CreateShiftInput) {
   const fn = httpsCallable<
     CreateShiftInput,

@@ -17,7 +17,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Calendar } from "react-native-calendars";
 import type { Shift } from "@shiftmarketplace/shared";
 import {
-  getShifts,
+  getCalendarShifts,
   workerCancelAcceptedShift,
   submitWorkerEmergencyExceptionRequest,
   getPendingEmergencyExceptionRequestsForWorker,
@@ -34,6 +34,22 @@ import {
 } from "@/components/AppTextNoticeModal";
 
 const BLUE = "#1D4ED8";
+
+const statusLabel: Record<string, string> = {
+  posted: "Open",
+  accepted: "Filled",
+  in_progress: "In progress",
+  completed: "Completed",
+  cancelled: "Cancelled",
+  expired: "Expired",
+  cancelled_no_show: "Worker no-show",
+  cancelled_by_worker_excused: "Excused",
+};
+
+const isCancelledStatus = (status?: string) => {
+  const s = (status ?? "").trim().toLowerCase();
+  return s === "cancelled" || s.startsWith("cancelled_");
+};
 
 const formatDate = (iso: string) => {
   if (!iso) return "—";
@@ -118,15 +134,10 @@ export default function CalendarScreen() {
       else setRefreshing(true);
 
       try {
-        const [accepted, inProgress] = await Promise.all([
-          getShifts({ mine: true, status: "accepted", limit: 100 }),
-          getShifts({ mine: true, status: "in_progress", limit: 100 }),
-        ]);
-        const byId = new Map<string, Shift>();
-        for (const s of [...accepted, ...inProgress]) {
-          if (s.assignedWorkerId === uid) byId.set(s.id, s);
-        }
-        const myShifts = Array.from(byId.values());
+        const all = await getCalendarShifts();
+        const myShifts = (all ?? [])
+          .filter((s) => s && s.assignedWorkerId === uid)
+          .filter((s) => !isCancelledStatus(s.status));
         setShifts(myShifts);
 
         const now = new Date();
@@ -506,15 +517,23 @@ export default function CalendarScreen() {
                   <Text style={styles.cardTitle} numberOfLines={1}>
                     {shift.title}
                   </Text>
-                  <Text style={styles.rateValue}>€{shift.hourlyRate}/hr</Text>
+                  <View style={styles.cardHeaderRight}>
+                    <Text style={styles.statusChip}>
+                      {statusLabel[shift.status] ?? shift.status}
+                    </Text>
+                  </View>
                 </View>
 
                 <View style={styles.cardMainRow}>
                   <View style={styles.cardLeftCol}>
-                    <Text style={styles.cardLabel}>Business</Text>
-                    <Text style={styles.cardValue}>
-                      {shift.businessName || "—"}
-                    </Text>
+                    <View style={styles.businessRow}>
+                      <View style={styles.businessLeft}>
+                        <Text style={styles.cardLabel}>Business</Text>
+                        <Text style={styles.cardValue} numberOfLines={1}>
+                          {shift.businessName || "—"}
+                        </Text>
+                      </View>
+                    </View>
 
                     <Text style={styles.cardLabel}>Location</Text>
                     <Text style={styles.cardValue}>
@@ -527,48 +546,50 @@ export default function CalendarScreen() {
                     </Text>
                   </View>
 
-                  <View style={styles.cardActionsRow}>
-                    <Pressable
-                      style={({ pressed }) => [
-                        styles.infoBtn,
-                        pressed && { opacity: 0.92 },
-                      ]}
-                      onPress={() =>
-                        router.push({
-                          pathname: "/shifts/[id]",
-                          params: { id: shift.id },
-                        })
-                      }
-                      accessibilityRole="button"
-                      accessibilityLabel="View shift details"
-                    >
-                      <Ionicons
-                        name="information-circle-outline"
-                        size={18}
-                        color="#0F172A"
-                      />
-                    </Pressable>
-
-                    <Pressable
-                      style={({ pressed }) => [
-                        styles.messageBtn,
-                        pressed && { opacity: 0.92 },
-                      ]}
-                      onPress={() => openBusinessChat(shift)}
-                      accessibilityRole="button"
-                      accessibilityLabel="Message business"
-                    >
-                      <View style={styles.messageBtnIconWrap}>
+                  <View style={styles.cardRightCol}>
+                    <View style={styles.cardActionsRow}>
+                      <Pressable
+                        style={({ pressed }) => [
+                          styles.infoBtn,
+                          pressed && { opacity: 0.92 },
+                        ]}
+                        onPress={() =>
+                          router.push({
+                            pathname: "/shifts/[id]",
+                            params: { id: shift.id },
+                          })
+                        }
+                        accessibilityRole="button"
+                        accessibilityLabel="View shift details"
+                      >
                         <Ionicons
-                          name="chatbubble-ellipses-outline"
+                          name="information-circle-outline"
                           size={18}
                           color="#0F172A"
                         />
-                        {shiftHasUnreadFromBusiness(shift) ? (
-                          <View style={styles.messageUnreadDot} />
-                        ) : null}
-                      </View>
-                    </Pressable>
+                      </Pressable>
+
+                      <Pressable
+                        style={({ pressed }) => [
+                          styles.messageBtn,
+                          pressed && { opacity: 0.92 },
+                        ]}
+                        onPress={() => openBusinessChat(shift)}
+                        accessibilityRole="button"
+                        accessibilityLabel="Message business"
+                      >
+                        <View style={styles.messageBtnIconWrap}>
+                          <Ionicons
+                            name="chatbubble-ellipses-outline"
+                            size={18}
+                            color="#0F172A"
+                          />
+                          {shiftHasUnreadFromBusiness(shift) ? (
+                            <View style={styles.messageUnreadDot} />
+                          ) : null}
+                        </View>
+                      </Pressable>
+                    </View>
                   </View>
                 </View>
 
@@ -1152,7 +1173,7 @@ const styles = StyleSheet.create({
   cardHeaderRow: {
     flexDirection: "row",
     justifyContent: "space-between",
-    alignItems: "center",
+    alignItems: "flex-start",
     gap: 10,
     marginBottom: 10,
   },
@@ -1161,6 +1182,21 @@ const styles = StyleSheet.create({
     fontSize: 18,
     fontWeight: "900",
     color: "#0F172A",
+  },
+  cardHeaderRight: {
+    flexShrink: 0,
+    alignItems: "flex-end",
+    gap: 6,
+  },
+  statusChip: {
+    fontSize: 13,
+    fontWeight: "900",
+    color: BLUE,
+    backgroundColor: "#E0E7FF",
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 999,
+    alignSelf: "flex-end",
   },
   cardMainRow: {
     flexDirection: "row",
@@ -1171,8 +1207,22 @@ const styles = StyleSheet.create({
     flex: 1,
     minWidth: 0,
   },
-  cardActionsRow: {
+  cardRightCol: {
     flexShrink: 0,
+    alignItems: "flex-end",
+    gap: 10,
+  },
+  businessRow: {
+    flexDirection: "row",
+    alignItems: "flex-end",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  businessLeft: {
+    flex: 1,
+    minWidth: 0,
+  },
+  cardActionsRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
@@ -1197,14 +1247,11 @@ const styles = StyleSheet.create({
     letterSpacing: 0.4,
   },
   cardValue: {
+    flex: 1,
+    minWidth: 0,
     fontSize: 15,
     color: "#0F172A",
     fontWeight: "700",
-  },
-  rateValue: {
-    fontSize: 14,
-    fontWeight: "900",
-    color: BLUE,
   },
   messageBtn: {
     width: 44,
