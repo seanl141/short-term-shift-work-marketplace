@@ -17,7 +17,9 @@ import {
 } from "@/lib/shared";
 import { auth, db } from "./firebase";
 
-export const getUserProfile = async (uid: string): Promise<UserProfile | null> => {
+export const getUserProfile = async (
+  uid: string,
+): Promise<UserProfile | null> => {
   const snapshot = await getDoc(doc(db, "users", uid));
   if (!snapshot.exists()) {
     return null;
@@ -73,7 +75,6 @@ export interface UpdateWorkerProfileInput {
   cvParsingError?: WorkerProfileDetailsInput["cvParsingError"];
 }
 
-<<<<<<< HEAD
 export interface UpdateBusinessProfileInput {
   fullName: string;
   phone: string;
@@ -81,7 +82,6 @@ export interface UpdateBusinessProfileInput {
   businessAddress: string;
   businessDescription?: string;
 }
-=======
 export const buildWorkerProfileDetailsPatch = (
   input: WorkerProfileDetailsInput,
 ): Partial<UserProfile> => {
@@ -95,19 +95,18 @@ export const buildWorkerProfileDetailsPatch = (
     experienceSummary: experienceSummary || null,
     skills,
     parsedSkills: hasCv ? parsedSkills : null,
-    cvFileName: hasCv ? input.cvFileName?.trim() ?? null : null,
-    cvContentType: hasCv ? input.cvContentType?.trim() ?? null : null,
+    cvFileName: hasCv ? (input.cvFileName?.trim() ?? null) : null,
+    cvContentType: hasCv ? (input.cvContentType?.trim() ?? null) : null,
     cvSizeBytes:
       hasCv && typeof input.cvSizeBytes === "number" ? input.cvSizeBytes : null,
     cvPath: hasCv ? cvPath : null,
-    cvUrl: hasCv ? input.cvUrl?.trim() ?? null : null,
-    cvUploadedAt: hasCv ? input.cvUploadedAt?.trim() ?? null : null,
-    cvProcessedAt: hasCv ? input.cvProcessedAt?.trim() ?? null : null,
-    cvParsingStatus: hasCv ? input.cvParsingStatus ?? "uploaded" : null,
-    cvParsingError: hasCv ? input.cvParsingError?.trim() ?? null : null,
+    cvUrl: hasCv ? (input.cvUrl?.trim() ?? null) : null,
+    cvUploadedAt: hasCv ? (input.cvUploadedAt?.trim() ?? null) : null,
+    cvProcessedAt: hasCv ? (input.cvProcessedAt?.trim() ?? null) : null,
+    cvParsingStatus: hasCv ? (input.cvParsingStatus ?? "uploaded") : null,
+    cvParsingError: hasCv ? (input.cvParsingError?.trim() ?? null) : null,
   };
 };
->>>>>>> feature/read-cv
 
 const isPhoneTakenByAnotherUser = async (
   uid: string,

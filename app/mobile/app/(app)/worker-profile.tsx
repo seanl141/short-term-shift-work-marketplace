@@ -47,18 +47,18 @@ const NO_SHOW_HELP_BODY =
 const NO_SHOW_HELP_BUSINESS =
   "The same rolling 30-day count is shown to businesses when you apply, so they can make informed hiring decisions.";
 
-const errorMessageFor = (error: unknown) => {
-  if (
-    error &&
-    typeof error === "object" &&
-    "message" in error &&
-    typeof error.message === "string"
-  ) {
-    return error.message;
-  }
+// const errorMessageFor = (error: unknown) => {
+//   if (
+//     error &&
+//     typeof error === "object" &&
+//     "message" in error &&
+//     typeof error.message === "string"
+//   ) {
+//     return error.message;
+//   }
 
-  return "Unable to save your profile. Please try again.";
-};
+//   return "Unable to save your profile. Please try again.";
+// };
 
 export default function WorkerProfileScreen() {
   const router = useRouter();

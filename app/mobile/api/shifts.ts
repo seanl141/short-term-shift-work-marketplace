@@ -1,14 +1,10 @@
 import { httpsCallable } from "firebase/functions";
 import { functions } from "../lib/firebase";
-<<<<<<< HEAD
 import {
   CreateShiftInput,
   Shift,
   UpdatePostedShiftInput,
 } from "@shiftmarketplace/shared";
-=======
-import { CreateShiftInput, Shift } from "@/lib/shared";
->>>>>>> feature/read-cv
 
 type GetShiftsArgs = {
   status?: string;
@@ -27,7 +23,10 @@ export async function getShifts(args: GetShiftsArgs = {}) {
 }
 
 export async function getCalendarShifts() {
-  const fn = httpsCallable<void, { shifts: Shift[] }>(functions, "getCalendarShifts");
+  const fn = httpsCallable<void, { shifts: Shift[] }>(
+    functions,
+    "getCalendarShifts",
+  );
   const res = await fn();
   return res.data.shifts;
 }
@@ -86,7 +85,9 @@ export async function cancelPostedShift(payload: { shiftId: string }) {
   return res.data;
 }
 
-export async function businessCancelAcceptedShift(payload: { shiftId: string }) {
+export async function businessCancelAcceptedShift(payload: {
+  shiftId: string;
+}) {
   const fn = httpsCallable<
     { shiftId: string },
     { success: boolean; message: string; shiftId: string }
@@ -130,10 +131,10 @@ export type WorkerPendingEmergencyExceptionBundle = {
 };
 
 export async function getPendingEmergencyExceptionRequestsForWorker() {
-  const fn = httpsCallable<
-    void,
-    WorkerPendingEmergencyExceptionBundle
-  >(functions, "getPendingEmergencyExceptionRequestsForWorker");
+  const fn = httpsCallable<void, WorkerPendingEmergencyExceptionBundle>(
+    functions,
+    "getPendingEmergencyExceptionRequestsForWorker",
+  );
   const res = await fn();
   return res.data;
 }
@@ -150,10 +151,10 @@ export type EmergencyExceptionRequestRow = {
 };
 
 export async function getEmergencyExceptionRequestsForBusiness() {
-  const fn = httpsCallable<
-    void,
-    { requests: EmergencyExceptionRequestRow[] }
-  >(functions, "getEmergencyExceptionRequestsForBusiness");
+  const fn = httpsCallable<void, { requests: EmergencyExceptionRequestRow[] }>(
+    functions,
+    "getEmergencyExceptionRequestsForBusiness",
+  );
   const res = await fn();
   return res.data.requests;
 }
@@ -168,10 +169,10 @@ export type EmergencyExceptionOutcomeRow = {
 };
 
 export async function getEmergencyExceptionOutcomesForWorker() {
-  const fn = httpsCallable<
-    void,
-    { outcomes: EmergencyExceptionOutcomeRow[] }
-  >(functions, "getEmergencyExceptionOutcomesForWorker");
+  const fn = httpsCallable<void, { outcomes: EmergencyExceptionOutcomeRow[] }>(
+    functions,
+    "getEmergencyExceptionOutcomesForWorker",
+  );
   const res = await fn();
   return res.data.outcomes;
 }
@@ -188,7 +189,9 @@ export async function respondToEmergencyExceptionRequest(payload: {
   return res.data;
 }
 
-export async function getShiftPaymentClientSecret(payload: { shiftId: string }) {
+export async function getShiftPaymentClientSecret(payload: {
+  shiftId: string;
+}) {
   const fn = httpsCallable<
     { shiftId: string },
     {
