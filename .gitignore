@@ -84,3 +84,4 @@ functions/bundled-shared/
 
 .idea/
 .cursor/
+*.apk 
