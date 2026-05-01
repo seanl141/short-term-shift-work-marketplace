@@ -85,3 +85,17 @@ functions/bundled-shared/
 .idea/
 .cursor/
 *.apk 
+app/mobile/node_modules/ 
+app/mobile/android/.gradle/ 
+app/mobile/android/app/build/ 
+app/mobile/android/app/.cxx/ 
+app/mobile/.expo/ 
+app/mobile/dist/ 
+app/mobile/node_modules/ 
+app/mobile/android/.gradle/ 
+app/mobile/android/app/build/ 
+app/mobile/android/app/.cxx/ 
+app/mobile/.expo/ 
+app/mobile/dist/ 
+app/mobile/node_modules/ 
+app/mobile/android/app/build/ 
